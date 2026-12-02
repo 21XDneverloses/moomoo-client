@@ -130,7 +130,7 @@ const DEFAULTS = {
   // Visuals (from the Performance + Visuals userscript); all apply live.
   // None of them replace any browser or game function (the game reports
   // that to its server, which then freezes you).
-  showHpOnBars: true,     // screen-scan HP % on health bars
+  hpMode: 'percent',     // labels on health bars: 'none' | 'numbers' | 'percent'
   hpLabelOffset: 18,      // HP label distance below the bar, px
   hpScanEvery: 3,         // scan for bars every N visual ticks (~60 per second)
   riverReflections: true, // animated cloud reflections on water
@@ -167,6 +167,9 @@ function loadConfig() {
         : 100;
     }
     delete saved.renderScale;
+    // The HP on/off toggle became None / Numbers / %.
+    if (saved.hpMode === undefined) saved.hpMode = saved.showHpOnBars === false ? 'none' : 'percent';
+    delete saved.showHpOnBars;
     // Windows 10: move "No Limit" to 240 once (the user can set it back).
     if (IS_WIN10 && !saved.win10Tuned) {
       if (!saved.fpsCap) saved.fpsCap = 240;
@@ -544,7 +547,7 @@ const PANEL_KEYS = {
   showFps: { type: 'boolean' },
   blockAds: { type: 'boolean' },
   netHud: { type: 'boolean' },
-  showHpOnBars: { type: 'boolean' },
+  hpMode: { type: 'string', values: ['none', 'numbers', 'percent'] },
   hpLabelOffset: { type: 'number', min: 0, max: 40 },
   hpScanEvery: { type: 'number', min: 1, max: 10, int: true },
   riverReflections: { type: 'boolean' },
@@ -566,6 +569,7 @@ ipcMain.on('mmc:settings', (e) => { e.returnValue = { ...config }; });
 ipcMain.on('mmc:set', (_e, key, value) => {
   const spec = PANEL_KEYS[key];
   if (!spec || typeof value !== spec.type) return;
+  if (spec.values && !spec.values.includes(value)) return;
   if (spec.type === 'number') {
     if (!Number.isFinite(value)) return;
     value = Math.max(spec.min, Math.min(spec.max, value));

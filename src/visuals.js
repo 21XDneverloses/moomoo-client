@@ -127,33 +127,74 @@ module.exports = function visualsPage(initial) {
       return scale * (game.width / w) * unitFix;
     };
 
-    // Precise pass: measure one bar in a full-resolution strip.
-    const measure = (d, W, oy, sh, col, u) => {
-      // the fill's middle row = the row with the most fill pixels
-      let best = -1, bestN = 0;
+    // Precise pass: find and measure one bar in a full-resolution strip.
+    // Only something shaped like a real health bar counts: a green/red fill
+    // about 8 units tall with the dark box above, below and to its left.
+    // Red or green things that are not bars (hats, weapons, apples, spikes,
+    // heal numbers) used to be read as bars and got stuck labels - that was
+    // the "wrong HP %" during spike kills. Of the real bars in the strip, the
+    // one nearest where the bar was last time wins.
+    const measure = (d, W, oy, sh, col, u, wantX) => {
+      const at = (x, y) => ((oy + y) * W + x) * 4;
+      const is = (x, y) => x >= 0 && x < W && y >= 0 && y < sh && colOf(d, at(x, y)) === col;
+      const dk = (x, y) => { if (x < 0 || x >= W || y < 0 || y >= sh) return false; const i = at(x, y); return isDark(d[i], d[i + 1], d[i + 2]); };
+      const pad = Math.ceil(BAR_PAD * u) + 2;
+      const fillH = (BAR_H - 2 * BAR_PAD) * u;
+      const runEnd = (x, y) => { let e = x; while (is(e + 1, y) || (is(e + 2, y) && e + 2 < W)) e += is(e + 1, y) ? 1 : 2; return e; };
+      const darkNear = (x, y, dx, dy, n) => { for (let k = 1; k <= n; k++) if (dk(x + dx * k, y + dy * k)) return true; return false; };
+      let best = null, bestDist = Infinity;
       for (let y = 0; y < sh; y++) {
-        let n = 0;
-        for (let x = 0; x < W; x++) if (colOf(d, ((oy + y) * W + x) * 4) === col) n++;
-        if (n > bestN) { bestN = n; best = y; }
+        for (let x = 0; x < W; x++) {
+          if (!is(x, y)) continue;
+          const e = runEnd(x, y);
+          const xm = x + Math.min(2, (e - x) >> 1), xc = (x + e) >> 1;
+          // vertical extent of the fill
+          let top = y, bot = y;
+          while (is(xm, top - 1)) top--;
+          while (is(xm, bot + 1)) bot++;
+          const h = bot - top + 1;
+          const mid = (top + bot) >> 1;
+          let ok = Math.abs(h - fillH) <= Math.max(2, fillH * 0.3) &&
+            e - x + 1 <= BAR_IN * u + 3 &&
+            darkNear(xm, top, 0, -1, pad) && darkNear(xm, bot, 0, 1, pad) &&
+            darkNear(xc, top, 0, -1, pad) && darkNear(xc, bot, 0, 1, pad) &&
+            darkNear(x, mid, -1, 0, pad);
+          if (ok) {
+            // The box is always 109 units wide whatever the HP, so the empty
+            // part right of the fill, and the strips above and below the
+            // fill, must be dark all the way across.
+            const boxR = Math.min(W - 1, Math.round(x - BAR_PAD * u + BAR_OUT * u) - 3);
+            const frac = (y0, x0, x1) => { let n = 0, k = 0; for (let xx = x0; xx <= x1; xx += 1) { n++; if (dk(xx, y0)) k++; } return n ? k / n : 1; };
+            const band = (y0, dir) => { let b = 0; for (let k = 1; k <= pad; k++) b = Math.max(b, frac(y0 + dir * k, x + 2, boxR - 2)); return b; };
+            ok = (boxR - (e + 2) < 4 || frac(mid, e + 2, boxR - 1) >= 0.8) && band(top, -1) >= 0.85 && band(bot, 1) >= 0.85;
+          }
+          if (ok) {
+            const dist = Math.abs(x - wantX);
+            if (dist < bestDist) { bestDist = dist; best = { row: mid, xm }; }
+          }
+          x = e;
+        }
       }
-      if (best < 0 || bestN < 1) return null;
-      const row = oy + best;
-      let gL = -1, gR = -1;
-      for (let x = 0; x < W; x++) if (colOf(d, (row * W + x) * 4) === col) { if (gL < 0) gL = x; gR = x; }
-      const dark = (x) => { if (x < 0 || x >= W) return false; const i = (row * W + x) * 4; return isDark(d[i], d[i + 1], d[i + 2]); };
-      // box edges: dark runs just outside the fill
+      if (!best) return null;
+      // measure on the fill's middle row (the rounded ends are full width there)
+      const row = best.row;
+      if (!is(best.xm, row)) return null;
+      let gL = best.xm;
+      while (is(gL - 1, row) || is(gL - 2, row)) gL -= is(gL - 1, row) ? 1 : 2;
+      const gR = runEnd(gL, row);
+      const edge = gL === 0 || gR >= W - 1;           // cut off by the strip: re-centre first
+      const dark = (x) => dk(x, row);
       let L = gL;
-      for (let x = gL - 1; x >= 0 && gL - x <= Math.ceil(BAR_PAD * u) + 3; x--) { if (dark(x)) L = x; else if (L !== gL && x < L - 1) break; }
+      for (let x = gL - 1; x >= 0 && gL - x <= pad + 1; x--) { if (dark(x)) L = x; else if (L !== gL && x < L - 1) break; }
       let R = gR, gap = 0;
       for (let x = gR + 1; x < W && x - gR <= BAR_IN * u + 4; x++) { if (dark(x)) { R = x; gap = 0; } else if (++gap > 2) break; }
-      const leftClean = L < gL;                       // box edge found left of the fill
       const outerExp = BAR_OUT * u;
       const outer = R - L + 1;
-      const rightClean = Math.abs(outer - outerExp) < outerExp * 0.08;
-      if (leftClean && rightClean) unitFix = unitFix * 0.95 + (unitFix * outer / outerExp) * 0.05;
-      const inner = (leftClean && rightClean ? outer : outerExp) * BAR_IN / BAR_OUT;
+      const rightClean = !edge && R < W - 1 && Math.abs(outer - outerExp) < outerExp * 0.08;
+      if (rightClean) unitFix = unitFix * 0.95 + (unitFix * outer / outerExp) * 0.05;
+      const inner = (rightClean ? outer : outerExp) * BAR_IN / BAR_OUT;
       const ratio = Math.max(0, Math.min(1, (gR - gL + 1 + 0.6) / inner));
-      return { ratio, gL, row, covered: !leftClean, cx: gL + (BAR_OUT / 2 - BAR_PAD) * u };
+      return { ratio, gL, row: oy + row, covered: edge, cx: gL + (BAR_OUT / 2 - BAR_PAD) * u };
     };
 
     // Layers are made the first time they are needed and hidden when off.
@@ -208,7 +249,7 @@ module.exports = function visualsPage(initial) {
       if (!tracked.length) { if (hctx) hctx.clearRect(0, 0, hpLayer.width, hpLayer.height); return; }
 
       // 2. Precise pass every tick: one strip per bar, all in one read-back.
-      const mx = Math.ceil(30 * u), sw = Math.ceil(BAR_OUT * u + 2 * mx), sh = Math.ceil(BAR_H * u + 2 * mx);
+      const mx = Math.ceil(40 * u), sw = Math.ceil(BAR_OUT * u + 2 * mx), sh = Math.ceil(BAR_H * u + 2 * mx);
       if (atlas.width !== sw || atlas.height < sh * tracked.length) { atlas.width = sw; atlas.height = sh * tracked.length; }
       actx.clearRect(0, 0, atlas.width, atlas.height);
       tracked.forEach((t, i) => {
@@ -221,14 +262,20 @@ module.exports = function visualsPage(initial) {
       if (!d) return;
       const keep = [];
       tracked.forEach((t, i) => {
-        const m = measure(d, sw, i * sh, sh, t.col, u);
+        const m = measure(d, sw, i * sh, sh, t.col, u, t.gL - t.sx);
+        // no bar here (any more): hide the label at once, forget it soon after
         if (!m) { if (++t.misses <= 2) keep.push(t); return; }
         t.misses = 0;
         t.gL = t.sx + m.gL; t.row = t.sy + (m.row - i * sh); t.cx = t.sx + m.cx;
         const pct = Math.round(m.ratio * 100);
-        if (t.shown == null) t.shown = pct;
-        else if (!m.covered) {
-          // show a new value once two readings in a row agree (no flicker, ~16 ms delay)
+        if (m.covered) {
+          // bar cut off at the strip's edge (moving fast): keep the old value,
+          // the strip is re-centred on it for the next read
+        } else if (t.shown == null || Math.abs(pct - t.shown) >= 4) {
+          t.shown = pct;   // a real hit or heal: show it on this read
+          t.cand = pct;
+        } else {
+          // small wobble: change once two readings in a row agree (no flicker)
           if (pct === t.cand) t.shown = pct;
           t.cand = pct;
         }
@@ -236,7 +283,7 @@ module.exports = function visualsPage(initial) {
         if (!keep.some((o) => o.col === t.col && Math.abs(o.gL - t.gL) < 6 && Math.abs(o.row - t.row) < 6)) keep.push(t);
       });
       tracked = keep;
-      window[Symbol.for('mmc.hpLabels')] = tracked.map((t) => ({ shown: t.shown, cx: Math.round(t.cx), row: Math.round(t.row), col: t.col }));
+      window[Symbol.for('mmc.hpLabels')] = tracked.map((t) => ({ vis: !t.misses, shown: t.shown, cx: Math.round(t.cx), row: Math.round(t.row), col: t.col }));
 
       // 3. Draw the labels at the bars' current positions.
       const r = game.getBoundingClientRect();
@@ -256,7 +303,7 @@ module.exports = function visualsPage(initial) {
       for (const t of tracked) {
         if (t.misses || t.shown == null) continue;
         const x = r.left + t.cx * kx, y = r.top + t.row * ky + 0.5 + (Number(cfg.hpLabelOffset) || 0);
-        const txt = t.shown + '%';
+        const txt = cfg.hpMode === 'numbers' ? String(t.shown) : t.shown + '%';
         hctx.strokeText(txt, x, y);
         hctx.fillText(txt, x, y);
       }
@@ -267,7 +314,7 @@ module.exports = function visualsPage(initial) {
       if (now - lastTick < 8) return;       // at most ~120 times a second
       lastTick = now;
       const wantRefl = !!cfg.riverReflections;
-      const wantHp = !!cfg.showHpOnBars;
+      const wantHp = cfg.hpMode === 'numbers' || cfg.hpMode === 'percent';
       if (refl) refl.style.display = wantRefl ? '' : 'none';
       if (hpLayer) hpLayer.style.display = wantHp ? '' : 'none';
       if ((!wantRefl && !wantHp) || document.hidden || !game.width) return;

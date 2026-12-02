@@ -113,6 +113,17 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     return s;
   }
 
+  // Pick one of a few values (stored as strings), applied live.
+  function choice(key, options) {
+    const s = el('select', { onchange: () => set(key, s.value) });
+    for (const [v, label] of options) {
+      const o = el('option', { value: v }, label);
+      if (state[key] === v) o.selected = true;
+      s.append(o);
+    }
+    return s;
+  }
+
   function toggle(key, onLabel = 'On', offLabel = 'Off', after) {
     const b = el('button', { class: 'toggle' });
     const paint = () => { b.textContent = state[key] ? onLabel : offLabel; b.classList.toggle('on', !!state[key]); };
@@ -179,7 +190,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
 
       el('div', { class: 'section' }, el('h2', {}, 'VISUALS')),
       el('div', { class: 'bar' }),
-      row('HP % on Bars', 'Reads health bars off the screen and labels them with a percentage.', toggle('showHpOnBars')),
+      row('HP', 'Labels health bars with HP read off the screen. Numbers = HP out of 100 (exact for players; animals have more HP, so for them it is the percentage).', choice('hpMode', [['none', 'None'], ['numbers', 'Numbers'], ['percent', '%']])),
       row('HP Label Offset', 'How far below the bar the label sits (px).', slider('hpLabelOffset', 0, 40, 1)),
       row('HP Scan Rate', 'Scan for bars every N ticks (~60 ticks a second). Higher = lighter.', slider('hpScanEvery', 1, 10, 1)),
       row('River Reflections', 'Animated cloud reflections over water.', toggle('riverReflections')),

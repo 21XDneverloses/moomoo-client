@@ -37,7 +37,7 @@ Each one is its own switch and applies live; F1 hides/shows all of them in game.
 
 | Setting | Default | Notes |
 |---|---|---|
-| HP % on Bars | on | measures each health bar on screen at full resolution (fill ÷ bar inner width) and labels it; follows moving bars ~120 times a second |
+| HP | % | None / Numbers / %. Measures each health bar on screen at full resolution (fill ÷ bar inner width) and labels it; follows moving bars ~120 times a second. Only shapes that are a real bar (fill inside the 109-unit dark box) count, so red/green hats, weapons, spikes and heal numbers are ignored. Numbers = HP out of 100: exact for players, and the percentage for animals (their max HP can't be seen on screen) |
 | HP Label Offset | 18 | px below the bar |
 | HP Scan Rate | 3 | scan every N ticks (about 60 ticks a second) |
 | River Reflections | on | strength 45%, speed 1x |
