@@ -11,14 +11,14 @@
 // freezing.
 //
 // Changes from the userscript, so it fits the client:
-//  - Labels follow the client's HP setting (None / Numbers / %), with exact
-//    values: Numbers = real HP (animals too), % = HP / max HP.
+//  - Three client settings use it: HP = Numbers (exact HP, animals too),
+//    Reload Dots and Damage Numbers. It is loaded only when one is on.
 //  - No title or hat renaming, aim line or Autohit label here: the client's
 //    own Title Rename, Hat Names, Aim Line and Autohit Label do those.
 //  - No F1 handler or saved on/off of its own: its layer is one of the
 //    client's overlays, so the client's F1 shows / hides it with the rest.
 // It must run before the game's code, so it is added at page start and
-// turning it on or off needs a Reload.
+// the first of those settings turned on needs a Reload.
 
 module.exports = function gameDataPage(initial) {
   'use strict';
@@ -169,13 +169,6 @@ module.exports = function gameDataPage(initial) {
       if (border) { ctx.strokeStyle = outline; ctx.lineWidth = border; ctx.lineJoin = 'round'; ctx.strokeText(String(text), x, y); }
       ctx.fillStyle = color; ctx.fillText(String(text), x, y);
     }
-    // The label for a bar, following the client's HP setting.
-    function hpText(entity) {
-      const mode = cfg.hpMode;
-      if (mode === 'percent' && entity.maxHealth > 0) return Math.round(entity.health / entity.maxHealth * 100) + '%';
-      if (mode === 'numbers' || mode === 'percent') return String(Math.round(entity.health));
-      return null;
-    }
     function draw(now) {
       if (stopped) return;
       const dt = Math.min(100, Math.max(0, now - lastFrame)); lastFrame = now;
@@ -187,14 +180,14 @@ module.exports = function gameDataPage(initial) {
         const blend = Math.min(1, 0.01 * dt); camera.x += (player.x - camera.x) * blend; camera.y += (player.y - camera.y) * blend;
         if (player.alive && cameraLocked()) { camera.x = player.x; camera.y = player.y; }
       }
+      // Each part follows its own setting, live.
       if (player && camera && document.body && document.body.classList.contains('hud')) {
         const scale = viewport.scale;
         for (const entity of [...players.values(), ...animals.values()]) {
           if (!entity.visible || entity.health <= 0 || entity.isBoss || (entity.diver && entity.state) || (entity.skinIndex === 10 && entity !== player && !(entity.team && entity.team === player.team))) continue;
           const pos = project(entity.x, entity.y), barY = pos.y + (entity.scale + 34) * scale;
-          const label = hpText(entity);
-          if (label != null) drawText(label, pos.x, barY + 11.5 * scale, 20 * scale, '#fff');
-          if (entity === player && player.alive) {
+          if (cfg.hpMode === 'numbers') drawText(Math.round(entity.health), pos.x, barY + 11.5 * scale, 20 * scale, '#fff');
+          if (cfg.reloadDots && entity === player && player.alive) {
             for (let slot = 0; slot < 2; slot++) {
               const weapon = entity.weapons[slot]; if (weapon == null) continue;
               ctx.strokeStyle = outline; ctx.lineWidth = 2 * scale;
@@ -203,7 +196,7 @@ module.exports = function gameDataPage(initial) {
             }
           }
         }
-        for (const text of floating) {
+        if (cfg.damageNumbers) for (const text of floating) {
           const age = now - text.at; if (age > 500) continue;
           const pos = project(text.x, text.y - 0.18 * age), size = age < 25 / 0.7 ? 50 + 0.7 * age : Math.max(50, 100 - 0.7 * age);
           drawText(text.value, pos.x, pos.y, size * scale, text.color, 10 * scale);

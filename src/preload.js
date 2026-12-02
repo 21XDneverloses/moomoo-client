@@ -353,8 +353,8 @@ function pageTweaks(cfg) {
 const G = config.groups || {};
 if (G.pageTweaks) contextBridge.executeInMainWorld({ func: pageTweaks, args: [config] });
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./visuals'), args: [config] });
-// Opt-in (default off): the user's game-data overlay. Reads game data; see gamedata.js.
-if (G.visuals && config.gameDataOverlay === true) contextBridge.executeInMainWorld({ func: require('./gamedata'), args: [config] });
+// The user's game-data reader (see gamedata.js), only for HP = Numbers, Reload Dots or Damage Numbers.
+if (G.visuals && (config.hpMode === 'numbers' || config.reloadDots === true || config.damageNumbers === true)) contextBridge.executeInMainWorld({ func: require('./gamedata'), args: [config] });
 
 // A setting changed in the panel: hand it to the page so it applies live.
 ipcRenderer.on('mmc:cfg', (_e, key, value) => {

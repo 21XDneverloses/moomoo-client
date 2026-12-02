@@ -37,8 +37,9 @@ Each one is its own switch and applies live; F1 hides/shows all of them in game.
 
 | Setting | Default | Notes |
 |---|---|---|
-| HP | % | None / Numbers / %. Measures each health bar on screen at full resolution (fill ÷ bar inner width) and labels it; follows moving bars ~120 times a second. Only shapes that are a real bar (fill inside the 109-unit dark box) count, so red/green hats, weapons, spikes and heal numbers are ignored. Numbers = HP out of 100: exact for players, and the percentage for animals (their max HP can't be seen on screen) |
-| Game-data overlay (your script) | off | the user's MERKED.io userscript (src/gamedata.js): reads game data by replacing Function.prototype.apply, sends nothing. Exact HP labels (players and animals, follows the HP setting), reload dots, damage numbers. Turn it off if the game starts lagging or freezing. Reload to apply |
+| HP | % | None / Numbers / %. **Numbers** = exact HP (players and animals), from the user's MERKED.io script (src/gamedata.js): it reads game data by replacing Function.prototype.apply and sends nothing; switch to % if the game lags or freezes. **%** = measured off the screen (no game data): only shapes that are a real bar count, so hats, weapons, spikes and heal numbers are ignored. Reload after switching to or from Numbers |
+| Reload Dots | off | your weapons' reload dots above your bar (game data, same script) |
+| Damage Numbers | off | floating damage / heal numbers (game data, same script) |
 | HP Label Offset | 18 | px below the bar |
 | HP Scan Rate | 3 | scan every N ticks (about 60 ticks a second) |
 | River Reflections | on | strength 45%, speed 1x |

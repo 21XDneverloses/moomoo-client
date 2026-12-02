@@ -130,8 +130,9 @@ const DEFAULTS = {
   // Visuals (from the Performance + Visuals userscript); all apply live.
   // None of them replace any browser or game function (the game reports
   // that to its server, which then freezes you).
-  hpMode: 'percent',     // labels on health bars: 'none' | 'numbers' | 'percent'
-  gameDataOverlay: false, // the user's game-data overlay script (exact HP, reload dots, damage text)
+  hpMode: 'percent',     // labels on health bars: 'none' | 'numbers' (exact, game data) | 'percent' (screen read)
+  reloadDots: false,     // your weapons' reload dots (game data)
+  damageNumbers: false,  // floating damage numbers (game data)
   hpLabelOffset: 18,      // HP label distance below the bar, px
   hpScanEvery: 3,         // scan for bars every N visual ticks (~60 per second)
   riverReflections: true, // animated cloud reflections on water
@@ -171,6 +172,8 @@ function loadConfig() {
     // The HP on/off toggle became None / Numbers / %.
     if (saved.hpMode === undefined) saved.hpMode = saved.showHpOnBars === false ? 'none' : 'percent';
     delete saved.showHpOnBars;
+    if (saved.gameDataOverlay === true) { saved.reloadDots = true; saved.damageNumbers = true; }
+    delete saved.gameDataOverlay;
     // Windows 10: move "No Limit" to 240 once (the user can set it back).
     if (IS_WIN10 && !saved.win10Tuned) {
       if (!saved.fpsCap) saved.fpsCap = 240;
@@ -549,7 +552,8 @@ const PANEL_KEYS = {
   blockAds: { type: 'boolean' },
   netHud: { type: 'boolean' },
   hpMode: { type: 'string', values: ['none', 'numbers', 'percent'] },
-  gameDataOverlay: { type: 'boolean' },
+  reloadDots: { type: 'boolean' },
+  damageNumbers: { type: 'boolean' },
   hpLabelOffset: { type: 'number', min: 0, max: 40 },
   hpScanEvery: { type: 'number', min: 1, max: 10, int: true },
   riverReflections: { type: 'boolean' },

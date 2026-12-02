@@ -114,8 +114,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   }
 
   // Pick one of a few values (stored as strings), applied live.
-  function choice(key, options) {
-    const s = el('select', { onchange: () => set(key, s.value) });
+  function choice(key, options, after) {
+    const s = el('select', { onchange: () => { const from = state[key]; set(key, s.value); if (after) after(from, s.value); } });
     for (const [v, label] of options) {
       const o = el('option', { value: v }, label);
       if (state[key] === v) o.selected = true;
@@ -190,8 +190,21 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
 
       el('div', { class: 'section' }, el('h2', {}, 'VISUALS')),
       el('div', { class: 'bar' }),
-      row('HP', 'Labels on health bars. Read off the screen: Numbers = HP out of 100 (exact for players; for animals it is the percentage). With the Game-data overlay on, both are exact, animals too.', choice('hpMode', [['none', 'None'], ['numbers', 'Numbers'], ['percent', '%']])),
-      (() => { const b = reloadButton(); return row('Game-data overlay (your script)', 'Reads game data. If the game starts lagging or freezing for you, turn this off. Exact HP, reload dots and damage numbers. Reload to apply.', withButton(toggle('gameDataOverlay', 'On', 'Off', () => { b.hidden = false; }), b), true); })(),
+      ...(() => {
+        // HP = Numbers, Reload Dots and Damage Numbers read game data through
+        // your script, which starts at page load: turning the first one on
+        // (or the last one off) needs a Reload; switching among them is live.
+        const needs = () => state.hpMode === 'numbers' || !!state.reloadDots || !!state.damageNumbers;
+        const btns = [reloadButton(), reloadButton(), reloadButton()];
+        let before = needs();
+        const check = () => { const now = needs(); if (now !== before) for (const b of btns) b.hidden = false; };
+        const note = 'Reads game data. If the game lags or freezes, turn it off.';
+        return [
+          row('HP', 'Labels on health bars. Numbers = exact HP (animals too); reads game data, so if the game lags or freezes, switch to %. % = read off the screen, no game data.', withButton(choice('hpMode', [['none', 'None'], ['numbers', 'Numbers'], ['percent', '%']], () => check()), btns[0]), true),
+          row('Reload Dots', 'Two dots above your bar, dark while that weapon reloads. ' + note, withButton(toggle('reloadDots', 'On', 'Off', check), btns[1]), true),
+          row('Damage Numbers', 'Big floating damage / heal numbers. ' + note, withButton(toggle('damageNumbers', 'On', 'Off', check), btns[2]), true),
+        ];
+      })(),
       row('HP Label Offset', 'How far below the bar the label sits (px).', slider('hpLabelOffset', 0, 40, 1)),
       row('HP Scan Rate', 'Scan for bars every N ticks (~60 ticks a second). Higher = lighter.', slider('hpScanEvery', 1, 10, 1)),
       row('River Reflections', 'Animated cloud reflections over water.', toggle('riverReflections')),
@@ -207,7 +220,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         el('span', { class: 'sub' }, 'Hides / shows all of the visuals above while you play.'))),
       el('div', { class: 'row' }, el('div', {},
         el('span', { class: 'name' }, 'Not included'),
-        el('span', { class: 'sub warn' }, 'Damage-number glow, no-shadows and no-smoothing. They need to replace the game\'s built-in functions. (Exact HP, reload dots and damage numbers: see Game-data overlay.)'))),
+        el('span', { class: 'sub warn' }, 'Damage-number glow, no-shadows and no-smoothing. They need to replace the game\'s built-in functions. (Exact HP, reload dots and damage numbers: see HP, Reload Dots and Damage Numbers.)'))),
 
       el('div', { class: 'section' }, el('h2', {}, 'OTHER')),
       el('div', { class: 'bar' }),

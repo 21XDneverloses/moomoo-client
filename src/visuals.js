@@ -303,7 +303,7 @@ module.exports = function visualsPage(initial) {
       for (const t of tracked) {
         if (t.misses || t.shown == null) continue;
         const x = r.left + t.cx * kx, y = r.top + t.row * ky + 0.5 + (Number(cfg.hpLabelOffset) || 0);
-        const txt = cfg.hpMode === 'numbers' ? String(t.shown) : t.shown + '%';
+        const txt = t.shown + '%';
         hctx.strokeText(txt, x, y);
         hctx.fillText(txt, x, y);
       }
@@ -314,8 +314,8 @@ module.exports = function visualsPage(initial) {
       if (now - lastTick < 8) return;       // at most ~120 times a second
       lastTick = now;
       const wantRefl = !!cfg.riverReflections;
-      // With the Game-data overlay on, it draws exact HP labels instead.
-      const wantHp = !initial.gameDataOverlay && (cfg.hpMode === 'numbers' || cfg.hpMode === 'percent');
+      // HP: % is read off the screen here; Numbers comes from gamedata.js.
+      const wantHp = cfg.hpMode === 'percent';
       if (refl) refl.style.display = wantRefl ? '' : 'none';
       if (hpLayer) hpLayer.style.display = wantHp ? '' : 'none';
       if ((!wantRefl && !wantHp) || document.hidden || !game.width) return;
