@@ -258,7 +258,13 @@ async function check(manual) {
 function install() {
   if (state.state === 'available' && state.url) { shell.openExternal(state.url); return; }
   if (state.state !== 'ready') return;
-  if (IS_WIN && winUpdater) { winUpdater.quitAndInstall(false, true); return; }
+  if (IS_WIN && winUpdater) {
+    // Close everything first so no process of ours is left for the installer.
+    const { BrowserWindow } = require('electron');
+    for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch (e) { /* ignore */ } }
+    winUpdater.quitAndInstall(true, true);   // silent install, then start the new version
+    return;
+  }
   if (IS_MAC) installMac();
   else if (IS_PORTABLE) installPortable();
 }

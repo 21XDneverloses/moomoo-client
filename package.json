@@ -71,7 +71,9 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "MooMoo-Client-Setup-${version}.${ext}"
+      "artifactName": "MooMoo-Client-Setup-${version}.${ext}",
+      "include": "build/installer.nsh",
+      "deleteAppDataOnUninstall": false
     },
     "linux": {
       "target": [

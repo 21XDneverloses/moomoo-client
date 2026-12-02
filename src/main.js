@@ -639,6 +639,10 @@ if (gotLock) app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => app.quit());
+// Make sure the app is really gone after it is asked to quit: something still
+// shutting down (a hung page, the network monitor, the ad blocker) must not
+// leave a background process behind, which also blocks the Windows installer.
+app.on('before-quit', () => { setTimeout(() => app.exit(0), 4000).unref(); });
 
 if (process.env.MMC_TEST_CLOSE) {
   app.whenReady().then(() => setTimeout(() => app.quit(), Number(process.env.MMC_TEST_CLOSE)));
