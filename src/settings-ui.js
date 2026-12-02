@@ -78,6 +78,13 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     .esc .list { display: flex; flex-direction: column; gap: 8px; padding: 16px; }
     .esc .list .btn { width: 100%; text-align: left; height: 50px; font-size: 18px; }
     .esc .hint { padding: 0 16px 14px; color: #4a4e6e; font-size: 13px; }
+    /* Update toast */
+    .toast { position: fixed; right: 14px; bottom: 14px; z-index: 2147483645; display: none; align-items: center; gap: 12px;
+      padding: 10px 12px 10px 16px; background: rgba(28, 31, 58, .92); color: #fff; font-size: 15px; border-radius: 6px;
+      box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+    .toast.show { display: flex; }
+    .toast .btn { height: 34px; padding: 0 14px; font-size: 15px; }
+    .toast .x { font-size: 20px; }
   `;
 
   function el(tag, attrs = {}, ...kids) {
@@ -163,6 +170,39 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     return el('button', { class: 'mini', hidden: '', title: 'Reload the game page to apply', onclick: () => ipcRenderer.send('mmc:reload') }, 'Reload');
   }
 
+  // ---- Updates (state comes from the app) ----
+  let upd = null, updRow = null, toastDismissed = null;
+  function updText(u) {
+    const v = 'Version ' + (u ? u.version : '?');
+    if (!u) return v;
+    switch (u.state) {
+      case 'checking': return v + ' · checking…';
+      case 'none': return v + ' · up to date';
+      case 'downloading': return v + ' · downloading ' + u.latest + (u.progress ? ' (' + Math.round(u.progress * 100) + '%)' : '') + '…';
+      case 'ready': return v + ' · ' + u.latest + ' is ready, restart to update';
+      case 'available': return v + ' · ' + u.latest + ' is available';
+      case 'error': return v + ' · couldn\'t check (' + (u.error || 'error') + ')';
+      default: return v;
+    }
+  }
+  function paintUpdate() {
+    if (updRow) {
+      updRow.status.textContent = updText(upd);
+      updRow.act.textContent = upd && upd.state === 'ready' ? 'Restart' : upd && upd.state === 'available' ? 'Download' : 'Check now';
+    }
+    if (ui && upd && (upd.state === 'ready' || upd.state === 'available') && toastDismissed !== upd.latest) {
+      ui.toastText.textContent = upd.state === 'ready' ? 'MooMoo Client ' + upd.latest + ' is ready.' : 'MooMoo Client ' + upd.latest + ' is available.';
+      ui.toastBtn.textContent = upd.state === 'ready' ? 'Restart to update' : 'Download';
+      ui.toast.classList.add('show');
+    }
+  }
+  ipcRenderer.on('mmc:update', (_e, u) => {
+    upd = u;
+    if ((u.state === 'ready' || u.state === 'available') && !ui && document.documentElement) { try { ensure(); } catch (e) { /* page not ready */ } }
+    paintUpdate();
+  });
+  try { upd = ipcRenderer.sendSync('mmc:update-state'); } catch (e) { upd = null; }
+
   function build() {
     const rsBtn = reloadButton();
     const rs = { wrap: el('div', { style: 'display:flex;gap:6px;align-items:center' },
@@ -233,6 +273,19 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
 
       el('div', { class: 'section' }, el('h2', {}, 'OTHER')),
       el('div', { class: 'bar' }),
+      (() => {
+        const status = el('span', { class: 'sub' }, '');
+        const act = el('button', { class: 'mini', onclick: () => {
+          if (upd && (upd.state === 'ready' || upd.state === 'available')) ipcRenderer.send('mmc:update-install');
+          else ipcRenderer.send('mmc:update-check');
+        } }, 'Check now');
+        updRow = { status, act };
+        paintUpdate();
+        return el('div', { class: 'row' },
+          el('div', {}, el('span', { class: 'name' }, 'Auto-update'),
+            el('span', { class: 'sub' }, 'Checks for new versions of the client and downloads them in the background.'), status),
+          el('div', { class: 'ctl' }, withButton(toggle('autoUpdate'), act)));
+      })(),
       row('Ad Blocker', 'Brave-style filter lists (EasyList + EasyPrivacy) plus hiding ad boxes. New ads are blocked right away; ads already on screen go after a reload.', toggle('blockAds')),
       (() => { const b = restartButton(); return row('Plain Mode', 'Plays exactly like the browser: no FPS unlock, no frame pacing, no resolution change, no visuals, no lighter UI, no ad blocker, no network monitor, no Escape menu. Use it to check whether the client causes a problem. Restart to apply.', withButton(toggle('plainMode', 'On', 'Off', () => { b.hidden = false; }), b), true); })(),
 
@@ -267,15 +320,20 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
 
     host = el('div', { id: 'mmc-settings-host' });
     root = host.attachShadow({ mode: 'closed' });
-    root.append(el('style', {}, css), backdrop, escBackdrop, gear);
+    const toastText = el('span', {});
+    const toastBtn = el('button', { class: 'btn primary', onclick: () => ipcRenderer.send('mmc:update-install') }, 'Restart');
+    const toast = el('div', { class: 'toast' }, toastText, toastBtn,
+      el('button', { class: 'x', title: 'Later', onclick: () => { toast.classList.remove('show'); toastDismissed = upd && upd.latest; } }, '×'));
+    root.append(el('style', {}, css), backdrop, escBackdrop, gear, toast);
     document.documentElement.append(host);
-    return { backdrop, escBackdrop, gear, escNote };
+    return { backdrop, escBackdrop, gear, escNote, toast, toastText, toastBtn };
   }
 
   function ensure() {
     if (!ui) {
       state = ipcRenderer.sendSync('mmc:settings');
       ui = build();
+      paintUpdate();
     }
   }
   function releaseInput() {

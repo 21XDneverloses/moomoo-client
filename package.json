@@ -1,6 +1,6 @@
 {
   "name": "moomoo-client",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Desktop client for moomoo.io with uncapped FPS that does not freeze",
   "main": "src/main.js",
   "scripts": {
@@ -41,7 +41,8 @@
         }
       ],
       "category": "public.app-category.games",
-      "identity": null
+      "identity": null,
+      "artifactName": "MooMoo-Client-${version}-${arch}-mac.${ext}"
     },
     "win": {
       "target": [
@@ -64,11 +65,13 @@
           ]
         }
       ],
-      "signAndEditExecutable": false
+      "signAndEditExecutable": false,
+      "artifactName": "MooMoo-Client-${version}-win.${ext}"
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "MooMoo-Client-Setup-${version}.${ext}"
     },
     "linux": {
       "target": [
@@ -85,9 +88,22 @@
           "moomooclient"
         ]
       }
-    ]
+    ],
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://github.com/21XDneverloses/moomoo-client-releases/releases/latest/download"
+      }
+    ],
+    "dmg": {
+      "artifactName": "MooMoo-Client-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "MooMoo-Client-${version}-portable.${ext}"
+    }
   },
   "dependencies": {
-    "@ghostery/adblocker-electron": "^2.20.3"
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "electron-updater": "^6.8.11"
   }
 }

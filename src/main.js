@@ -132,6 +132,7 @@ const DEFAULTS = {
   // that to its server, which then freezes you).
   hpMode: 'percent',     // labels on health bars: 'none' | 'numbers' (exact, game data) | 'percent' (screen read)
   reloadDots: false,     // your weapons' reload dots (game data)
+  autoUpdate: true,      // check for and download client updates
   damageNumbers: false,  // floating damage numbers (game data)
   // KEYSTROKES overlay parts (live)
   ksKeys: true, ksMods: true, ksMouse: true, ksStats: true, ksScroll: true, ksDial: true, ksHistory: true,
@@ -556,6 +557,7 @@ const PANEL_KEYS = {
   netHud: { type: 'boolean' },
   hpMode: { type: 'string', values: ['none', 'numbers', 'percent'] },
   reloadDots: { type: 'boolean' },
+  autoUpdate: { type: 'boolean' },
   damageNumbers: { type: 'boolean' },
   ksKeys: { type: 'boolean' },
   ksMods: { type: 'boolean' },
@@ -629,6 +631,11 @@ if (gotLock) app.whenReady().then(async () => {
   applyAdBlocking();
   createWindow();
   app.on('activate', () => { if (!win) createWindow(); });
+  require('./updater').start({
+    enabled: () => config.autoUpdate !== false,
+    send: (s) => { if (win && !win.isDestroyed()) win.webContents.send('mmc:update', s); },
+    log: logLine,
+  });
 });
 
 app.on('window-all-closed', () => app.quit());
