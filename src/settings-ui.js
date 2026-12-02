@@ -190,7 +190,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
 
       el('div', { class: 'section' }, el('h2', {}, 'VISUALS')),
       el('div', { class: 'bar' }),
-      row('HP', 'Labels health bars with HP read off the screen. Numbers = HP out of 100 (exact for players; animals have more HP, so for them it is the percentage).', choice('hpMode', [['none', 'None'], ['numbers', 'Numbers'], ['percent', '%']])),
+      row('HP', 'Labels on health bars. Read off the screen: Numbers = HP out of 100 (exact for players; for animals it is the percentage). With the Game-data overlay on, both are exact, animals too.', choice('hpMode', [['none', 'None'], ['numbers', 'Numbers'], ['percent', '%']])),
+      (() => { const b = reloadButton(); return row('Game-data overlay (your script)', 'Reads game data. If the game starts lagging or freezing for you, turn this off. Exact HP, reload dots and damage numbers. Reload to apply.', withButton(toggle('gameDataOverlay', 'On', 'Off', () => { b.hidden = false; }), b), true); })(),
       row('HP Label Offset', 'How far below the bar the label sits (px).', slider('hpLabelOffset', 0, 40, 1)),
       row('HP Scan Rate', 'Scan for bars every N ticks (~60 ticks a second). Higher = lighter.', slider('hpScanEvery', 1, 10, 1)),
       row('River Reflections', 'Animated cloud reflections over water.', toggle('riverReflections')),
@@ -206,7 +207,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         el('span', { class: 'sub' }, 'Hides / shows all of the visuals above while you play.'))),
       el('div', { class: 'row' }, el('div', {},
         el('span', { class: 'name' }, 'Not included'),
-        el('span', { class: 'sub warn' }, 'Exact HP numbers, reload dots, damage popups, damage-number glow, no-shadows and no-smoothing. They need to replace the game\'s built-in functions, which the game reports to its server, and the server then freezes you.'))),
+        el('span', { class: 'sub warn' }, 'Damage-number glow, no-shadows and no-smoothing. They need to replace the game\'s built-in functions. (Exact HP, reload dots and damage numbers: see Game-data overlay.)'))),
 
       el('div', { class: 'section' }, el('h2', {}, 'OTHER')),
       el('div', { class: 'bar' }),

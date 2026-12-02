@@ -131,6 +131,7 @@ const DEFAULTS = {
   // None of them replace any browser or game function (the game reports
   // that to its server, which then freezes you).
   hpMode: 'percent',     // labels on health bars: 'none' | 'numbers' | 'percent'
+  gameDataOverlay: false, // the user's game-data overlay script (exact HP, reload dots, damage text)
   hpLabelOffset: 18,      // HP label distance below the bar, px
   hpScanEvery: 3,         // scan for bars every N visual ticks (~60 per second)
   riverReflections: true, // animated cloud reflections on water
@@ -548,6 +549,7 @@ const PANEL_KEYS = {
   blockAds: { type: 'boolean' },
   netHud: { type: 'boolean' },
   hpMode: { type: 'string', values: ['none', 'numbers', 'percent'] },
+  gameDataOverlay: { type: 'boolean' },
   hpLabelOffset: { type: 'number', min: 0, max: 40 },
   hpScanEvery: { type: 'number', min: 1, max: 10, int: true },
   riverReflections: { type: 'boolean' },

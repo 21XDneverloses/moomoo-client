@@ -314,7 +314,8 @@ module.exports = function visualsPage(initial) {
       if (now - lastTick < 8) return;       // at most ~120 times a second
       lastTick = now;
       const wantRefl = !!cfg.riverReflections;
-      const wantHp = cfg.hpMode === 'numbers' || cfg.hpMode === 'percent';
+      // With the Game-data overlay on, it draws exact HP labels instead.
+      const wantHp = !initial.gameDataOverlay && (cfg.hpMode === 'numbers' || cfg.hpMode === 'percent');
       if (refl) refl.style.display = wantRefl ? '' : 'none';
       if (hpLayer) hpLayer.style.display = wantHp ? '' : 'none';
       if ((!wantRefl && !wantHp) || document.hidden || !game.width) return;
@@ -373,7 +374,7 @@ module.exports = function visualsPage(initial) {
   });
 
   // ---------- F1: show / hide all visual overlays ----------
-  const overlays = () => document.querySelectorAll('#mmVignette, #mmReflect, #mmHp, #mmAim');
+  const overlays = () => document.querySelectorAll('#mmVignette, #mmReflect, #mmHp, #mmAim, #mmGameData');
   const applyShown = () => { for (const n of overlays()) n.style.visibility = shown ? '' : 'hidden'; };
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'F1' && e.code !== 'F1') return;
