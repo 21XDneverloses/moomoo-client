@@ -1,6 +1,6 @@
 {
   "name": "moomoo-client",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "Desktop client for moomoo.io with uncapped FPS that does not freeze",
   "main": "src/main.js",
   "scripts": {
@@ -69,11 +69,14 @@
       "artifactName": "MooMoo-Client-${version}-win.${ext}"
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
       "artifactName": "MooMoo-Client-Setup-${version}.${ext}",
       "include": "build/installer.nsh",
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
     },
     "linux": {
       "target": [
