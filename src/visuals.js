@@ -461,7 +461,7 @@ module.exports = function visualsPage(initial) {
     const update = () => {
       if (!title) { title = document.getElementById('gameName'); if (title) originalTitle = title.textContent; }
       if (title) {
-        const want = cfg.titleRename ? 'MooMoo Client' : originalTitle;
+        const want = 'MooMoo Client';   // always
         if (title.textContent !== want) title.textContent = want;
       }
       for (const row of document.querySelectorAll('.storeItem')) {

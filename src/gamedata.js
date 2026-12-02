@@ -166,14 +166,17 @@ module.exports = function gameDataPage(initial) {
     }
     function drawText(text, x, y, size, color, border = 0) {
       ctx.font = size + "px 'Hammersmith One', sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      drawn = true;
       if (border) { ctx.strokeStyle = outline; ctx.lineWidth = border; ctx.lineJoin = 'round'; ctx.strokeText(String(text), x, y); }
       ctx.fillStyle = color; ctx.fillText(String(text), x, y);
     }
+    let drawn = true;   // something is on the layer (so it needs clearing)
     function draw(now) {
       if (stopped) return;
       const dt = Math.min(100, Math.max(0, now - lastFrame)); lastFrame = now;
       attachCanvas();
-      updateViewport(); ctx.clearRect(0, 0, viewport.width, viewport.height);
+      updateViewport();
+      if (drawn) { ctx.clearRect(0, 0, viewport.width, viewport.height); drawn = false; }
       for (const entity of players.values()) { sample(entity, now); tickReload(entity, now); }
       for (const entity of animals.values()) sample(entity, now);
       if (player && camera) {
@@ -192,6 +195,7 @@ module.exports = function gameDataPage(initial) {
               const weapon = entity.weapons[slot]; if (weapon == null) continue;
               ctx.strokeStyle = outline; ctx.lineWidth = 2 * scale;
               ctx.fillStyle = entity.reloads[weapon] > 0 ? outline : slot === 0 ? '#3399ff' : '#ff69b4';
+              drawn = true;
               ctx.beginPath(); ctx.arc(pos.x + (slot === 0 ? -12 : 12) * scale, barY - 10 * scale, 5 * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
             }
           }
@@ -203,18 +207,26 @@ module.exports = function gameDataPage(initial) {
         }
       }
       while (floating.length && now - floating[0].at > 500) floating.shift();
-      frameId = requestAnimationFrame(draw);
     }
+    // Draw once per game frame, from the client's frame loop. (A loop of its
+    // own on requestAnimationFrame ran thousands of times a second with FPS
+    // unlock and redrew the whole layer each time: lag.) Without the client's
+    // frame pacing, fall back to ~120 a second.
+    let lastDraw = 0, lastHook = 0;
+    const onFrame = (t) => { lastHook = performance.now(); const now = performance.now(); if (now - lastDraw < 4) return; lastDraw = now; draw(now); };
+    const hooks = window[Symbol.for('mmc.frameHooks')] || (window[Symbol.for('mmc.frameHooks')] = new Set());
+    hooks.add(onFrame);
+    cleanups.push(() => hooks.delete(onFrame));
+    frameId = setInterval(() => { const now = performance.now(); if (now - lastHook > 100 && now - lastDraw >= 8) { lastDraw = now; draw(now); } }, 8);
     const controller = {
       get status() { return { installed: !stopped, packets, players: players.size, hasPlayer: !!player, errors }; },
       dispose() {
-        if (stopped) return; stopped = true; cancelAnimationFrame(frameId);
+        if (stopped) return; stopped = true; clearInterval(frameId);
         for (const cleanup of cleanups.reverse()) cleanup();
         canvas.remove(); delete root[key];
       },
     };
     root[key] = controller;
-    frameId = requestAnimationFrame(draw);
     return controller;
   }
   try { visuals(); } catch (e) { console.error('[MooMoo Visuals]', e); }

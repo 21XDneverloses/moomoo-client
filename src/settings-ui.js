@@ -214,13 +214,9 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       row('Aim Line', 'Short line from your player towards the mouse.', toggle('aimLine')),
       row('Autohit Label', '"Autohit" under your player, red while auto-gather (E) is on.', toggle('autohitLabel')),
       row('Hat Names', 'Short names and colours for hats in the store.', toggle('hatNames')),
-      row('Title Rename', 'Main menu title shows "MooMoo Client".', toggle('titleRename')),
       el('div', { class: 'row' }, el('div', {},
         el('span', { class: 'name' }, 'F1'),
         el('span', { class: 'sub' }, 'Hides / shows all of the visuals above while you play.'))),
-      el('div', { class: 'row' }, el('div', {},
-        el('span', { class: 'name' }, 'Not included'),
-        el('span', { class: 'sub warn' }, 'Damage-number glow, no-shadows and no-smoothing. They need to replace the game\'s built-in functions. (Exact HP, reload dots and damage numbers: see HP, Reload Dots and Damage Numbers.)'))),
 
       el('div', { class: 'section' }, el('h2', {}, 'KEYSTROKES')),
       el('div', { class: 'bar' }),

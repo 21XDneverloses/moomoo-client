@@ -176,6 +176,7 @@ function loadConfig() {
     delete saved.showHpOnBars;
     if (saved.gameDataOverlay === true) { saved.reloadDots = true; saved.damageNumbers = true; }
     delete saved.gameDataOverlay;
+    saved.titleRename = true;   // the title is always "MooMoo Client" now
     // Windows 10: move "No Limit" to 240 once (the user can set it back).
     if (IS_WIN10 && !saved.win10Tuned) {
       if (!saved.fpsCap) saved.fpsCap = 240;

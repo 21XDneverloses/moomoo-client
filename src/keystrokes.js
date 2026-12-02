@@ -17,8 +17,11 @@ module.exports = function keystrokesPage(initial) {
   const KEY = Symbol.for('moomoo.standalone.keystrokes.v1');
   if (globalThis[KEY]) return;
   const cfg = Object.assign({}, initial);
+  let gameFps = null;   // the game's real frame rate, from the client (once a second)
   window.addEventListener('message', (e) => {
-    if (e.source === window && e.data && e.data.__mmc === 'cfg') cfg[e.data.key] = e.data.value;
+    if (e.source !== window || !e.data) return;
+    if (e.data.__mmc === 'cfg') cfg[e.data.key] = e.data.value;
+    else if (e.data.__mmc === 'fps') gameFps = Math.round(Number(e.data.fps) || 0);
   });
 
   // ---- layout -------------------------------------------------------------
@@ -73,7 +76,7 @@ module.exports = function keystrokesPage(initial) {
   const history = [];           // {label, at}
   const wheel = { up: { n: 0, at: 0 }, down: { n: 0, at: 0 } };
   let mouse = null;             // {x,y} client coords
-  let frames = 0, fps = 0, fpsAt = performance.now();
+  let fps = 0;
   let selfEnabled = true;
   try { selfEnabled = localStorage.getItem('standalone_keystrokes_enabled') !== '0'; } catch { /* ignore */ }
 
@@ -165,10 +168,12 @@ module.exports = function keystrokesPage(initial) {
   const set = (el, prop, v) => { if (el[prop] !== v) el[prop] = v; };
   const gone = (el, off) => el.classList.toggle('gone', off);
   let lastHist = '';
-  function frame(now) {
-    requestAnimationFrame(frame);
-    frames++;
-    if (now - fpsAt >= 500) { fps = Math.round(frames * 1000 / (now - fpsAt)); frames = 0; fpsAt = now; }
+  // Updated ~60 times a second on a timer: a requestAnimationFrame loop runs
+  // thousands of times a second with FPS unlock (that was the 3k "FPS" and
+  // the lag), and the readout shows the game's real FPS from the client.
+  function frame() {
+    const now = performance.now();
+    fps = gameFps != null ? gameFps : fps;
     const any = cfg.ksKeys || cfg.ksMods || cfg.ksMouse || cfg.ksStats || cfg.ksScroll || cfg.ksDial || cfg.ksHistory;
     if (!any && !root) return;
     build();
@@ -230,7 +235,7 @@ module.exports = function keystrokesPage(initial) {
       if (el) set(el.style, 'opacity', String(o));
     });
   }
-  requestAnimationFrame(frame);
+  setInterval(frame, 16);
 
   globalThis[KEY] = {
     get enabled() { return selfEnabled; },

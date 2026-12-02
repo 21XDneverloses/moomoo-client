@@ -48,15 +48,8 @@ Each one is its own switch and applies live; F1 hides/shows all of them in game.
 | Aim Line | on | short line from your player towards the mouse |
 | Autohit Label | on | "Autohit" under your player, red while auto-gather (E) is on |
 | Hat Names | on | short names and colours for hats in the store |
-| Title Rename | on | main menu title "MooMoo Client" |
+| Title | always | main menu title shows "MooMoo Client" |
 
-Not included from the script: exact HP numbers, reload dots, damage popups, damage-number glow/outline,
-no-shadows and no-smoothing. They work by replacing the game's or the browser's built-in functions
-(`Function.prototype.apply`, canvas text/shadow functions, a wrapped `WebSocket`). The game checks those
-functions and reports changes to its server, which then stops sending you updates: you freeze and
-disappear. The client therefore never replaces any of them; the visuals above only read the screen
-and your own mouse/keys and draw on their own layers. Nothing is ever sent to the game server.
-(The glow/shadow/smoothing options also had no effect in the current game, which draws with WebGL.)
 
 Measured on an M5 Mac at a fixed 1000 FPS cap: reflections + HP scan cost about 25% FPS.
 

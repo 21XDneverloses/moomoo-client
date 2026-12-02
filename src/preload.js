@@ -163,6 +163,7 @@ function pageTweaks(cfg) {
   }
 
   const AFTER_FRAME = Symbol.for('mmc.afterFrame');
+  const FRAME_HOOKS = Symbol.for('mmc.frameHooks');
   function schedule(callback) {
     const tick = (t) => {
       // Read the cap on every tick: it changes between lobby and match while
@@ -193,6 +194,10 @@ function pageTweaks(cfg) {
         diag.frameMax = Math.max(diag.frameMax, performance.now() - t0);
         const after = window[AFTER_FRAME];
         if (after) { try { after(t); } catch (e) { /* visuals must never break the game loop */ } }
+        // Overlays that draw once per game frame (not on every engine tick, which
+        // runs thousands of times a second with FPS unlock).
+        const hooks = window[FRAME_HOOKS];
+        if (hooks) for (const h of hooks) { try { h(t); } catch (e) { /* never break the game loop */ } }
         diag.frames++;
       } else {
         keepClockRunning();
