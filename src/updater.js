@@ -162,10 +162,60 @@ function installMac() {
   app.quit();
 }
 
+// Portable .exe: download the new portable exe next to the old one (checked
+// against the sha512 in latest-portable.yml), and on Restart delete the old
+// exe and start the new one, so only the newest is left in that folder.
+let portableReady = null;   // { file, version }
 async function checkPortable() {
-  const info = parseYml(await fetchText(`${FEED_URL}/latest.yml`));
-  if (info.version && newer(info.version, app.getVersion())) setState({ state: 'available', latest: info.version, url: RELEASES_PAGE });
-  else setState({ state: 'none', latest: info.version });
+  const info = parseYml(await fetchText(`${FEED_URL}/latest-portable.yml`));
+  if (!info.version || !newer(info.version, app.getVersion())) { setState({ state: 'none', latest: info.version }); return; }
+  const f = info.files[0];
+  const oldExe = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (!f || !f.sha512 || !oldExe) { setState({ state: 'available', latest: info.version, url: RELEASES_PAGE }); return; }
+  if (portableReady && portableReady.version === info.version) { setState({ state: 'ready', latest: info.version }); return; }
+  const dest = path.join(path.dirname(oldExe), path.basename(f.url));
+  const part = dest + '.download';
+  setState({ state: 'downloading', latest: info.version, progress: 0 });
+  try {
+    await download(`${FEED_URL}/${f.url}`, part, f.sha512, (p) => setState({ state: 'downloading', latest: info.version, progress: p }));
+    fs.rmSync(dest, { force: true });
+    fs.renameSync(part, dest);
+  } catch (e) {
+    fs.rmSync(part, { force: true });
+    // e.g. the folder isn't writable: offer the download instead
+    setState({ state: 'available', latest: info.version, url: RELEASES_PAGE });
+    return;
+  }
+  portableReady = { file: dest, version: info.version, old: oldExe };
+  setState({ state: 'ready', latest: info.version });
+}
+
+function installPortable() {
+  if (!portableReady) return;
+  const { file, old } = portableReady;
+  const cmd = path.join(os.tmpdir(), `mmc-update-${process.pid}.cmd`);
+  // Wait until the old exe is no longer in use, delete it, start the new one.
+  // (paths are written into the script; a Windows path can't contain a double quote)
+  fs.writeFileSync(cmd, [
+    '@echo off',
+    'chcp 65001 >nul',
+    'set n=0',
+    ':wait',
+    'set /a n+=1',
+    'if %n% gtr 120 goto start',
+    'ping -n 2 127.0.0.1 >nul',   // wait ~1 s (timeout.exe needs a console)
+    `if exist "${old}" del /f /q "${old}" >nul 2>&1`,
+    `if exist "${old}" goto wait`,
+    ':start',
+    `start "" "${file}"`,
+    '(goto) 2>nul & del "%~f0"',
+  ].join('\r\n'));
+  if (path.resolve(old) !== path.resolve(file)) {
+    spawn('cmd.exe', ['/d', '/c', cmd], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  } else {
+    spawn(file, [], { detached: true, stdio: 'ignore' }).unref();
+  }
+  app.quit();
 }
 
 function setupWinUpdater() {
@@ -210,6 +260,7 @@ function install() {
   if (state.state !== 'ready') return;
   if (IS_WIN && winUpdater) { winUpdater.quitAndInstall(false, true); return; }
   if (IS_MAC) installMac();
+  else if (IS_PORTABLE) installPortable();
 }
 
 // opts: { enabled: () => bool, send: (state) => void, log: (line) => void }
