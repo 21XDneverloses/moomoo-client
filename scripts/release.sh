@@ -2,9 +2,11 @@
 # Build and publish the version in package.json, and keep only the newest.
 #   scripts/release.sh "release notes"
 # 1. builds Mac (arm64 + Intel) and Windows x64, writes latest-portable.yml
-# 2. publishes vX.Y.Z to the private repo and to the public downloads repo
-#    (the public one is what installed clients update from)
-# 3. with PRUNE=1: deletes the previous release on both repos (git tags stay)
+# 2. publishes vX.Y.Z as a BETA (GitHub prerelease) to the private repo and the
+#    public downloads repo. Normal installs only update to full releases, so
+#    nobody gets it until it is promoted with scripts/promote.sh (only after
+#    the owner approves). Only a client with the Beta channel on sees betas.
+# 3. every version stays on GitHub (the launcher's version picker uses them)
 # 4. refreshes ~/Games/MooMoo Client Release with only the new files (the old
 #    ones go to the Trash)
 # Never touches anyone's settings: those live in the app's userData folder.
@@ -24,18 +26,22 @@ WIN="$D/MooMoo-Client-Setup-$V.exe $D/MooMoo-Client-Setup-$V.exe.blockmap $D/Moo
 MAC="$D/MooMoo-Client-$V-arm64.dmg $D/MooMoo-Client-$V-x64.dmg $D/MooMoo-Client-$V-arm64-mac.zip $D/MooMoo-Client-$V-arm64-mac.zip.blockmap $D/MooMoo-Client-$V-x64-mac.zip $D/MooMoo-Client-$V-x64-mac.zip.blockmap"
 META="$D/latest.yml $D/latest-mac.yml $D/latest-portable.yml"
 
-PREV_PRIVATE=$(gh release list -R $PRIVATE --limit 1 --json tagName -q '.[0].tagName' || true)
-PREV_PUBLIC=$(gh release list -R $PUBLIC --limit 1 --json tagName -q '.[0].tagName' || true)
 
+# Create each release first, then upload (with retries: a dropped upload can
+# leave a half asset behind, which --clobber replaces).
+publish() {
+  repo=$1; shift
+  gh release view "v$V" -R "$repo" >/dev/null 2>&1 || gh release create "v$V" -R "$repo" --prerelease --title "MooMoo Client $V (beta)" --notes "$NOTES"
+  for try in 1 2 3; do
+    gh release upload "v$V" -R "$repo" --clobber "$@" && return 0
+    echo "upload failed, retrying ($try)"; sleep 5
+  done
+  return 1
+}
 # shellcheck disable=SC2086
-gh release create "v$V" -R $PRIVATE --title "MooMoo Client $V" --notes "$NOTES" $WIN $MAC "$REL/open-in-moomoo-client.user.js" "$REL/READ ME FIRST.txt"
+publish $PRIVATE $WIN $MAC "$REL/open-in-moomoo-client.user.js" "$REL/READ ME FIRST.txt"
 # shellcheck disable=SC2086
-gh release create "v$V" -R $PUBLIC --title "MooMoo Client $V" --notes "$NOTES" $WIN $MAC $META
-
-if [ "$PRUNE" = 1 ]; then
-  [ -n "$PREV_PRIVATE" ] && [ "$PREV_PRIVATE" != "v$V" ] && gh release delete "$PREV_PRIVATE" -R $PRIVATE --yes
-  [ -n "$PREV_PUBLIC" ] && [ "$PREV_PUBLIC" != "v$V" ] && gh release delete "$PREV_PUBLIC" -R $PUBLIC --yes
-fi
+publish $PUBLIC $WIN $MAC $META
 
 # Local release folder: only the newest build files.
 for f in "$REL"/MooMoo*; do
@@ -45,4 +51,4 @@ for f in MooMoo-Client-Setup-$V.exe MooMoo-Client-$V-portable.exe MooMoo-Client-
   [ -e "$REL/$f" ] || ln "$D/$f" "$REL/$f"
 done
 rm -f "$REL/MooMoo Client source.zip"; git archive --format=zip -o "$REL/MooMoo Client source.zip" HEAD
-echo "Released v$V"
+echo "Released v$V as a beta (prerelease). Promote with: scripts/promote.sh $V"
