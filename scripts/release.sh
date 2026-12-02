@@ -18,7 +18,7 @@ PRIVATE=21XDneverloses/moomoo-client
 PUBLIC=21XDneverloses/moomoo-client-releases
 REL="$HOME/Games/MooMoo Client Release"
 
-npx electron-builder --mac --win --publish never
+[ "$SKIP_BUILD" = 1 ] || npx electron-builder --mac --win --publish never
 node scripts/portable-yml.js
 
 D=dist

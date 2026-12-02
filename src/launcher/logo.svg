@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- MooMoo Client mark: an original cow head in the chunky outlined game style -->
+  <g stroke="#525252" stroke-width="16" stroke-linejoin="round" stroke-linecap="round">
+    <!-- horns -->
+    <path d="M150 170 C 108 150, 92 104, 112 66 C 136 104, 168 122, 204 132 Z" fill="#f1e6c8"/>
+    <path d="M362 170 C 404 150, 420 104, 400 66 C 376 104, 344 122, 308 132 Z" fill="#f1e6c8"/>
+    <!-- ears -->
+    <ellipse cx="92" cy="214" rx="58" ry="30" transform="rotate(-18 92 214)" fill="#e8dcc6"/>
+    <ellipse cx="420" cy="214" rx="58" ry="30" transform="rotate(18 420 214)" fill="#e8dcc6"/>
+    <!-- head -->
+    <path d="M256 112 C 352 112, 384 176, 384 250 C 384 330, 340 390, 256 390 C 172 390, 128 330, 128 250 C 128 176, 160 112, 256 112 Z" fill="#fbf7ee"/>
+  </g>
+  <!-- spots (inside the head) -->
+  <clipPath id="h"><path d="M256 120 C 346 120, 376 180, 376 250 C 376 326, 334 382, 256 382 C 178 382, 136 326, 136 250 C 136 180, 166 120, 256 120 Z"/></clipPath>
+  <g clip-path="url(#h)" fill="#5b4636">
+    <path d="M128 150 C 180 140, 214 180, 196 222 C 180 258, 132 250, 120 230 Z"/>
+    <path d="M300 118 C 340 120, 376 150, 380 190 C 350 206, 310 188, 296 160 Z"/>
+  </g>
+  <g stroke="#525252" stroke-width="16" stroke-linejoin="round">
+    <!-- muzzle -->
+    <ellipse cx="256" cy="318" rx="104" ry="66" fill="#f2a7a0"/>
+  </g>
+  <!-- nostrils + eyes -->
+  <ellipse cx="220" cy="318" rx="14" ry="20" fill="#525252"/>
+  <ellipse cx="292" cy="318" rx="14" ry="20" fill="#525252"/>
+  <circle cx="200" cy="232" r="20" fill="#525252"/>
+  <circle cx="312" cy="232" r="20" fill="#525252"/>
+  <circle cx="206" cy="225" r="6" fill="#ffffff"/>
+  <circle cx="318" cy="225" r="6" fill="#ffffff"/>
+</svg>

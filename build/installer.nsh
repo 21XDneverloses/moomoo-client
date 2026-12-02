@@ -20,3 +20,16 @@
   ClearErrors
   DetailPrint "Previous version's uninstaller did not finish (code $R0); installing over it."
 !macroend
+
+; Always install just for the current user: no "all users / only me" page,
+; no admin prompt, and updates install without asking for admin rights.
+!macro customInstallMode
+  StrCpy $isForceCurrentInstall "1"
+!macroend
+
+; Branded welcome page (uses build/installerSidebar.bmp).
+!macro customWelcomePage
+  !define MUI_WELCOMEPAGE_TITLE "MooMoo Client"
+  !define MUI_WELCOMEPAGE_TEXT "This installs MooMoo Client for you on this PC.$\r$\n$\r$\nPlay moomoo.io with an uncapped frame rate and without the browser's freezes, plus live visuals and keystrokes.$\r$\n$\r$\nYour settings are kept. Click Next to continue."
+  !insertmacro MUI_PAGE_WELCOME
+!macroend

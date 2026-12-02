@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'none'">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hammersmith+One&display=swap">
+<title>MooMoo Client</title>
+<link rel="stylesheet" href="launcher.css">
+</head>
+<body>
+<div class="app">
+  <header class="titlebar">
+    <div class="drag"></div>
+    <div class="winbtns">
+      <button id="wMin" title="Minimize">&#x2013;</button>
+      <button id="wClose" title="Close">&#x2715;</button>
+    </div>
+  </header>
+
+  <nav class="side">
+    <div class="brand">
+      <img src="logo.svg" alt="">
+    </div>
+    <button class="nav active" data-page="home" title="Home">
+      <svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/></svg><span>Home</span></button>
+    <button class="nav" data-page="settings" title="Settings">
+      <svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Settings</span></button>
+    <button class="nav" data-page="versions" title="Versions">
+      <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3"/></svg><span>Versions</span></button>
+    <button class="nav" data-page="about" title="About">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>About</span></button>
+    <div class="grow"></div>
+    <div class="sidever" id="sideVer"></div>
+  </nav>
+
+  <main>
+    <!-- HOME -->
+    <section class="page active" id="page-home">
+      <div class="hero">
+        <div class="hero-art" aria-hidden="true"></div>
+        <div class="hero-body">
+          <div class="hero-logo"><img src="logo.svg" alt=""><div>
+            <div class="eyebrow">Desktop client for moomoo.io</div>
+            <h1>MooMoo<span>Client</span></h1></div></div>
+          <p class="lede">Uncapped frame rate without the browser's freezes, live visuals and keystrokes.</p>
+          <div class="play-row">
+            <button class="play" id="play"><span>PLAY</span></button>
+            <div class="server">
+              <label for="serverLink">Server or invite link</label>
+              <input id="serverLink" placeholder="Optional: paste a moomoo.io/?server=… link" spellcheck="false" autocomplete="off">
+            </div>
+          </div>
+          <div class="status" id="status"></div>
+        </div>
+      </div>
+      <div class="home-grid">
+        <div class="card news">
+          <div class="card-h"><h2>What's new</h2><button class="link" id="allNotes">All versions</button></div>
+          <div id="news" class="news-list"><div class="muted">Loading…</div></div>
+        </div>
+        <div class="card quick">
+          <div class="card-h"><h2>Quick settings</h2></div>
+          <div class="qrow"><span>Match FPS cap</span><select id="qCap"></select></div>
+          <div class="qrow"><span>HP labels</span>
+            <div class="seg" id="qHp"><button data-v="none">None</button><button data-v="numbers">Numbers</button><button data-v="percent">%</button></div></div>
+          <div class="qrow"><span>Keystrokes</span><button class="sw" id="qKs"></button></div>
+          <div class="qrow"><span>Reload dots</span><button class="sw" data-key="reloadDots"></button></div>
+          <div class="qrow"><span>Damage numbers</span><button class="sw" data-key="damageNumbers"></button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="page" id="page-settings">
+      <h1 class="ptitle">Settings</h1>
+      <p class="psub">Everything here applies right away. The full list is in the game: Ctrl/Cmd + , or the gear on the main menu.</p>
+      <div class="groups">
+        <div class="card">
+          <h3>Performance</h3>
+          <div class="qrow"><span>Match FPS cap</span><select data-cap="fpsCap"></select></div>
+          <div class="qrow"><span>Lobby FPS cap</span><select data-cap="lobbyCap"></select></div>
+          <div class="qrow"><span>Network readout</span><button class="sw" data-key="netHud"></button></div>
+          <div class="qrow"><span>Block ads</span><button class="sw" data-key="blockAds"></button></div>
+        </div>
+        <div class="card">
+          <h3>Visuals</h3>
+          <div class="qrow"><span>HP labels</span>
+            <div class="seg" data-seg="hpMode"><button data-v="none">None</button><button data-v="numbers">Numbers</button><button data-v="percent">%</button></div></div>
+          <div class="qrow"><span>Reload dots</span><button class="sw" data-key="reloadDots"></button></div>
+          <div class="qrow"><span>Damage numbers</span><button class="sw" data-key="damageNumbers"></button></div>
+          <div class="qrow"><span>Aim line</span><button class="sw" data-key="aimLine"></button></div>
+          <div class="qrow"><span>River reflections</span><button class="sw" data-key="riverReflections"></button></div>
+          <div class="qrow"><span>Custom main menu</span><button class="sw" data-key="customMenu"></button></div>
+        </div>
+        <div class="card">
+          <h3>Keystrokes</h3>
+          <div class="qrow"><span>Key grid</span><button class="sw" data-key="ksKeys"></button></div>
+          <div class="qrow"><span>Modifier keys</span><button class="sw" data-key="ksMods"></button></div>
+          <div class="qrow"><span>Mouse buttons</span><button class="sw" data-key="ksMouse"></button></div>
+          <div class="qrow"><span>FPS / CPS</span><button class="sw" data-key="ksStats"></button></div>
+          <div class="qrow"><span>Scroll counter</span><button class="sw" data-key="ksScroll"></button></div>
+          <div class="qrow"><span>Aim dial</span><button class="sw" data-key="ksDial"></button></div>
+          <div class="qrow"><span>Input history</span><button class="sw" data-key="ksHistory"></button></div>
+        </div>
+        <div class="card">
+          <h3>Launcher &amp; updates</h3>
+          <div class="qrow"><span>Open this launcher first</span><button class="sw" data-key="showLauncher"></button></div>
+          <div class="qrow"><span>Auto-update</span><button class="sw" data-key="autoUpdate"></button></div>
+          <div class="qrow beta-only"><span>Beta channel <em>only you see this</em></span><button class="sw" data-key="betaChannel"></button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VERSIONS -->
+    <section class="page" id="page-versions">
+      <h1 class="ptitle">Versions</h1>
+      <p class="psub" id="verSub">Install any version, newer or older. Only one copy is kept, and your settings stay.</p>
+      <div class="ver-tools"><span id="pinNote" class="pin"></span><button class="btn ghost" id="followLatest">Follow latest</button><button class="btn ghost" id="refreshVers">Refresh</button></div>
+      <div id="versions" class="ver-list"><div class="muted">Loading…</div></div>
+    </section>
+
+    <!-- ABOUT -->
+    <section class="page" id="page-about">
+      <h1 class="ptitle">About</h1>
+      <div class="card about">
+        <img src="icon.svg" alt="">
+        <div>
+          <h2>MooMoo Client</h2>
+          <div class="muted" id="aboutVer"></div>
+          <p>A desktop client for moomoo.io. It plays the real game in its own window with the browser's frame-rate limit lifted, and adds visuals that only draw on top of the game.</p>
+          <p class="muted">Not affiliated with moomoo.io.</p>
+          <div class="about-links">
+            <button class="btn ghost" data-open="https://github.com/21XDneverloses/moomoo-client-releases/releases">Downloads</button>
+            <button class="btn ghost" data-open="https://moomoo.io/">moomoo.io</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="bar">
+    <div class="bar-l"><span class="dot" id="updDot"></span><span id="updText">…</span></div>
+    <div class="bar-r"><button class="btn small" id="updBtn" hidden></button><button class="btn small blue" id="updCheck">Check for updates</button></div>
+  </footer>
+</div>
+<script src="launcher.js"></script>
+</body>
+</html>

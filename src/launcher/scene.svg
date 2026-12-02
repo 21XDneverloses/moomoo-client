@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 300">
+  <!-- our own props in the outlined style: tree, rock, bush, gold, apple -->
+  <g stroke="#525252" stroke-width="7" stroke-linejoin="round">
+    <polygon points="250,20 272,62 318,56 296,96 328,128 282,138 276,184 246,154 206,176 214,130 176,108 220,92 214,46" fill="#5d8a3e"/>
+    <polygon points="250,58 262,82 288,78 276,100 294,118 268,124 264,150 248,132 226,144 230,118 210,106 234,98 230,72" fill="#76a64f" stroke="none"/>
+    <polygon points="110,190 146,176 172,198 168,238 130,252 102,228" fill="#939393"/>
+    <polygon points="122,198 146,190 160,204 158,228 134,236 116,222" fill="#a9a9a9" stroke="none"/>
+    <circle cx="320" cy="240" r="34" fill="#6a9a43"/>
+    <circle cx="320" cy="240" r="18" fill="#7fb352" stroke="none"/>
+    <polygon points="214,250 236,236 258,248 256,272 232,284 212,270" fill="#e8c547"/>
+    <polygon points="224,252 236,245 248,252 246,266 234,272 222,264" fill="#f3da78" stroke="none"/>
+    <circle cx="60" cy="120" r="16" fill="#d36060"/>
+  </g>
+  <path d="M60 104 q4 -10 12 -12" stroke="#525252" stroke-width="5" fill="none" stroke-linecap="round"/>
+</svg>

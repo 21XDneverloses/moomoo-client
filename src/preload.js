@@ -357,11 +357,16 @@ function pageTweaks(cfg) {
 // Plain Mode: nothing at all is added to the game page.
 const G = config.groups || {};
 if (G.pageTweaks) contextBridge.executeInMainWorld({ func: pageTweaks, args: [config] });
+// The client's logo for the restyled main menu (our own artwork).
+try { config.logoSvg = require('fs').readFileSync(require('path').join(__dirname, 'launcher', 'logo.svg'), 'utf8'); } catch (e) { /* no logo */ }
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./visuals'), args: [config] });
 // Keystrokes overlay (passive input listeners only); every part is a live setting.
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./keystrokes'), args: [config] });
-// The user's game-data reader (see gamedata.js), only for HP = Numbers, Reload Dots or Damage Numbers.
-if (G.visuals && (config.hpMode === 'numbers' || config.reloadDots === true || config.damageNumbers === true)) contextBridge.executeInMainWorld({ func: require('./gamedata'), args: [config] });
+// The user's game-data reader (see gamedata.js). It has to be there from page
+// load, so HP = Numbers, Reload Dots and Damage Numbers can be switched on and
+// off live; with all three off it only passes calls through. Plain Mode (and
+// Visuals off) leave it out entirely.
+if (G.visuals) contextBridge.executeInMainWorld({ func: require('./gamedata'), args: [config] });
 
 // A setting changed in the panel: hand it to the page so it applies live.
 ipcRenderer.on('mmc:cfg', (_e, key, value) => {

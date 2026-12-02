@@ -373,6 +373,42 @@ module.exports = function visualsPage(initial) {
     window[Symbol.for('mmc.afterFrame')] = afterFrame;
   });
 
+  // ---------- Custom main menu (CSS only) ----------
+  // Restyles the game's own main menu: same name box, server pickers and
+  // buttons, just a darker MooMoo Client look. Only styles; nothing in the
+  // game's behaviour or traffic changes. Live on/off with "Custom main menu".
+  {
+    const logo = initial.logoSvg ? 'url("data:image/svg+xml;base64,' + btoa(initial.logoSvg) + '")' : 'none';
+    const css = `
+    html.mmc-menu #gameName { color: #fff !important; text-shadow: 0 6px 0 rgba(0,0,0,.25) !important; display: flex; align-items: center; justify-content: center; gap: .15em; }
+    html.mmc-menu #gameName::before { content: ""; width: 1.05em; height: 1.05em; flex: none; background: ${logo} no-repeat center / contain;
+      filter: drop-shadow(0 6px 0 rgba(0,0,0,.22)); margin-right: .1em; }
+    html.mmc-menu #gameName span { color: inherit !important; }
+    html.mmc-menu .menuCard { border-radius: 14px !important; box-shadow: 0 7px 0 rgba(0,0,0,.2) !important; }
+    html.mmc-menu #menuDialog { position: relative; }
+    html.mmc-menu #menuDialog::after { content: "MooMoo Client"; position: absolute; left: 50%; top: -14px; transform: translateX(-50%);
+      background: #7ee559; color: #fff; font-size: 14px; padding: 2px 12px 4px; border-radius: 8px; box-shadow: inset 0 -3px 0 #5fbd44, 0 3px 0 rgba(0,0,0,.15);
+      text-shadow: 0 1px 0 rgba(0,0,0,.15); white-space: nowrap; pointer-events: none; }
+    html.mmc-menu #nameInput { border-radius: 10px !important; box-shadow: inset 0 -4px 0 rgba(0,0,0,.08) !important; }
+    html.mmc-menu #skinButton { border-radius: 10px !important; }
+    html.mmc-menu .menuButton { border-radius: 10px !important; box-shadow: inset 0 -5px 0 rgba(0,0,0,.16), 0 4px 0 rgba(0,0,0,.12) !important; transition: transform .06s, filter .1s; }
+    html.mmc-menu .menuButton:hover { filter: brightness(1.05); }
+    html.mmc-menu .menuButton:active { transform: translateY(2px); }
+    html.mmc-menu .dropdown { border-radius: 10px !important; box-shadow: inset 0 -3px 0 rgba(0,0,0,.08) !important; }
+    html.mmc-menu .ytLink, html.mmc-menu #topSpot { text-shadow: 0 2px 0 rgba(0,0,0,.25); }
+    html.mmc-menu #linksContainer2 { border-top-left-radius: 12px; }
+    `;
+    const style = document.createElement('style');
+    style.id = 'mmcMenuStyle';
+    style.textContent = css;
+    const mount = () => { (document.head || document.documentElement).appendChild(style); };
+    if (document.documentElement) mount(); else document.addEventListener('DOMContentLoaded', mount, { once: true });
+    const apply = () => { if (document.documentElement) document.documentElement.classList.toggle('mmc-menu', cfg.customMenu !== false); };
+    apply();
+    document.addEventListener('DOMContentLoaded', apply, { once: true });
+    onCfg((k) => { if (k === 'customMenu') apply(); });
+  }
+
   // ---------- F1: show / hide all visual overlays ----------
   const overlays = () => document.querySelectorAll('#mmVignette, #mmReflect, #mmHp, #mmAim, #mmGameData');
   const applyShown = () => { for (const n of overlays()) n.style.visibility = shown ? '' : 'hidden'; };

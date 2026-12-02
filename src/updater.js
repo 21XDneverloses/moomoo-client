@@ -27,6 +27,10 @@ const { spawn, execFileSync } = require('child_process');
 const RELEASES_REPO = '21XDneverloses/moomoo-client-releases';
 const FEED_URL = process.env.MMC_UPDATE_FEED || `https://github.com/${RELEASES_REPO}/releases/latest/download`;
 const RELEASES_PAGE = process.env.MMC_UPDATE_PAGE || `https://github.com/${RELEASES_REPO}/releases/latest`;
+// Every published version (stable + beta), for the beta channel and the
+// launcher's version picker. Public API, no key.
+const RELEASES_API = process.env.MMC_UPDATE_RELEASES || `https://api.github.com/repos/${RELEASES_REPO}/releases?per_page=60`;
+const tagFeed = (tag) => process.env.MMC_UPDATE_TAG_FEED ? `${process.env.MMC_UPDATE_TAG_FEED}/${tag}` : `https://github.com/${RELEASES_REPO}/releases/download/${tag}`;
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
 
 const IS_MAC = process.platform === 'darwin';
@@ -106,9 +110,9 @@ function currentAppPath() {
   return p.endsWith('.app') ? p : null;
 }
 
-async function checkMac(manual) {
-  const info = parseYml(await fetchText(`${FEED_URL}/latest-mac.yml`));
-  if (!info.version || !newer(info.version, app.getVersion())) { setState({ state: 'none', latest: info.version }); return; }
+async function checkMac(feed, force) {
+  const info = parseYml(await fetchText(`${feed}/latest-mac.yml`));
+  if (!info.version || (force ? info.version === app.getVersion() : !newer(info.version, app.getVersion()))) { setState({ state: 'none', latest: info.version }); return; }
   const arm = process.arch === 'arm64';
   const zip = info.files.find((f) => /\.zip$/i.test(f.url) && (arm ? /arm64/i.test(f.url) : !/arm64/i.test(f.url)));
   const dmg = info.files.find((f) => /\.dmg$/i.test(f.url) && (arm ? /arm64/i.test(f.url) : !/arm64/i.test(f.url)));
@@ -116,19 +120,19 @@ async function checkMac(manual) {
   let writable = false;
   try { if (here) { fs.accessSync(path.dirname(here), fs.constants.W_OK); fs.accessSync(here, fs.constants.W_OK); writable = true; } } catch { /* not writable */ }
   if (!zip || !zip.sha512 || !writable || !app.isPackaged) {
-    setState({ state: 'available', latest: info.version, url: dmg ? `${FEED_URL}/${dmg.url}` : RELEASES_PAGE });
+    setState({ state: 'available', latest: info.version, url: dmg ? `${feed}/${dmg.url}` : RELEASES_PAGE });
     return;
   }
   if (macReady && macReady.version === info.version) { setState({ state: 'ready', latest: info.version }); return; }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmc-update-'));
-  try { await fetchUnpack(info, zip, dir); } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
+  try { await fetchUnpack(info, zip, dir, feed); } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
 }
 
-async function fetchUnpack(info, zip, dir) {
+async function fetchUnpack(info, zip, dir, feed) {
   const zipPath = path.join(dir, 'update.zip');
   setState({ state: 'downloading', latest: info.version, progress: 0 });
   let lastPct = -1;
-  await download(`${FEED_URL}/${zip.url}`, zipPath, zip.sha512, (p) => {
+  await download(`${feed}/${zip.url}`, zipPath, zip.sha512, (p) => {
     const pct = Math.floor(p * 100);
     if (pct !== lastPct && pct % 5 === 0) { lastPct = pct; setState({ state: 'downloading', latest: info.version, progress: p }); }
   });
@@ -166,9 +170,9 @@ function installMac() {
 // against the sha512 in latest-portable.yml), and on Restart delete the old
 // exe and start the new one, so only the newest is left in that folder.
 let portableReady = null;   // { file, version }
-async function checkPortable() {
-  const info = parseYml(await fetchText(`${FEED_URL}/latest-portable.yml`));
-  if (!info.version || !newer(info.version, app.getVersion())) { setState({ state: 'none', latest: info.version }); return; }
+async function checkPortable(feed, force) {
+  const info = parseYml(await fetchText(`${feed}/latest-portable.yml`));
+  if (!info.version || (force ? info.version === app.getVersion() : !newer(info.version, app.getVersion()))) { setState({ state: 'none', latest: info.version }); return; }
   const f = info.files[0];
   const oldExe = process.env.PORTABLE_EXECUTABLE_FILE;
   if (!f || !f.sha512 || !oldExe) { setState({ state: 'available', latest: info.version, url: RELEASES_PAGE }); return; }
@@ -177,7 +181,7 @@ async function checkPortable() {
   const part = dest + '.download';
   setState({ state: 'downloading', latest: info.version, progress: 0 });
   try {
-    await download(`${FEED_URL}/${f.url}`, part, f.sha512, (p) => setState({ state: 'downloading', latest: info.version, progress: p }));
+    await download(`${feed}/${f.url}`, part, f.sha512, (p) => setState({ state: 'downloading', latest: info.version, progress: p }));
     fs.rmSync(dest, { force: true });
     fs.renameSync(part, dest);
   } catch (e) {
@@ -220,7 +224,6 @@ function installPortable() {
 
 function setupWinUpdater() {
   const { autoUpdater } = require('electron-updater');
-  autoUpdater.setFeedURL({ provider: 'generic', url: FEED_URL });
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.logger = null;
@@ -233,21 +236,87 @@ function setupWinUpdater() {
   return autoUpdater;
 }
 
+// ---- Channels, versions, pinning ----
+// Stable: follows the newest full release ("latest"), automatically.
+// Beta channel (a hidden switch, for the owner): also sees prereleases, but a
+// beta is never installed by itself - it is offered with an Install button.
+// Version picker: install any published version, also an older one; that
+// pins the client to it (no automatic updates) until "Follow latest".
+let releasesCache = null, releasesAt = 0;
+async function listReleases(fresh) {
+  if (!fresh && releasesCache && Date.now() - releasesAt < 10 * 60 * 1000) return releasesCache;
+  const r = await net.fetch(RELEASES_API, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const list = await r.json();
+  releasesCache = list.filter((x) => !x.draft).map((x) => ({
+    tag: x.tag_name, version: String(x.tag_name).replace(/^v/, ''), beta: !!x.prerelease,
+    name: x.name, notes: x.body || '', date: x.published_at || x.created_at,
+  })).sort((a, b) => (newer(a.version, b.version) ? -1 : newer(b.version, a.version) ? 1 : 0));
+  releasesAt = Date.now();
+  return releasesCache;
+}
+
+let cfg = () => ({});
+let setCfg = () => {};
+
+async function runUpdate(feed, force) {
+  if (IS_WIN && !IS_PORTABLE) {
+    if (!app.isPackaged) { setState({ state: 'none' }); return; }
+    if (!winUpdater) winUpdater = setupWinUpdater();
+    winUpdater.setFeedURL({ provider: 'generic', url: feed });
+    winUpdater.allowDowngrade = !!force;
+    await winUpdater.checkForUpdates();
+  } else {
+    setState({ state: 'checking' });
+    if (IS_MAC) await checkMac(feed, force);
+    else if (IS_PORTABLE) await checkPortable(feed, force);
+    else setState({ state: 'none' });
+  }
+}
+
 async function check(manual) {
   if (busy) return;
-  if (state.state === 'ready') { send(state); return; }
+  if (state.state === 'ready' || state.state === 'downloading') { send(state); return; }
+  const c = cfg();
+  if (!manual && c.updatePin) { setState({ state: 'pinned', pin: c.updatePin }); return; }
   busy = true;
   try {
-    if (IS_WIN && !IS_PORTABLE) {
-      if (!app.isPackaged) { setState({ state: 'none' }); return; }
-      if (!winUpdater) winUpdater = setupWinUpdater();
-      await winUpdater.checkForUpdates();
-    } else {
-      setState({ state: 'checking' });
-      if (IS_MAC) await checkMac(manual);
-      else if (IS_PORTABLE) await checkPortable();
-      else setState({ state: 'none' });
+    if (manual && c.updatePin) setCfg('updatePin', null);   // "Check now" = follow latest again
+    if (c.betaChannel) {
+      // Offer the newest beta if it is newer than both this and the stable one.
+      try {
+        const list = await listReleases(manual);
+        const top = list[0];
+        if (top && top.beta && newer(top.version, app.getVersion())) {
+          setState({ state: 'beta', latest: top.version, tag: top.tag });
+          return;
+        }
+      } catch (e) { /* fall back to stable */ }
     }
+    await runUpdate(FEED_URL, false);
+  } catch (e) {
+    setState({ state: 'error', error: String((e && e.message) || e).slice(0, 120) });
+  } finally {
+    busy = false;
+  }
+}
+
+// Install one exact version (newer or older). Pins unless it is the stable latest.
+async function installVersion(tag, opts = {}) {
+  if (busy) return;
+  busy = true;
+  try {
+    const version = String(tag).replace(/^v/, '');
+    if (version === app.getVersion()) { setState({ state: 'none', latest: version }); return; }
+    let pin = version;
+    try {
+      const list = await listReleases(false);
+      const stable = list.find((x) => !x.beta);
+      if (stable && stable.version === version && !opts.pin) pin = null;
+    } catch (e) { /* keep pin */ }
+    setCfg('updatePin', pin);
+    macReady = null; portableReady = null;
+    await runUpdate(tagFeed(tag.startsWith('v') ? tag : 'v' + tag), true);
   } catch (e) {
     setState({ state: 'error', error: String((e && e.message) || e).slice(0, 120) });
   } finally {
@@ -256,6 +325,7 @@ async function check(manual) {
 }
 
 function install() {
+  if (state.state === 'beta' && state.tag) { installVersion(state.tag); return; }
   if (state.state === 'available' && state.url) { shell.openExternal(state.url); return; }
   if (state.state !== 'ready') return;
   if (IS_WIN && winUpdater) {
@@ -269,16 +339,23 @@ function install() {
   else if (IS_PORTABLE) installPortable();
 }
 
-// opts: { enabled: () => bool, send: (state) => void, log: (line) => void }
+// opts: { enabled, getConfig, setConfig, send, log }
 function start(opts) {
   send = opts.send || send;
   log = opts.log || log;
+  cfg = opts.getConfig || cfg;
+  setCfg = opts.setConfig || setCfg;
   ipcMain.on('mmc:update-state', (e) => { e.returnValue = state; });
   ipcMain.on('mmc:update-check', () => check(true));
   ipcMain.on('mmc:update-install', () => install());
+  ipcMain.handle('mmc:versions', async () => {
+    try { return { ok: true, current: app.getVersion(), list: await listReleases(true) }; } catch (e) { return { ok: false, current: app.getVersion(), error: String(e.message || e) }; }
+  });
+  ipcMain.on('mmc:install-version', (_e, tag) => { if (typeof tag === 'string' && /^v?\d+\.\d+\.\d+$/.test(tag)) installVersion(tag, { pin: true }); });
+  ipcMain.on('mmc:follow-latest', () => { setCfg('updatePin', null); check(true); });
   const auto = () => { if (opts.enabled()) check(false); };
   setTimeout(auto, Number(process.env.MMC_UPDATE_DELAY) || 8000);
   setInterval(auto, CHECK_EVERY_MS);
 }
 
-module.exports = { start, check, newer, parseYml, FEED_URL };
+module.exports = { start, check, newer, parseYml, listReleases, getState: () => state, FEED_URL };

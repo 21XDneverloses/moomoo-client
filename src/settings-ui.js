@@ -181,6 +181,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       case 'downloading': return v + ' · downloading ' + u.latest + (u.progress ? ' (' + Math.round(u.progress * 100) + '%)' : '') + '…';
       case 'ready': return v + ' · ' + u.latest + ' is ready, restart to update';
       case 'available': return v + ' · ' + u.latest + ' is available';
+      case 'beta': return v + ' · beta ' + u.latest + ' available';
+      case 'pinned': return v + ' · pinned (automatic updates paused, see the launcher\'s Versions)';
       case 'error': return v + ' · couldn\'t check (' + (u.error || 'error') + ')';
       default: return v;
     }
@@ -188,7 +190,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   function paintUpdate() {
     if (updRow) {
       updRow.status.textContent = updText(upd);
-      updRow.act.textContent = upd && upd.state === 'ready' ? 'Restart' : upd && upd.state === 'available' ? 'Download' : 'Check now';
+      updRow.act.textContent = upd && upd.state === 'ready' ? 'Restart' : upd && upd.state === 'available' ? 'Download' : upd && upd.state === 'beta' ? 'Install beta' : 'Check now';
     }
     if (ui && upd && (upd.state === 'ready' || upd.state === 'available') && toastDismissed !== upd.latest) {
       ui.toastText.textContent = upd.state === 'ready' ? 'MooMoo Client ' + upd.latest + ' is ready.' : 'MooMoo Client ' + upd.latest + ' is available.';
@@ -230,21 +232,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
 
       el('div', { class: 'section' }, el('h2', {}, 'VISUALS')),
       el('div', { class: 'bar' }),
-      ...(() => {
-        // HP = Numbers, Reload Dots and Damage Numbers read game data through
-        // your script, which starts at page load: turning the first one on
-        // (or the last one off) needs a Reload; switching among them is live.
-        const needs = () => state.hpMode === 'numbers' || !!state.reloadDots || !!state.damageNumbers;
-        const btns = [reloadButton(), reloadButton(), reloadButton()];
-        let before = needs();
-        const check = () => { const now = needs(); if (now !== before) for (const b of btns) b.hidden = false; };
-        const note = 'Reads game data. If the game lags or freezes, turn it off.';
-        return [
-          row('HP', 'Labels on health bars. Numbers = exact HP (animals too); reads game data, so if the game lags or freezes, switch to %. % = read off the screen, no game data.', withButton(choice('hpMode', [['none', 'None'], ['numbers', 'Numbers'], ['percent', '%']], () => check()), btns[0]), true),
-          row('Reload Dots', 'Two dots above your bar, dark while that weapon reloads. ' + note, withButton(toggle('reloadDots', 'On', 'Off', check), btns[1]), true),
-          row('Damage Numbers', 'Big floating damage / heal numbers. ' + note, withButton(toggle('damageNumbers', 'On', 'Off', check), btns[2]), true),
-        ];
-      })(),
+      row('HP', 'Labels on health bars. Numbers = exact HP (animals too); reads game data, so if the game lags or freezes, switch to %. % = read off the screen, no game data.', choice('hpMode', [['none', 'None'], ['numbers', 'Numbers'], ['percent', '%']])),
+      row('Reload Dots', 'Two dots above your bar, dark while that weapon reloads. Reads game data.', toggle('reloadDots')),
+      row('Damage Numbers', 'Big floating damage / heal numbers. Reads game data.', toggle('damageNumbers')),
+      row('Custom Main Menu', 'The game\'s main menu in the MooMoo Client look (styling only).', toggle('customMenu')),
       row('HP Label Offset', 'How far below the bar the label sits (px).', slider('hpLabelOffset', 0, 40, 1)),
       row('HP Scan Rate', 'Scan for bars every N ticks (~60 ticks a second). Higher = lighter.', slider('hpScanEvery', 1, 10, 1)),
       row('River Reflections', 'Animated cloud reflections over water.', toggle('riverReflections')),
@@ -273,10 +264,11 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
 
       el('div', { class: 'section' }, el('h2', {}, 'OTHER')),
       el('div', { class: 'bar' }),
+      row('Open Launcher First', 'Show the launcher (Play, news, versions) when the app starts.', toggle('showLauncher')),
       (() => {
         const status = el('span', { class: 'sub' }, '');
         const act = el('button', { class: 'mini', onclick: () => {
-          if (upd && (upd.state === 'ready' || upd.state === 'available')) ipcRenderer.send('mmc:update-install');
+          if (upd && (upd.state === 'ready' || upd.state === 'available' || upd.state === 'beta')) ipcRenderer.send('mmc:update-install');
           else ipcRenderer.send('mmc:update-check');
         } }, 'Check now');
         updRow = { status, act };

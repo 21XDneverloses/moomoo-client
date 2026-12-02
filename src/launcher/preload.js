@@ -1,0 +1,20 @@
+'use strict';
+
+// Bridge for the launcher page: only these calls, nothing else from Node.
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('mmc', {
+  info: () => ipcRenderer.sendSync('launcher:info'),
+  settings: () => ipcRenderer.sendSync('mmc:settings'),
+  set: (key, value) => ipcRenderer.send('mmc:set', key, value),
+  play: (link) => ipcRenderer.send('launcher:play', link || null),
+  window: (what) => ipcRenderer.send('launcher:window', what),
+  open: (url) => ipcRenderer.send('launcher:open', url),
+  checkUpdate: () => ipcRenderer.send('mmc:update-check'),
+  installUpdate: () => ipcRenderer.send('mmc:update-install'),
+  versions: () => ipcRenderer.invoke('mmc:versions'),
+  installVersion: (tag) => ipcRenderer.send('mmc:install-version', tag),
+  followLatest: () => ipcRenderer.send('mmc:follow-latest'),
+  onUpdate: (fn) => ipcRenderer.on('mmc:update', (_e, s) => fn(s)),
+  onCfg: (fn) => ipcRenderer.on('mmc:cfg', (_e, k, v) => fn(k, v)),
+});

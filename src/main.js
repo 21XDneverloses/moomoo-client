@@ -97,6 +97,7 @@ function openGameLink(link) {
     win.focus();
   } else {
     pendingUrl = target;
+    if (app.isReady()) startGame();
   }
 }
 
@@ -108,7 +109,10 @@ if (!gotLock) {
   app.on('second-instance', (_e, argv) => {
     const link = linkFromArgv(argv);
     if (link) openGameLink(link);
-    else if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+    else {
+      const w = (win && !win.isDestroyed()) ? win : launcher;
+      if (w && !w.isDestroyed()) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); }
+    }
   });
   // macOS delivers links here (also on a cold start, before the app is ready).
   app.on('open-url', (e, url) => { e.preventDefault(); openGameLink(url); });
@@ -133,6 +137,10 @@ const DEFAULTS = {
   hpMode: 'percent',     // labels on health bars: 'none' | 'numbers' (exact, game data) | 'percent' (screen read)
   reloadDots: false,     // your weapons' reload dots (game data)
   autoUpdate: true,      // check for and download client updates
+  betaChannel: false,    // hidden: also offer beta versions (owner only)
+  updatePin: null,       // a version picked in the launcher: no automatic updates until 'Follow latest'
+  showLauncher: true,    // open the launcher first (off = straight into the game)
+  customMenu: true,      // restyled main menu (CSS only)
   damageNumbers: false,  // floating damage numbers (game data)
   // KEYSTROKES overlay parts (live)
   ksKeys: true, ksMods: true, ksMouse: true, ksStats: true, ksScroll: true, ksDial: true, ksHistory: true,
@@ -558,6 +566,9 @@ const PANEL_KEYS = {
   hpMode: { type: 'string', values: ['none', 'numbers', 'percent'] },
   reloadDots: { type: 'boolean' },
   autoUpdate: { type: 'boolean' },
+  betaChannel: { type: 'boolean' },
+  showLauncher: { type: 'boolean' },
+  customMenu: { type: 'boolean' },
   damageNumbers: { type: 'boolean' },
   ksKeys: { type: 'boolean' },
   ksMods: { type: 'boolean' },
@@ -597,6 +608,7 @@ ipcMain.on('mmc:set', (_e, key, value) => {
   saveConfig();
   // Hand the new value to the page so it applies without a reload.
   if (win && !win.isDestroyed()) win.webContents.send('mmc:cfg', key, value);
+  if (launcher && !launcher.isDestroyed()) launcher.webContents.send('mmc:cfg', key, value);
   if (key === 'blockAds' || key === 'plainMode') applyAdBlocking();
   if (key === 'netMonitor' || key === 'plainMode') applyNetMonitor();
   if (key === 'showFps') updateTitle();
@@ -617,6 +629,70 @@ ipcMain.on('mmc:fps', (_e, fps) => {
   if (process.env.MMC_LOG_FPS) console.log('fps', lastFps, 'adsBlocked', adsBlocked, blocker ? 'ghostery' : 'fallback');
 });
 
+// ---- Launcher ----
+let launcher = null;
+function createLauncher() {
+  if (launcher && !launcher.isDestroyed()) { launcher.show(); launcher.focus(); return; }
+  launcher = new BrowserWindow({
+    width: 1080, height: 660, minWidth: 900, minHeight: 560,
+    frame: false, titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : undefined,
+    backgroundColor: '#0d1013', show: false, title: 'MooMoo Client',
+    webPreferences: { preload: path.join(__dirname, 'launcher', 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+  });
+  launcher.loadFile(path.join(__dirname, 'launcher', 'index.html'));
+  launcher.once('ready-to-show', () => launcher.show());
+  // Test hook: MMC_SHOT=<dir> saves screenshots of the launcher pages, then quits.
+  if (process.env.MMC_SHOT) {
+    launcher.webContents.once('did-finish-load', async () => {
+      const dir = process.env.MMC_SHOT;
+      for (const page of ['home', 'settings', 'versions', 'about']) {
+        await launcher.webContents.executeJavaScript(`document.querySelector('.nav[data-page="${page}"]').click(); 1`);
+        await new Promise((r) => setTimeout(r, 2500));
+        await new Promise((r) => setTimeout(r, 500));
+        fs.writeFileSync(path.join(dir, `launcher-${page}.png`), (await launcher.webContents.capturePage()).toPNG());
+      }
+      if (process.env.MMC_SHOT_GAME) {
+        startGame();
+        for (const t of [3, 6, 12]) {
+          await new Promise((r) => setTimeout(r, t === 3 ? 3000 : t === 6 ? 3000 : 6000));
+          fs.writeFileSync(path.join(dir, `game-menu-${t}.png`), (await win.webContents.capturePage()).toPNG());
+        }
+      }
+      app.quit();
+    });
+  }
+  launcher.webContents.on('will-navigate', (e) => e.preventDefault());
+  launcher.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  launcher.on('closed', () => { launcher = null; });
+}
+// Play: open (or show) the game window and tuck the launcher away; when the
+// game window closes, the launcher comes back.
+function startGame(link) {
+  if (link) { const t = linkToGameUrl(link) || (isGameUrl(link) ? link : null); if (t) pendingUrl = t; }
+  if (win && !win.isDestroyed()) {
+    if (pendingUrl) { win.loadURL(pendingUrl); pendingUrl = null; }
+    win.show(); win.focus();
+  } else {
+    createWindow();
+    win.on('closed', () => { if (launcher && !launcher.isDestroyed() && config.showLauncher !== false) { launcher.show(); launcher.focus(); } });
+  }
+  if (launcher && !launcher.isDestroyed()) launcher.hide();
+}
+ipcMain.on('launcher:play', (_e, link) => startGame(typeof link === 'string' && link.length < 300 ? link : null));
+ipcMain.on('launcher:window', (e, what) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (!w) return;
+  if (what === 'min') w.minimize();
+  else if (what === 'close') { if (win && !win.isDestroyed()) w.hide(); else w.close(); }
+});
+ipcMain.on('launcher:info', (e) => {
+  e.returnValue = { version: app.getVersion(), platform: process.platform, arch: process.arch,
+    config: { ...config }, update: require('./updater').getState(), gameOpen: !!(win && !win.isDestroyed()) };
+});
+ipcMain.on('launcher:open', (_e, url) => {
+  if (typeof url === 'string' && /^https:\/\/(github\.com\/21XDneverloses\/|moomoo\.io\/)/.test(url)) shell.openExternal(url);
+});
+
 if (gotLock) app.whenReady().then(async () => {
   if (process.defaultApp) {
     app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1])]);
@@ -629,11 +705,18 @@ if (gotLock) app.whenReady().then(async () => {
   buildMenu();
   if (adsOn()) await loadBlocker();
   applyAdBlocking();
-  createWindow();
-  app.on('activate', () => { if (!win) createWindow(); });
+  // The launcher opens first, unless a server link / test URL starts the game
+  // directly or the launcher is switched off.
+  if (pendingUrl || process.env.MMC_URL || config.showLauncher === false) startGame();
+  else createLauncher();
+  app.on('activate', () => { if (!win && !launcher) createLauncher(); });
   require('./updater').start({
     enabled: () => config.autoUpdate !== false,
-    send: (s) => { if (win && !win.isDestroyed()) win.webContents.send('mmc:update', s); },
+    getConfig: () => config,
+    setConfig: (k, v) => { config[k] = v; saveConfig(); },
+    send: (s) => {
+      for (const w of [win, launcher]) if (w && !w.isDestroyed()) w.webContents.send('mmc:update', s);
+    },
     log: logLine,
   });
 });
