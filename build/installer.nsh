@@ -7,3 +7,16 @@
   Pop $0
   Sleep 800
 !macroend
+
+; If the old version's uninstaller is broken or missing (for example after
+; an install that was stopped halfway: "Installer integrity check has
+; failed"), don't stop: just install over it. The files are replaced and
+; the Apps entry is rewritten by this install.
+!macro customUnInstallCheck
+  ClearErrors
+  DetailPrint "Previous version's uninstaller did not finish (code $R0); installing over it."
+!macroend
+!macro customUnInstallCheckCurrentUser
+  ClearErrors
+  DetailPrint "Previous version's uninstaller did not finish (code $R0); installing over it."
+!macroend
