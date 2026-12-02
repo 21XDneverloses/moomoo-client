@@ -380,7 +380,7 @@ module.exports = function visualsPage(initial) {
     if (e.key !== 'F1' && e.code !== 'F1') return;
     if (e.target && e.target.closest && e.target.closest('input,textarea,[contenteditable="true"]')) return;
     e.preventDefault();
-    if (!e.repeat) { shown = !shown; applyShown(); }
+    if (!e.repeat) { shown = !shown; window[Symbol.for('mmc.visualsShown')] = shown; applyShown(); }
   });
 
   // ---------- Aim line + Autohit label (no game data needed) ----------

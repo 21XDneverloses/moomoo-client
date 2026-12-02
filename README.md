@@ -38,6 +38,7 @@ Each one is its own switch and applies live; F1 hides/shows all of them in game.
 | Setting | Default | Notes |
 |---|---|---|
 | HP | % | None / Numbers / %. **Numbers** = exact HP (players and animals), from the user's MERKED.io script (src/gamedata.js): it reads game data by replacing Function.prototype.apply and sends nothing; switch to % if the game lags or freezes. **%** = measured off the screen (no game data): only shapes that are a real bar count, so hats, weapons, spikes and heal numbers are ignored. Reload after switching to or from Numbers |
+| Keystrokes: Key Grid, Modifier Keys, Mouse Buttons, FPS / CPS, Scroll Counter, Aim Dial, Input History | on | the user's keystrokes overlay (src/keystrokes.js), each part its own live setting; passive input listeners only. F2 hides / shows it alone; only shown in a match |
 | Reload Dots | off | your weapons' reload dots above your bar (game data, same script) |
 | Damage Numbers | off | floating damage / heal numbers (game data, same script) |
 | HP Label Offset | 18 | px below the bar |

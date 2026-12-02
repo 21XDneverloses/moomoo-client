@@ -353,6 +353,8 @@ function pageTweaks(cfg) {
 const G = config.groups || {};
 if (G.pageTweaks) contextBridge.executeInMainWorld({ func: pageTweaks, args: [config] });
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./visuals'), args: [config] });
+// Keystrokes overlay (passive input listeners only); every part is a live setting.
+if (G.visuals) contextBridge.executeInMainWorld({ func: require('./keystrokes'), args: [config] });
 // The user's game-data reader (see gamedata.js), only for HP = Numbers, Reload Dots or Damage Numbers.
 if (G.visuals && (config.hpMode === 'numbers' || config.reloadDots === true || config.damageNumbers === true)) contextBridge.executeInMainWorld({ func: require('./gamedata'), args: [config] });
 

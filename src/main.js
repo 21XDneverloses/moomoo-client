@@ -133,6 +133,8 @@ const DEFAULTS = {
   hpMode: 'percent',     // labels on health bars: 'none' | 'numbers' (exact, game data) | 'percent' (screen read)
   reloadDots: false,     // your weapons' reload dots (game data)
   damageNumbers: false,  // floating damage numbers (game data)
+  // KEYSTROKES overlay parts (live)
+  ksKeys: true, ksMods: true, ksMouse: true, ksStats: true, ksScroll: true, ksDial: true, ksHistory: true,
   hpLabelOffset: 18,      // HP label distance below the bar, px
   hpScanEvery: 3,         // scan for bars every N visual ticks (~60 per second)
   riverReflections: true, // animated cloud reflections on water
@@ -554,6 +556,13 @@ const PANEL_KEYS = {
   hpMode: { type: 'string', values: ['none', 'numbers', 'percent'] },
   reloadDots: { type: 'boolean' },
   damageNumbers: { type: 'boolean' },
+  ksKeys: { type: 'boolean' },
+  ksMods: { type: 'boolean' },
+  ksMouse: { type: 'boolean' },
+  ksStats: { type: 'boolean' },
+  ksScroll: { type: 'boolean' },
+  ksDial: { type: 'boolean' },
+  ksHistory: { type: 'boolean' },
   hpLabelOffset: { type: 'number', min: 0, max: 40 },
   hpScanEvery: { type: 'number', min: 1, max: 10, int: true },
   riverReflections: { type: 'boolean' },

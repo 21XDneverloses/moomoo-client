@@ -1,0 +1,240 @@
+'use strict';
+
+// Keystrokes overlay, from the user's "MooMoo.io Keystrokes" userscript.
+// Only passive input listeners and its own DOM: no game data, no hooks,
+// nothing sent. Every part is its own client setting (KEYSTROKES section),
+// applied live:
+//   ksKeys     number + letter rows      ksMods    Tab / Shift / Alt / Space
+//   ksMouse    mouse buttons             ksStats   FPS / CPS counter
+//   ksScroll   scroll counter            ksDial    aim dial
+//   ksHistory  input history
+// Panels collapse when their parts are off; with everything off nothing is
+// shown. F2 shows / hides the keystrokes alone, the client's F1 hides it with
+// the other visuals, and it only shows while in a match.
+
+module.exports = function keystrokesPage(initial) {
+  'use strict';
+  const KEY = Symbol.for('moomoo.standalone.keystrokes.v1');
+  if (globalThis[KEY]) return;
+  const cfg = Object.assign({}, initial);
+  window.addEventListener('message', (e) => {
+    if (e.source === window && e.data && e.data.__mmc === 'cfg') cfg[e.data.key] = e.data.value;
+  });
+
+  // ---- layout -------------------------------------------------------------
+  const ROWS = [
+    [['Digit1', '1'], ['Digit2', '2'], ['Digit3', '3'], ['Digit4', '4'], ['Digit5', '5'], ['Digit6', '6'], ['Digit7', '7'], ['Digit8', '8'], ['Digit9', '9'], ['Digit0', '0']],
+    [['KeyQ', 'Q'], ['KeyW', 'W'], ['KeyE', 'E'], ['KeyR', 'R'], ['KeyT', 'T'], ['KeyY', 'Y'], ['KeyU', 'U'], ['KeyI', 'I'], ['KeyO', 'O'], ['KeyP', 'P']],
+    [['KeyA', 'A'], ['KeyS', 'S'], ['KeyD', 'D'], ['KeyF', 'F'], ['KeyG', 'G'], ['KeyH', 'H'], ['KeyJ', 'J'], ['KeyK', 'K'], ['KeyL', 'L'], ['Semicolon', ';']],
+    [['KeyZ', 'Z'], ['KeyX', 'X'], ['KeyC', 'C'], ['KeyV', 'V'], ['KeyB', 'B'], ['KeyN', 'N'], ['KeyM', 'M'], ['Comma', ','], ['Period', '.'], ['Slash', '/']],
+  ];
+  const MODS = [['Tab', 'TAB'], ['Shift', 'SHIFT'], ['Alt', 'ALT'], ['Space', '␣']];
+  const MOUSE = [['M0', 'LB'], ['M1', 'MB'], ['M2', 'RB'], ['M3', 'MB4'], ['M4', 'MB5']];
+  const LABELS = {};
+  for (const row of ROWS) for (const [c, l] of row) LABELS[c] = l;
+  for (const [c, l] of [...MODS, ...MOUSE]) LABELS[c] = l;
+  const normalize = (code) => /^(Shift|Alt)(Left|Right)$/.test(code) ? code.replace(/(Left|Right)$/, '') : code;
+
+  // ---- styles -------------------------------------------------------------
+  const css = `
+  #mmks{position:fixed;left:8px;top:90px;z-index:101;pointer-events:none;user-select:none;
+    font-family:'Hammersmith One',sans-serif;color:rgba(255,255,255,.82);display:flex;gap:6px;align-items:flex-start;
+    transform-origin:0 0;}
+  #mmks.off,#mmks .gone{display:none!important}
+  #mmks .col{display:flex;flex-direction:column;gap:6px}
+  #mmks .panel{background:rgba(0,0,0,.22);border-radius:7px}
+  #mmks .keys{padding:6px 6px 4px;display:flex;flex-direction:column;gap:2px}
+  #mmks .row{display:flex;justify-content:space-between}
+  #mmks .k{min-width:24px;height:22px;line-height:22px;text-align:center;font-size:12px;border-radius:4px;
+    transition:color .08s,text-shadow .08s,background .08s}
+  #mmks .wide .k{min-width:44px}
+  #mmks .k.on{color:#fff;background:rgba(255,255,255,.12);
+    text-shadow:0 0 4px #fff,0 0 9px rgba(220,255,200,.9),0 0 16px rgba(200,255,180,.6)}
+  #mmks .stats{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;height:48px}
+  #mmks .nums{font-size:10px;line-height:12px;color:#a8d86a;min-width:70px}
+  #mmks .wheel{display:flex;flex-direction:column;gap:3px;position:relative}
+  #mmks .wheel div{display:flex;align-items:center;gap:4px;font-size:8px;color:rgba(255,255,255,.45)}
+  #mmks .wheel b{display:inline-block;width:15px;height:15px;line-height:13px;text-align:center;font-size:10px;
+    border:1px solid rgba(255,255,255,.25);border-radius:3px;color:rgba(255,255,255,.6);font-weight:normal}
+  #mmks .wheel div.on b{color:#fff;border-color:rgba(255,255,255,.7);box-shadow:0 0 6px rgba(255,255,255,.5)}
+  #mmks .wheel div.on{color:#fff}
+  #mmks .dial{width:40px;height:40px;border:1.5px dashed rgba(255,255,255,.55);border-radius:50%;position:relative}
+  #mmks .dial span{position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;
+    background:#e8ffd8;box-shadow:0 0 5px rgba(220,255,200,.9)}
+  #mmks .hist{width:26px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;overflow:hidden}
+  #mmks .hist div{font-size:9px;height:13px;line-height:13px;color:#fff;
+    text-shadow:0 0 4px rgba(220,255,200,.9),0 0 8px rgba(200,255,180,.5)}
+  `;
+
+  // ---- state --------------------------------------------------------------
+  const held = new Set();
+  const clicks = [];            // timestamps of mouse clicks (last 1s)
+  let peakCps = 0;
+  const history = [];           // {label, at}
+  const wheel = { up: { n: 0, at: 0 }, down: { n: 0, at: 0 } };
+  let mouse = null;             // {x,y} client coords
+  let frames = 0, fps = 0, fpsAt = performance.now();
+  let selfEnabled = true;
+  try { selfEnabled = localStorage.getItem('standalone_keystrokes_enabled') !== '0'; } catch { /* ignore */ }
+
+  const els = {};
+  const keyEls = new Map();
+  let root = null;
+
+  function build() {
+    if (root || !document.body) return;
+    const style = document.createElement('style');
+    style.textContent = css;
+    (document.head || document.documentElement).appendChild(style);
+
+    root = document.createElement('div');
+    root.id = 'mmks';
+    const left = div('col');
+    els.hist = div('panel hist');
+    els.keys = div('panel keys');
+    els.letterRows = ROWS.map((row) => makeRow(row));
+    els.modRow = makeRow(MODS, 'wide');
+    els.mouseRow = makeRow(MOUSE, 'wide');
+    els.keys.append(...els.letterRows, els.modRow, els.mouseRow);
+
+    els.stats = div('panel stats');
+    els.nums = div('nums');
+    els.wheel = div('wheel');
+    els.up = div(''); els.up.innerHTML = '<b>↑</b><span>x0</span>';
+    els.down = div(''); els.down.innerHTML = '<b>↓</b><span>x0</span>';
+    els.wheel.append(els.up, els.down);
+    els.dial = div('dial');
+    els.dot = document.createElement('span');
+    els.dial.appendChild(els.dot);
+    els.stats.append(els.nums, els.wheel, els.dial);
+
+    left.append(els.keys, els.stats);
+    root.append(left, els.hist);
+    document.body.appendChild(root);
+  }
+  function div(cls) { const d = document.createElement('div'); if (cls) d.className = cls; return d; }
+  function makeRow(items, extra) {
+    const row = div('row' + (extra ? ' ' + extra : ''));
+    for (const [code, label] of items) {
+      const k = div('k'); k.textContent = label; row.appendChild(k);
+      keyEls.set(code, k);
+    }
+    return row;
+  }
+
+  // ---- input (passive listeners only) -----------------------------------
+  function press(code, now) {
+    if (held.has(code)) return;
+    held.add(code);
+    const k = keyEls.get(code); if (k) k.classList.add('on');
+    const label = LABELS[code];
+    if (label) { history.unshift({ label, at: now }); if (history.length > 14) history.length = 14; }
+  }
+  function release(code) { held.delete(code); const k = keyEls.get(code); if (k) k.classList.remove('on'); }
+  function releaseAll() { for (const c of [...held]) release(c); }
+
+  const opts = { capture: true, passive: true };
+  addEventListener('keydown', (e) => {
+    if (e.repeat || (e.target && e.target.closest && e.target.closest('input,textarea,[contenteditable=true]'))) return;
+    if (e.code === 'F2') { setSelf(!selfEnabled); return; }
+    press(normalize(e.code), performance.now());
+  }, opts);
+  addEventListener('keyup', (e) => release(normalize(e.code)), opts);
+  addEventListener('mousedown', (e) => {
+    const now = performance.now();
+    press('M' + e.button, now);
+    clicks.push(now);
+  }, opts);
+  addEventListener('mouseup', (e) => release('M' + e.button), opts);
+  addEventListener('wheel', (e) => {
+    if (!e.deltaY) return;
+    const w = e.deltaY < 0 ? wheel.up : wheel.down, now = performance.now();
+    if (now - w.at > 1000) w.n = 0;
+    w.n++; w.at = now;
+  }, opts);
+  addEventListener('mousemove', (e) => { mouse = { x: e.clientX, y: e.clientY }; }, opts);
+  addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+
+  function setSelf(v) {
+    selfEnabled = !!v;
+    try { localStorage.setItem('standalone_keystrokes_enabled', selfEnabled ? '1' : '0'); } catch { /* ignore */ }
+  }
+
+  // ---- render loop --------------------------------------------------------
+  const set = (el, prop, v) => { if (el[prop] !== v) el[prop] = v; };
+  const gone = (el, off) => el.classList.toggle('gone', off);
+  let lastHist = '';
+  function frame(now) {
+    requestAnimationFrame(frame);
+    frames++;
+    if (now - fpsAt >= 500) { fps = Math.round(frames * 1000 / (now - fpsAt)); frames = 0; fpsAt = now; }
+    const any = cfg.ksKeys || cfg.ksMods || cfg.ksMouse || cfg.ksStats || cfg.ksScroll || cfg.ksDial || cfg.ksHistory;
+    if (!any && !root) return;
+    build();
+    if (!root) return;
+
+    // visibility: any part on + F2 + the client's F1 + only while in game
+    const show = any && selfEnabled && window[Symbol.for('mmc.visualsShown')] !== false && document.body.classList.contains('hud');
+    root.classList.toggle('off', !show);
+    if (!show) return;
+
+    // which parts
+    for (const r of els.letterRows) gone(r, !cfg.ksKeys);
+    gone(els.modRow, !cfg.ksMods);
+    gone(els.mouseRow, !cfg.ksMouse);
+    gone(els.keys, !(cfg.ksKeys || cfg.ksMods || cfg.ksMouse));
+    gone(els.nums, !cfg.ksStats);
+    gone(els.wheel, !cfg.ksScroll);
+    gone(els.dial, !cfg.ksDial);
+    gone(els.stats, !(cfg.ksStats || cfg.ksScroll || cfg.ksDial));
+    gone(els.hist, !cfg.ksHistory);
+
+    // scale with the window like the game UI does
+    const scale = Math.max(0.75, Math.min(1.6, Math.sqrt(innerWidth * innerHeight / (1920 * 1080))));
+    set(root.style, 'transform', 'scale(' + scale.toFixed(3) + ')');
+
+    // CPS
+    while (clicks.length && now - clicks[0] > 1000) clicks.shift();
+    peakCps = Math.max(peakCps, clicks.length);
+    if (cfg.ksStats) set(els.nums, 'innerHTML', fps + ' FPS<br>' + clicks.length + ' CPS<br>' + peakCps + ' MCPS');
+
+    // wheel
+    for (const [dir, el] of [['up', els.up], ['down', els.down]]) {
+      const w = wheel[dir];
+      if (now - w.at > 1000) w.n = 0;
+      el.classList.toggle('on', now - w.at < 300);
+      set(el.lastChild, 'textContent', 'x' + w.n);
+    }
+
+    // aim dial (direction + distance of cursor from screen centre)
+    let dx = 0, dy = 0;
+    if (mouse) {
+      const vx = mouse.x - innerWidth / 2, vy = mouse.y - innerHeight / 2;
+      const d = Math.hypot(vx, vy), r = Math.min(innerWidth, innerHeight) / 2;
+      if (d > 0) { const t = Math.min(1, d / r) * 14; dx = vx / d * t; dy = vy / d * t; }
+    }
+    set(els.dot.style, 'transform', 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)');
+
+    // input history (newest on top, fades after 2.5s)
+    while (history.length && now - history[history.length - 1].at > 4000) history.pop();
+    const key = history.map((h) => h.label + h.at).join('|');
+    if (key !== lastHist) {
+      lastHist = key;
+      els.hist.replaceChildren(...history.map((h) => { const d = div(''); d.textContent = h.label; return d; }));
+    }
+    history.forEach((h, i) => {
+      const age = now - h.at;
+      const o = age < 2500 ? 1 : Math.max(0, 1 - (age - 2500) / 1500);
+      const el = els.hist.children[i];
+      if (el) set(el.style, 'opacity', String(o));
+    });
+  }
+  requestAnimationFrame(frame);
+
+  globalThis[KEY] = {
+    get enabled() { return selfEnabled; },
+    set enabled(v) { setSelf(v); },
+    resetPeak() { peakCps = 0; },
+  };
+};
