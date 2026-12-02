@@ -1,0 +1,6 @@
+node_modules/
+dist/
+test/log*.txt
+research/
+extras/user-perf-visuals-v3.user.js
+.DS_Store

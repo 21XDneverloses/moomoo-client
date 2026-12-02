@@ -1,0 +1,130 @@
+# MooMoo Client
+
+A small desktop app (Mac and Windows) that opens moomoo.io with **uncapped FPS that does not freeze the app**.
+
+## Why the browser froze
+
+The old userscript ran the game loop through a `MessageChannel`. That calls the game again
+immediately, thousands of times a second, and never gives the browser a turn to draw
+the screen or read your keyboard and mouse. The FPS counter says 16k, but the screen
+and the rest of the browser lock up.
+
+This app removes the limit inside the browser engine instead (`--disable-frame-rate-limit`,
+`--disable-gpu-vsync`). The game keeps using normal `requestAnimationFrame`, which now
+runs as fast as frames can really be drawn, and between every frame the app still gets
+its turn for input, networking and painting. You get high real FPS and a responsive window.
+
+## Settings
+
+Open **Client Settings** with Cmd/Ctrl + , (or the gear on the main menu, or the Escape menu in a match).
+Everything applies right away, except Render Scaling and Grid, which the game reads when the page
+loads: those show a small **Reload** button after you change them.
+
+| Setting | Default | Notes |
+|---|---|---|
+| Render Scaling | 100 | % of your screen's resolution. Lower = blurrier but faster. Applies after reload |
+| Match FPS Cap | No Limit | while playing. No Limit finds your computer's smooth maximum and stays under it |
+| Lobby FPS Cap | 60 | main menu and death screen |
+| F8 FPS Cap | 60 | F8 switches to it and back |
+| Grid | hidden | applies after reload |
+| Lighter UI | on | removes animations, shadows, blur and transitions from the menus |
+| Show FPS in title bar | on | |
+| Network Readout | on | ping, server updates per second, and a red warning when the server stalls (match only) |
+| Ad Blocker | on | Brave-style filter lists (EasyList + EasyPrivacy), plus hiding ad boxes |
+
+**Visuals** (from the "MooMoo.io Performance + Visuals v3" userscript, `extras/user-perf-visuals-v3.user.js`).
+Each one is its own switch and applies live; F1 hides/shows all of them in game.
+
+| Setting | Default | Notes |
+|---|---|---|
+| HP % on Bars | on | measures each health bar on screen at full resolution (fill ÷ bar inner width) and labels it; follows moving bars ~120 times a second |
+| HP Label Offset | 18 | px below the bar |
+| HP Scan Rate | 3 | scan every N ticks (about 60 ticks a second) |
+| River Reflections | on | strength 45%, speed 1x |
+| Vignette | 60% | darker screen edges |
+| Aim Line | on | short line from your player towards the mouse |
+| Autohit Label | on | "Autohit" under your player, red while auto-gather (E) is on |
+| Hat Names | on | short names and colours for hats in the store |
+| Title Rename | on | main menu title "MooMoo Client" |
+
+Not included from the script: exact HP numbers, reload dots, damage popups, damage-number glow/outline,
+no-shadows and no-smoothing. They work by replacing the game's or the browser's built-in functions
+(`Function.prototype.apply`, canvas text/shadow functions, a wrapped `WebSocket`). The game checks those
+functions and reports changes to its server, which then stops sending you updates: you freeze and
+disappear. The client therefore never replaces any of them; the visuals above only read the screen
+and your own mouse/keys and draw on their own layers. Nothing is ever sent to the game server.
+(The glow/shadow/smoothing options also had no effect in the current game, which draws with WebGL.)
+
+Measured on an M5 Mac at a fixed 1000 FPS cap: reflections + HP scan cost about 25% FPS.
+
+**Troubleshooting** (Client Settings → OTHER / TROUBLESHOOTING):
+
+| Setting | Default | Applies | What it does |
+|---|---|---|---|
+| Plain Mode | off | app restart | plays exactly like the browser: nothing is added to the game page, normal browser frame rate, no ad blocker, no network monitor, no Escape menu. Overrides everything below |
+| FPS Unlock | on | app restart | the engine switches that lift the 60 Hz / screen-refresh limit |
+| Frame Pacing | on | reload | the FPS caps and smooth "No Limit" (the client's frame timer instead of the game's). Off also stops the visuals that read the screen |
+| Render Scaling Override | on | reload | lets Render Scaling below 100 work |
+| Visuals | on | reload | all VISUALS layers at once |
+| Network Monitor | on | live | counts server messages (from outside the page) for the Network Readout and the log |
+
+`diagnostics.log` (in the app's data folder) gets an `app-start` and a `match-start` line listing which of these are active,
+next to the per-second FPS / server-update lines, so sessions can be compared.
+
+**Escape menu**: during a match, Escape opens RESUME / IN-GAME SETTINGS / CLIENT SETTINGS
+(not while you type in chat or have the game's store, clan or chat open). IN-GAME SETTINGS shows the
+game's own settings card (native resolution, ping, FPS, grid, camera lock...) over the match.
+
+Other shortcuts: Cmd/Ctrl+R reload, F11 or Ctrl+Cmd+F fullscreen, Cmd/Ctrl+Alt+I dev tools.
+On Windows the menu bar is hidden; press Alt to show it.
+
+## Windows 10
+
+Windows 10 (build < 22000) presents frames through an older path, and an uncapped, vsync-off setup with a
+flood of mouse input (holding click and dragging with a 1000 Hz mouse) can make it jitter and freeze. So:
+
+* On all Windows: the client no longer forces blocklisted GPU drivers (`ignore-gpu-blocklist`) or zero-copy
+  uploads (`enable-zero-copy`); Chromium's own GPU choices are used. macOS keeps them.
+* On Windows 10: Match FPS Cap starts at **240** (an existing "No Limit" setting is moved to 240 once; you
+  can set it back), and "No Limit" never aims above 500 FPS.
+* Everywhere: a burst of mouse input no longer makes "No Limit" lower its rate.
+
+If it still jitters, try in this order: Match FPS Cap 240 or 144 → FPS Unlock off + Restart → Plain Mode.
+`diagnostics.log` (in `%APPDATA%\MooMoo Client\`) lists the Windows build, GPU, FPS and input events per second.
+
+## Open server links in the client
+
+Clicking a moomoo.io server link (an Invite link like `https://moomoo.io/#na:CZ`, or one with `?server=...`) can open it in MooMoo Client instead of the browser:
+
+1. Open MooMoo Client once, so your computer learns about its `moomooclient://` links.
+2. In your browser, install the Tampermonkey extension, then add the userscript
+   `extras/open-in-moomoo-client.user.js` (Tampermonkey: Dashboard, +, paste the file's contents, Save).
+3. Click a server link. The first time, the browser asks whether to open MooMoo Client:
+   tick **Always allow** and click **Open**.
+
+The client then switches to that server in its single window (a running match is left).
+Plain `https://moomoo.io/` links (no server) keep opening in the browser as usual.
+
+## Run from source (Mac or Windows)
+
+Needs Node.js 20 or newer (https://nodejs.org).
+
+```sh
+npm install
+npm start
+```
+
+## Build the app
+
+```sh
+npm install
+npm run dist:mac   # on a Mac  -> dist/MooMoo Client-1.0.0-arm64.dmg (+ x64 and .zip)
+npm run dist:win   # on Windows -> dist/MooMoo Client Setup 1.0.0.exe, portable .exe and .zip
+```
+
+The Mac build is not signed with an Apple developer ID. The first time you open it,
+right-click the app and choose **Open**, then **Open** again (or System Settings,
+Privacy & Security, **Open Anyway**).
+
+On Windows, SmartScreen may say "Windows protected your PC" for the same reason.
+Click **More info**, then **Run anyway**.
