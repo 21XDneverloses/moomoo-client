@@ -43,30 +43,34 @@ module.exports = function keystrokesPage(initial) {
   #mmks{position:fixed;left:8px;top:90px;z-index:101;pointer-events:none;user-select:none;
     font-family:'Hammersmith One',sans-serif;color:rgba(255,255,255,.82);display:flex;gap:6px;align-items:flex-start;
     transform-origin:0 0;}
-  #mmks.off,#mmks .gone{display:none!important}
-  #mmks .col{display:flex;flex-direction:column;gap:6px}
-  #mmks .panel{background:rgba(0,0,0,.22);border-radius:7px}
-  #mmks .keys{padding:6px 6px 4px;display:flex;flex-direction:column;gap:2px}
-  #mmks .row{display:flex;justify-content:space-between}
-  #mmks .k{min-width:24px;height:22px;line-height:22px;text-align:center;font-size:12px;border-radius:4px;
+  #mmks.off,.mmks .gone,.mmks-w.gone{display:none!important}
+  .mmks .col{display:flex;flex-direction:column;gap:6px}
+  .mmks .panel{background:rgba(0,0,0,.22);border-radius:7px}
+  .mmks .keys{padding:6px 6px 4px;display:flex;flex-direction:column;gap:2px}
+  .mmks .row{display:flex;justify-content:space-between}
+  .mmks .k{min-width:24px;height:22px;line-height:22px;text-align:center;font-size:12px;border-radius:4px;
     transition:color .08s,text-shadow .08s,background .08s}
-  #mmks .wide .k{min-width:44px}
-  #mmks .k.on{color:#fff;background:rgba(255,255,255,.12);
+  .mmks .wide .k{min-width:44px}
+  .mmks .k.on{color:#fff;background:rgba(255,255,255,.12);
     text-shadow:0 0 4px #fff,0 0 9px rgba(220,255,200,.9),0 0 16px rgba(200,255,180,.6)}
-  #mmks .stats{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;height:48px}
-  #mmks .nums{font-size:10px;line-height:12px;color:#a8d86a;min-width:70px}
-  #mmks .wheel{display:flex;flex-direction:column;gap:3px;position:relative}
-  #mmks .wheel div{display:flex;align-items:center;gap:4px;font-size:8px;color:rgba(255,255,255,.45)}
-  #mmks .wheel b{display:inline-block;width:15px;height:15px;line-height:13px;text-align:center;font-size:10px;
+  .mmks .stats{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;height:48px}
+  .mmks .nums,.mmks-w.nums{font-size:10px;line-height:12px;color:#a8d86a;min-width:70px}
+  .mmks .wheel,.mmks-w.wheel{display:flex;flex-direction:column;gap:3px;position:relative}
+  .mmks .wheel div,.mmks-w.wheel div{display:flex;align-items:center;gap:4px;font-size:8px;color:rgba(255,255,255,.45)}
+  .mmks .wheel b,.mmks-w.wheel b{display:inline-block;width:15px;height:15px;line-height:13px;text-align:center;font-size:10px;
     border:1px solid rgba(255,255,255,.25);border-radius:3px;color:rgba(255,255,255,.6);font-weight:normal}
-  #mmks .wheel div.on b{color:#fff;border-color:rgba(255,255,255,.7);box-shadow:0 0 6px rgba(255,255,255,.5)}
-  #mmks .wheel div.on{color:#fff}
-  #mmks .dial{width:40px;height:40px;border:1.5px dashed rgba(255,255,255,.55);border-radius:50%;position:relative}
-  #mmks .dial span{position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;
+  .mmks .wheel div.on b,.mmks-w.wheel div.on b{color:#fff;border-color:rgba(255,255,255,.7);box-shadow:0 0 6px rgba(255,255,255,.5)}
+  .mmks .wheel div.on,.mmks-w.wheel div.on{color:#fff}
+  .mmks .dial{width:40px;height:40px;border:1.5px dashed rgba(255,255,255,.55);border-radius:50%;position:relative}
+  .mmks .dial span{position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;
     background:#e8ffd8;box-shadow:0 0 5px rgba(220,255,200,.9)}
-  #mmks .hist{width:26px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;overflow:hidden}
-  #mmks .hist div{font-size:9px;height:13px;line-height:13px;color:#fff;
+  .mmks .hist,.mmks-w.hist{width:26px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;overflow:hidden}
+  .mmks .hist div,.mmks-w.hist div{font-size:9px;height:13px;line-height:13px;color:#fff;
     text-shadow:0 0 4px rgba(220,255,200,.9),0 0 8px rgba(200,255,180,.5)}
+  .mmks-w.float{z-index:101;pointer-events:none;user-select:none;font-family:'Hammersmith One',sans-serif;color:rgba(255,255,255,.82);
+    background:rgba(0,0,0,.22);border-radius:7px;padding:6px}
+  .mmks-w.float.wheel,.mmks-w.float.nums{padding:6px 10px}
+  .mmks-w.float.hist{padding:6px 0}
   `;
 
   // ---- state --------------------------------------------------------------
@@ -90,31 +94,49 @@ module.exports = function keystrokesPage(initial) {
     style.textContent = css;
     (document.head || document.documentElement).appendChild(style);
 
+    // Each part sits in its own wrapper ("mmks-w"), so the HUD editor can
+    // take any part out of the group and place it on its own.
     root = document.createElement('div');
     root.id = 'mmks';
+    root.className = 'mmks';
     const left = div('col');
-    els.hist = div('panel hist');
+    els.hist = div('mmks-w mmks panel hist');
     els.keys = div('panel keys');
     els.letterRows = ROWS.map((row) => makeRow(row));
     els.modRow = makeRow(MODS, 'wide');
     els.mouseRow = makeRow(MOUSE, 'wide');
-    els.keys.append(...els.letterRows, els.modRow, els.mouseRow);
+    els.grid = div('mmks-w mmks'); els.grid.style.cssText = 'display:flex;flex-direction:column;gap:2px';
+    els.grid.append(...els.letterRows);
+    els.mods = div('mmks-w mmks'); els.mods.append(els.modRow);
+    els.mouse = div('mmks-w mmks'); els.mouse.append(els.mouseRow);
+    els.keys.append(els.grid, els.mods, els.mouse);
 
     els.stats = div('panel stats');
-    els.nums = div('nums');
-    els.wheel = div('wheel');
+    els.nums = div('mmks-w mmks nums');
+    els.wheel = div('mmks-w mmks wheel');
     els.up = div(''); els.up.innerHTML = '<b>↑</b><span>x0</span>';
     els.down = div(''); els.down.innerHTML = '<b>↓</b><span>x0</span>';
     els.wheel.append(els.up, els.down);
+    els.dialW = div('mmks-w mmks');
     els.dial = div('dial');
     els.dot = document.createElement('span');
     els.dial.appendChild(els.dot);
-    els.stats.append(els.nums, els.wheel, els.dial);
+    els.dialW.append(els.dial);
+    els.stats.append(els.nums, els.wheel, els.dialW);
 
     left.append(els.keys, els.stats);
     root.append(left, els.hist);
     document.body.appendChild(root);
+
+    PARTS = [['ks-keys', 'Key Grid', els.grid, 'ksKeys', els.keys], ['ks-mods', 'Modifier Keys', els.mods, 'ksMods', els.keys],
+      ['ks-mouse', 'Mouse Buttons', els.mouse, 'ksMouse', els.keys], ['ks-stats', 'FPS / CPS', els.nums, 'ksStats', els.stats],
+      ['ks-scroll', 'Scroll Counter', els.wheel, 'ksScroll', els.stats], ['ks-dial', 'Aim Dial', els.dialW, 'ksDial', els.stats],
+      ['ks-history', 'Input History', els.hist, 'ksHistory', root]];
+    const hud = window[Symbol.for('mmc.hud')];
+    if (hud) for (const [id, label, el] of PARTS) hud.register({ id, label, el, home: true, baseScale: () => uiScale, z: 101 });
   }
+  let PARTS = [];
+  let uiScale = 1;
   function div(cls) { const d = document.createElement('div'); if (cls) d.className = cls; return d; }
   function makeRow(items, extra) {
     const row = div('row' + (extra ? ' ' + extra : ''));
@@ -183,24 +205,20 @@ module.exports = function keystrokesPage(initial) {
     if (!root) return;
 
     // visibility: any part on + F2 + the client's F1 + only while in game
-    const show = any && selfEnabled && window[Symbol.for('mmc.visualsShown')] !== false && document.body.classList.contains('hud');
+    // (the HUD editor shows every part that is switched on)
+    const editing = !!window[Symbol.for('mmc.hudEdit')];
+    const show = any && (editing || (selfEnabled && window[Symbol.for('mmc.visualsShown')] !== false && document.body.classList.contains('hud')));
     root.classList.toggle('off', !show);
+    // which parts (a part placed on its own lives outside the group)
+    for (const [, , el, key] of PARTS) gone(el, !show || !cfg[key]);
+    const inGroup = (group) => PARTS.some(([, , el, key, home]) => home === group && el.parentNode === group && cfg[key]);
+    gone(els.keys, !inGroup(els.keys));
+    gone(els.stats, !inGroup(els.stats));
     if (!show) return;
 
-    // which parts
-    for (const r of els.letterRows) gone(r, !cfg.ksKeys);
-    gone(els.modRow, !cfg.ksMods);
-    gone(els.mouseRow, !cfg.ksMouse);
-    gone(els.keys, !(cfg.ksKeys || cfg.ksMods || cfg.ksMouse));
-    gone(els.nums, !cfg.ksStats);
-    gone(els.wheel, !cfg.ksScroll);
-    gone(els.dial, !cfg.ksDial);
-    gone(els.stats, !(cfg.ksStats || cfg.ksScroll || cfg.ksDial));
-    gone(els.hist, !cfg.ksHistory);
-
     // scale with the window like the game UI does
-    const scale = Math.max(0.75, Math.min(1.6, Math.sqrt(innerWidth * innerHeight / (1920 * 1080))));
-    set(root.style, 'transform', 'scale(' + scale.toFixed(3) + ')');
+    uiScale = Math.max(0.75, Math.min(1.6, Math.sqrt(innerWidth * innerHeight / (1920 * 1080))));
+    set(root.style, 'transform', 'scale(' + uiScale.toFixed(3) + ')');
 
     // CPS
     while (clicks.length && now - clicks[0] > 1000) clicks.shift();

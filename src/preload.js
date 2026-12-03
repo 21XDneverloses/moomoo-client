@@ -121,10 +121,12 @@ function pageTweaks(cfg) {
 
   // ---- Lower render resolution ----
   // The game sizes its canvases from devicePixelRatio when "native resolution" is on.
+  // With page zoom the browser's own devicePixelRatio already includes the
+  // zoom; the override keeps the same pixels-per-screen-pixel at any zoom.
   if (cfg.renderScale > 0) {
     Object.defineProperty(window, 'devicePixelRatio', {
       configurable: true,
-      get: () => cfg.renderScale,
+      get: () => cfg.renderScale * ((Number(cfg.zoom) || 100) / 100),
     });
   }
 
@@ -481,6 +483,8 @@ function pageTweaks(cfg) {
         'pointer-events:none;padding:4px 10px;border-radius:6px;background:rgba(0,0,0,.45);color:#fff;' +
         'font:600 13px/1.3 "Hammersmith One",system-ui,sans-serif;letter-spacing:.02em;white-space:nowrap;display:none';
       document.body.appendChild(box);
+      const hud = window[Symbol.for('mmc.hud')];
+      if (hud) hud.register({ id: 'net', label: 'Network Readout', el: box });
     };
     let ups = 0;
     let upsCount = 0;
@@ -497,6 +501,13 @@ function pageTweaks(cfg) {
       lastMsgs = diag.total;
       if (now - upsAt >= 1000) { ups = Math.round(upsCount * 1000 / (now - upsAt)); upsCount = 0; upsAt = now; STATS.ups = ups; }
       STATS.inMatch = !!inMatch;
+      // HUD editor: show it (with sample numbers when there are none) so it can be placed.
+      if (cfg.netHud && window[Symbol.for('mmc.hudEdit')] && !(inMatch && diag.lastMsg)) {
+        const t = '<span style="color:#8fe08f">PING ' + (window.pingTime ?? 75) + ' ms</span>  ·  9 upd/s';
+        if (t !== lastText) { lastText = t; box.innerHTML = t; }
+        if (box.style.display !== 'block') box.style.display = 'block';
+        return;
+      }
       if (!cfg.netHud || !inMatch || !diag.lastMsg) { if (box.style.display !== 'none') box.style.display = 'none'; return; }
       const silent = now - diag.lastMsg;
       const ping = window.pingTime;
@@ -542,25 +553,32 @@ function pageTweaks(cfg) {
   const adStyle = document.createElement('style');
   adStyle.textContent = 'ins.adsbygoogle,iframe[src*="doubleclick"],iframe[src*="googlesyndication"],' +
     '[id^="google_ads"],#adCard,#promoImgHolder{display:none!important}';
+  // Hide Leaderboard (live): the game's own leaderboard box, CSS only.
+  const boardStyle = document.createElement('style');
+  boardStyle.textContent = '#leaderboard{display:none!important}';
   const applyStyles = () => {
     lightStyle.disabled = !cfg.lightUI;
     adStyle.disabled = !cfg.blockAds;
+    boardStyle.disabled = !cfg.hideLeaderboard;
   };
   const addStyles = () => {
     const parent = document.head || document.documentElement;
     parent.appendChild(lightStyle);
     parent.appendChild(adStyle);
+    parent.appendChild(boardStyle);
     applyStyles();
   };
   if (document.documentElement) addStyles();
   else document.addEventListener('DOMContentLoaded', addStyles, { once: true });
   window.addEventListener('message', (e) => {
-    if (e.source === window && e.data && e.data.__mmc === 'cfg' && (e.data.key === 'lightUI' || e.data.key === 'blockAds')) applyStyles();
+    if (e.source === window && e.data && e.data.__mmc === 'cfg' && (e.data.key === 'lightUI' || e.data.key === 'blockAds' || e.data.key === 'hideLeaderboard')) applyStyles();
   });
 }
 
 // Plain Mode: nothing at all is added to the game page.
 const G = config.groups || {};
+// HUD layout / editor first: the overlays below register with it.
+if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./hud'), args: [config] });
 if (G.pageTweaks) contextBridge.executeInMainWorld({ func: pageTweaks, args: [config] });
 // Stats box (off by default; F3). Reads the client's own numbers only.
 if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./stats'), args: [config] });
@@ -569,6 +587,8 @@ try { config.logoSvg = require('fs').readFileSync(require('path').join(__dirname
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./visuals'), args: [config] });
 // Keystrokes overlay (passive input listeners only); every part is a live setting.
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./keystrokes'), args: [config] });
+// SHOP modules (the user's Invisible Hat Shop script), each a live setting.
+if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./shop'), args: [config] });
 // The user's game-data reader (see gamedata.js). It has to be there from page
 // load, so HP = Numbers, Reload Dots and Damage Numbers can be switched on and
 // off live; with all three off it only passes calls through. Plain Mode (and
@@ -593,14 +613,16 @@ ipcRenderer.on('mmc:cap', (_e, cap) => {
   window.postMessage({ __mmc: 'cap', cap }, '*');
 });
 
+const PAGE_KEYS = { statsBox: 'boolean', hudLayout: 'object', hudSnap: 'boolean' };
 window.addEventListener('message', (e) => {
   if (e.source === window && e.data && e.data.__mmc === 'fps') {
     ipcRenderer.send('mmc:fps', e.data.fps);
   } else if (e.source === window && e.data && e.data.__mmc === 'diag') {
     ipcRenderer.send('mmc:diag', String(e.data.line));
-  } else if (e.source === window && e.data && e.data.__mmc === 'set' && e.data.key === 'statsBox' && typeof e.data.value === 'boolean') {
-    // F3 in the page: the only setting the page itself may change.
-    ipcRenderer.send('mmc:set', 'statsBox', e.data.value);
+  } else if (e.source === window && e.data && e.data.__mmc === 'set' && PAGE_KEYS[e.data.key] && typeof e.data.value === PAGE_KEYS[e.data.key]) {
+    // The only settings the page itself may change: F3 (Stats box) and the
+    // HUD editor's layout / snap (checked again by the app).
+    ipcRenderer.send('mmc:set', e.data.key, e.data.value);
   }
 });
 

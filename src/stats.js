@@ -24,11 +24,12 @@ module.exports = function statsBox(initial) {
     ['statsCpu', ['cpu', 'gpu', 'sys']],
     ['statsMem', ['mem']],
     ['statsPower', ['power']],
+    ['statsGpu', ['gpuname']],
   ];
   function build() {
     box = document.createElement('div');
     box.id = 'mmc-stats';
-    box.style.cssText = 'position:fixed;z-index:2147483641;left:12px;top:60px;min-width:230px;padding:7px 10px 8px;border-radius:8px;' +
+    box.style.cssText = 'position:fixed;z-index:2147483641;left:12px;top:340px;min-width:230px;padding:7px 10px 8px;border-radius:8px;' +
       'background:rgba(10,12,14,.78);color:#e8f0e8;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;cursor:move;user-select:none;' +
       'pointer-events:auto;white-space:pre;box-shadow:0 3px 0 rgba(0,0,0,.25)';
     const head = document.createElement('div');
@@ -37,27 +38,12 @@ module.exports = function statsBox(initial) {
     box.appendChild(head);
     rows = {};
     for (const [, ids] of ROWS) for (const id of ids) { const d = document.createElement('div'); rows[id] = d; box.appendChild(d); }
-    try {
-      const p = JSON.parse(localStorage.getItem('mmc_stats_pos') || 'null');
-      if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) { box.style.left = p.x + 'px'; box.style.top = p.y + 'px'; }
-    } catch (e) { /* default place */ }
-    // Dragging (the box only; nothing reaches the game while dragging it).
-    box.addEventListener('pointerdown', (e) => {
-      e.stopPropagation(); e.preventDefault();
-      const r = box.getBoundingClientRect(), ox = e.clientX - r.left, oy = e.clientY - r.top;
-      box.setPointerCapture(e.pointerId);
-      const mv = (ev) => {
-        const x = Math.max(0, Math.min(innerWidth - 40, ev.clientX - ox)), y = Math.max(0, Math.min(innerHeight - 20, ev.clientY - oy));
-        box.style.left = x + 'px'; box.style.top = y + 'px';
-      };
-      const up = () => {
-        box.removeEventListener('pointermove', mv); box.removeEventListener('pointerup', up); box.removeEventListener('pointercancel', up);
-        try { localStorage.setItem('mmc_stats_pos', JSON.stringify({ x: parseInt(box.style.left, 10), y: parseInt(box.style.top, 10) })); } catch (e) { /* ignore */ }
-      };
-      box.addEventListener('pointermove', mv); box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
-    });
+    // Its place and size come from the HUD layout (drag it any time, or use
+    // Edit HUD Layout); nothing reaches the game while dragging it.
     for (const t of ['mousedown', 'mouseup', 'click', 'contextmenu']) box.addEventListener(t, (e) => e.stopPropagation());
     document.body.appendChild(box);
+    const hud = window[Symbol.for('mmc.hud')];
+    if (hud) hud.register({ id: 'stats', label: 'Stats Box', el: box, dragAnytime: true });
   }
 
   const n = (v, d = 0) => (v == null || !Number.isFinite(Number(v)) ? '–' : Number(v).toFixed(d));
@@ -88,6 +74,7 @@ module.exports = function statsBox(initial) {
     text('sys', `CPU all  ${n(y.sysPct)}% of ${n(y.cores)} cores`);
     text('mem', `Memory   app ${n(y.appMB)} MB · free ${n(y.freeMB)} / ${n(y.totalMB)} MB`);
     text('power', `Power    ${y.power || '–'}`);
+    text('gpuname', `GPU      ${y.gpu ? y.gpu.name + ' · ' + y.gpu.backend : '–'}`);
   }
 
   window.addEventListener('keydown', (e) => {

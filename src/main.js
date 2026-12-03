@@ -47,6 +47,23 @@ if (!PLAIN_AT_LAUNCH) {
     app.commandLine.appendSwitch('enable-zero-copy');
   }
   app.commandLine.appendSwitch('enable-gpu-rasterization');
+  // Dedicated GPU: on laptops with two GPUs (e.g. Intel + NVIDIA Optimus, or
+  // a MacBook with two), ask for the fast one. The game draws with WebGL
+  // (powerPreference "high-performance"), but Chromium picks one GPU for the
+  // whole app, so this has to be an app switch. On Windows the per-app
+  // Windows graphics preference is also set (see applyWinGpuPref below).
+  if (EARLY.gpuHighPerf !== false) app.commandLine.appendSwitch('force_high_performance_gpu');
+}
+// Graphics backend (Client Settings -> GRAPHICS, app restart). Chromium draws
+// through ANGLE: Direct3D 11 on Windows and Metal on macOS by default.
+// Vulkan / OpenGL are offered for drivers where the default stutters.
+const GPU_BACKEND = (() => {
+  const want = process.env.MMC_GPU_BACKEND || (PLAIN_AT_LAUNCH ? 'auto' : EARLY.gpuBackend) || 'auto';
+  const ok = IS_WIN ? ['auto', 'd3d11', 'vulkan', 'gl'] : process.platform === 'darwin' ? ['auto', 'metal'] : ['auto', 'gl', 'vulkan'];
+  return ok.includes(want) ? want : 'auto';
+})();
+if (GPU_BACKEND !== 'auto') app.commandLine.appendSwitch('use-angle', GPU_BACKEND);
+if (!PLAIN_AT_LAUNCH) {
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
   app.commandLine.appendSwitch('disable-background-timer-throttling');
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
@@ -166,7 +183,17 @@ const DEFAULTS = {
   blockAds: true,
   // Stats box (resource monitor), F3; each row its own switch
   statsBox: false,
-  statsFrame: true, statsInput: true, statsNet: true, statsCpu: true, statsMem: true, statsPower: true,
+  statsFrame: true, statsInput: true, statsNet: true, statsCpu: true, statsMem: true, statsPower: true, statsGpu: true,
+  // Graphics (app restart)
+  gpuHighPerf: true,      // use the dedicated / high-performance GPU
+  gpuBackend: 'auto',     // ANGLE backend: auto (D3D11 / Metal) | d3d11 | vulkan | gl | metal
+  // HUD
+  hideLeaderboard: false, // hide the game's leaderboard (CSS only, live)
+  hudLayout: {},          // HUD editor: { moduleId: { x, y, s } } (x / y = 0-1 of the free space, s = scale)
+  hudSnap: true,          // HUD editor snaps to edges, centre lines and other modules
+  // SHOP (from the Invisible Hat Shop userscript), each live
+  shopClear: false, shopNoNames: false, shopPages: false, shopClickThrough: false, shopAimLock: false, shopMiddleUnequip: false,
+  zoom: 100,              // page zoom, % (25-300), like the browser's Ctrl +/-
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };
@@ -410,9 +437,11 @@ function buildMenu() {
         { role: 'forceReload' },
         { role: 'togglefullscreen' },
         { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
+        { label: `Zoom: ${config.zoom}%`, enabled: false },
+        { label: 'Actual Size (100%)', accelerator: 'CmdOrCtrl+0', click: () => setZoom(100) },
+        { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => stepZoom(1) },
+        { label: 'Zoom In ', accelerator: 'CmdOrCtrl+Plus', visible: false, click: () => stepZoom(1) },
+        { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => stepZoom(-1) },
         { type: 'separator' },
         { role: 'toggleDevTools' },
       ],
@@ -420,6 +449,73 @@ function buildMenu() {
     { role: 'windowMenu' },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+// ---- Zoom (Client Settings -> DISPLAY, or Cmd/Ctrl + / - / 0) ----
+// Like the browser's zoom: the game's menus, chat, store, leaderboard and the
+// client's overlays get bigger or smaller. The game always shows the same
+// part of the world whatever the window size, so zoom changes nothing in
+// play. Saved, and applied before the page draws.
+const ZOOM_STEPS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300];
+const clampZoom = (v) => Math.max(25, Math.min(300, Math.round(Number(v) || 100)));
+function applyZoom() {
+  if (!win || win.isDestroyed()) return;
+  const f = clampZoom(config.zoom) / 100;
+  try { if (Math.abs(win.webContents.getZoomFactor() - f) > 0.001) win.webContents.setZoomFactor(f); } catch { /* not loaded yet */ }
+}
+function setZoom(v) {
+  config.zoom = clampZoom(v);
+  saveConfig();
+  applyZoom();
+  if (win && !win.isDestroyed()) win.webContents.send('mmc:cfg', 'zoom', config.zoom);
+  buildMenu();
+}
+function stepZoom(dir) {
+  const z = clampZoom(config.zoom);
+  const next = dir > 0 ? ZOOM_STEPS.find((s) => s > z) : [...ZOOM_STEPS].reverse().find((s) => s < z);
+  if (next) setZoom(next);
+}
+
+// ---- GPU: which graphics card and backend are really in use ----
+let gpuSummary = null;   // { name, backend, renderer, ... }
+function gpuBackendOf(renderer) {
+  const m = /(Vulkan|Direct3D11|D3D11|Direct3D9|D3D9|Metal|OpenGL ES|OpenGL|SwiftShader)/i.exec(String(renderer || ''));
+  if (!m) return '?';
+  const b = m[1].toLowerCase();
+  return b.includes('11') ? 'D3D11' : b.includes('9') ? 'D3D9' : b === 'vulkan' ? 'Vulkan' : b === 'metal' ? 'Metal' : b === 'swiftshader' ? 'Software' : 'OpenGL';
+}
+function readGpuInfo(why) {
+  return app.getGPUInfo('complete').then((info) => {
+    const aux = info.auxAttributes || {};
+    const devs = info.gpuDevice || [];
+    const active = devs.find((d) => d.active) || devs[0] || {};
+    const renderer = String(aux.glRenderer || '');
+    // "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Laptop GPU Direct3D11 vs_5_0 ps_5_0, D3D11)" -> the card's name
+    // "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Version 26.6)"; Vulkan: "ANGLE (NVIDIA, Vulkan 1.3.x (NVIDIA GeForce ... (0x...)), NVIDIA-...)"
+    let name = '';
+    const inner = /^ANGLE \((.*)\)\s*$/.exec(renderer);
+    if (inner) {
+      const parts = inner[1].split(/,\s*(?![^()]*\))/);
+      name = String(parts[1] || parts[0] || '');
+      const vk = /^Vulkan [\d.]+ \((.*)\)$/.exec(name);
+      if (vk) name = vk[1];
+      name = name.replace(/^ANGLE \w+ Renderer:\s*/i, '').replace(/\s*\(0x[0-9a-f]+\)/ig, '')
+        .replace(/\s+(Direct3D\S*|D3D\S*)\s+vs_\S+\s+ps_\S+$/i, '').replace(/\s+OpenGL.*$/i, '').replace(/^(\w+) \1 /, '$1 ').trim();
+    }
+    if (!name) name = active.deviceString || renderer || '?';
+    const st = app.getGPUFeatureStatus();
+    gpuSummary = {
+      name: name || '?', backend: gpuBackendOf(renderer), renderer, vendor: aux.glVendor || active.vendorString || '',
+      devices: devs.map((d) => `${d.vendorString || d.vendorId}/${d.deviceString || d.deviceId}${d.active ? '*' : ''}`).join(','),
+      webgl: st.webgl, compositing: st.gpu_compositing, raster: st.rasterization,
+      highPerf: !PLAIN_AT_LAUNCH && EARLY.gpuHighPerf !== false, setting: GPU_BACKEND,
+    };
+    logLine(`gpu(${why}) name="${gpuSummary.name}" backend=${gpuSummary.backend} setting=${GPU_BACKEND} highPerf=${gpuSummary.highPerf ? 1 : 0}` +
+      ` devices=${gpuSummary.devices} webgl=${st.webgl} compositing=${st.gpu_compositing} raster=${st.rasterization} video=${st.video_decode}` +
+      ` renderer="${renderer.slice(0, 160)}"`);
+    for (const w of [win, launcher]) if (w && !w.isDestroyed()) w.webContents.send('mmc:gpu', gpuSummary);
+    return gpuSummary;
+  }).catch((e) => logLine(`gpu info unavailable: ${e.message}`));
 }
 
 function isGameUrl(url) {
@@ -434,7 +530,7 @@ function isGameUrl(url) {
 
 function createWindow() {
   win = new BrowserWindow({
-    show: !process.env.MMC_INPUT_TEST,   // dev stress test runs hidden
+    show: !process.env.MMC_INPUT_TEST && !process.env.MMC_UI_TEST,   // dev tests run hidden
     width: 1400,
     height: 900,
     minWidth: 800,
@@ -449,6 +545,7 @@ function createWindow() {
       nodeIntegration: false,
       spellcheck: false,
       backgroundThrottling: false,
+      zoomFactor: clampZoom(config.zoom) / 100,
     },
   });
 
@@ -477,13 +574,9 @@ function createWindow() {
     setTimeout(() => { if (w && !w.isDestroyed()) w.destroy(); }, 1500);
   });
   win.webContents.on('did-finish-load', pushCap);
-  win.webContents.once('did-finish-load', () => {
-    app.getGPUInfo('basic').then((info) => {
-      const dev = (info.gpuDevice || []).map((d) => `${d.vendorString || d.vendorId}/${d.deviceString || d.deviceId}${d.active ? '*' : ''}`).join(',');
-      const st = app.getGPUFeatureStatus();
-      logLine(`gpu ${dev} webgl=${st.webgl} compositing=${st.gpu_compositing} raster=${st.rasterization} video=${st.video_decode}`);
-    }).catch((e) => logLine(`gpu info unavailable: ${e.message}`));
-  });
+  win.webContents.on('did-navigate', applyZoom);
+  win.webContents.on('dom-ready', applyZoom);
+  win.webContents.once('did-finish-load', () => readGpuInfo('game'));
   win.on('closed', () => { win = null; });
 
   win.webContents.on('did-navigate', (_e, url) => logLine(`page ${url}`));
@@ -572,7 +665,8 @@ function sampleSys() {
     let power = null;
     try { power = powerMonitor.isOnBatteryPower() ? 'battery' : 'plugged in'; } catch { /* unknown */ }
     sys = { cores, appCores: app_ / 100, appPct: Math.round(app_ / cores), pageCores: page / 100, gpuCores: gpu / 100, sysPct,
-      appMB: Math.round(memKB / 1024), freeMB: Math.round(os.freemem() / 1048576), totalMB: Math.round(os.totalmem() / 1048576), power };
+      appMB: Math.round(memKB / 1024), freeMB: Math.round(os.freemem() / 1048576), totalMB: Math.round(os.totalmem() / 1048576), power,
+      gpu: gpuSummary ? { name: gpuSummary.name, backend: gpuSummary.backend, highPerf: gpuSummary.highPerf } : null };
     if (config.statsBox && win && !win.isDestroyed()) win.webContents.send('mmc:sys', sys);
   } catch { /* never let this break the app */ }
 }
@@ -614,6 +708,15 @@ ipcMain.on('mmc:config', (e) => {
     autoMax: IS_WIN10 ? 500 : 2000 };
 });
 ipcMain.on('mmc:restart', () => { app.relaunch(); app.exit(0); });
+ipcMain.on('mmc:gpu-info', (e) => { e.returnValue = gpuSummary ? { ...gpuSummary, platform: process.platform } : { platform: process.platform }; });
+// Escape menu: QUIT MATCH reloads the page to the game's main menu (the app
+// stays open); QUIT CLIENT closes the app. Both are confirmed in the page first.
+ipcMain.on('mmc:quit-match', () => {
+  if (!win || win.isDestroyed()) return;
+  logLine('quit-match');
+  win.webContents.reload();
+});
+ipcMain.on('mmc:quit-app', () => { logLine('quit-app'); app.quit(); });
 
 // ---- In-game settings panel ----
 const PANEL_KEYS = {
@@ -661,12 +764,41 @@ const PANEL_KEYS = {
   statsCpu: { type: 'boolean' },
   statsMem: { type: 'boolean' },
   statsPower: { type: 'boolean' },
+  statsGpu: { type: 'boolean' },
+  gpuHighPerf: { type: 'boolean' },
+  gpuBackend: { type: 'string', values: ['auto', 'd3d11', 'vulkan', 'gl', 'metal'] },
+  hideLeaderboard: { type: 'boolean' },
+  hudSnap: { type: 'boolean' },
+  zoom: { type: 'number', min: 25, max: 300, int: true },
+  hudLayout: { type: 'object' },
+  shopClear: { type: 'boolean' },
+  shopNoNames: { type: 'boolean' },
+  shopPages: { type: 'boolean' },
+  shopClickThrough: { type: 'boolean' },
+  shopAimLock: { type: 'boolean' },
+  shopMiddleUnequip: { type: 'boolean' },
 };
+// HUD editor positions: only known shapes of plain numbers are kept.
+function cleanLayout(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  let n = 0;
+  for (const [id, p] of Object.entries(v)) {
+    if (n >= 40 || !/^[a-z][a-z0-9-]{0,30}$/.test(id) || !p || typeof p !== 'object') continue;
+    const x = Number(p.x), y = Number(p.y), sc = p.s == null ? 1 : Number(p.s);
+    if (![x, y, sc].every(Number.isFinite)) continue;
+    out[id] = { x: Math.max(0, Math.min(1, +x.toFixed(4))), y: Math.max(0, Math.min(1, +y.toFixed(4))), s: Math.max(0.4, Math.min(3, +sc.toFixed(3))) };
+    n++;
+  }
+  return out;
+}
 ipcMain.on('mmc:settings', (e) => { e.returnValue = { ...config }; });
 ipcMain.on('mmc:set', (_e, key, value) => {
   const spec = PANEL_KEYS[key];
   if (!spec || typeof value !== spec.type) return;
   if (spec.values && !spec.values.includes(value)) return;
+  if (key === 'hudLayout') { value = cleanLayout(value); if (!value) return; }
+  if (key === 'zoom') { if (Number.isFinite(value)) setZoom(value); return; }
   if (spec.type === 'number') {
     if (!Number.isFinite(value)) return;
     value = Math.max(spec.min, Math.min(spec.max, value));
@@ -770,12 +902,14 @@ if (gotLock) app.whenReady().then(async () => {
   loadConfig();
   logLine(`app-start ${groupsLine()}`);
   logLine(`platform ${process.platform} ${process.arch} os=${require('os').release()}${IS_WIN ? ` winBuild=${WIN_BUILD} win10=${IS_WIN10 ? 1 : 0}` : ''} electron=${process.versions.electron} chrome=${process.versions.chrome}`);
+  logLine(`graphics backend=${GPU_BACKEND} highPerf=${!PLAIN_AT_LAUNCH && EARLY.gpuHighPerf !== false ? 1 : 0} zoom=${config.zoom}`);
   buildMenu();
   if (adsOn()) await loadBlocker();
   applyAdBlocking();
   // The launcher opens first, unless a server link / test URL starts the game
   // directly or the launcher is switched off.
   if (process.env.MMC_INPUT_TEST) { startGame(); require('../test/input-test')(() => win, app); }
+  else if (process.env.MMC_UI_TEST) { startGame(); require('../test/ui-test')(() => win, app, ipcMain); }
   else if (pendingUrl || process.env.MMC_URL || config.showLauncher === false) startGame();
   else createLauncher();
   app.on('activate', () => { if (!win && !launcher) createLauncher(); });
