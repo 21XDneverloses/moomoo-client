@@ -77,7 +77,7 @@ function pageTweaks(cfg) {
     if (y === AUTO.yieldLvl && b === AUTO.batchLvl) return;
     AUTO.yieldLvl = y; AUTO.batchLvl = b; AUTO.raisedAt = now; AUTO.why = why;
   }
-  function onTaskWait(ms) { if (ms >= 20) autoRaise('stall', '+', INPUT.buttons ? '+' : 0); }
+  function onTaskWait(ms) { if (ms >= 30) lastBlockedAt = performance.now() - ms; if (ms >= 20) autoRaise('stall', '+', INPUT.buttons ? '+' : 0); }
   function onLongTask() { autoRaise('longtask', '+', INPUT.buttons ? '+' : 0); }
   // Quick check every 250 ms: held moves outrunning the game's frames.
   let qAt = 0, qMoves = 0, qFrames = 0, gameFrames = 0;
@@ -223,7 +223,10 @@ function pageTweaks(cfg) {
   // Remember what this computer can do, so a reload or the next launch starts
   // just under the limit instead of finding it again with a couple of freezes.
   try {
-    const saved = JSON.parse(localStorage.getItem('mmc_auto3') || 'null');
+    // (1.0.11: new key. Older versions also learned from the game's own script
+    // hitches, which could leave "No Limit" stuck at the 120 FPS floor.)
+    try { localStorage.removeItem('mmc_auto3'); } catch (e) { /* ignore */ }
+    const saved = JSON.parse(localStorage.getItem('mmc_auto4') || 'null');
     if (saved && saved.ceiling >= AUTO_MIN && saved.ceiling <= AUTO_MAX) {
       ceiling = saved.ceiling;
       autoFps = Math.min(ceiling, Math.max(AUTO_MIN, saved.autoFps || ceiling));
@@ -233,10 +236,11 @@ function pageTweaks(cfg) {
   function saveAuto(t, force) {
     if (!force && t - lastSaved < 10000) return;
     lastSaved = t;
-    try { localStorage.setItem('mmc_auto3', JSON.stringify({ ceiling, autoFps })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem('mmc_auto4', JSON.stringify({ ceiling, autoFps })); } catch (e) { /* ignore */ }
   }
 
   let autoSince = 0;
+  let pendingStall = null, lastBlockedAt = -1e9, stallsIgnored = 0;
   let lastInputBurst = 0, inputWindowStart = 0, inputWindowMoves = 0;
   // Checked once per frame from the shared move counter (no listener of its own).
   function checkInputBurst(now) {
@@ -258,17 +262,29 @@ function pageTweaks(cfg) {
     // without the GPU being at its limit; don't lower the rate for that.
     checkInputBurst(performance.now());
     const inputBusy = performance.now() - lastInputBurst < 250;
+    // A late frame is only the GPU's limit if the page itself was free: a
+    // long script task (the game loading, garbage collection, a busy timer)
+    // makes frames late too, and learning from that kept "No Limit" stuck
+    // low. So a late frame is judged 300 ms later, once the long-task and
+    // task-delay reports for that moment have arrived.
+    if (pendingStall && performance.now() - pendingStall.at >= 300) {
+      const p = pendingStall; pendingStall = null;
+      if (lastBlockedAt >= p.from - 5) { stallsIgnored++; }
+      else {
+        autoFps = Math.max(AUTO_MIN, Math.round(p.rate * 0.75));
+        ceiling = Math.max(AUTO_MIN, Math.round(p.rate * 0.85));
+        calmSince = t;
+        ceilingCalmSince = t;
+        saveAuto(t, true);
+      }
+    }
     if (gap > STALL_MS && t - lastStall > 2000 && !inputBusy) {
       lastStall = t;
       // Rate actually achieved over the last second, ignoring the stall itself.
       const before = t - gap;
       const achieved = recentFrames.filter((f) => f > before - 1000).length || autoFps;
-      const rate = Math.min(autoFps, achieved);
-      autoFps = Math.max(AUTO_MIN, Math.round(rate * 0.75));
-      ceiling = Math.max(AUTO_MIN, Math.round(rate * 0.85));
+      pendingStall = { at: performance.now(), from: before, rate: Math.min(autoFps, achieved) };
       calmSince = t;
-      ceilingCalmSince = t;
-      saveAuto(t, true);
     } else if (t - calmSince >= 2000) {
       saveAuto(t, false);
       // Only step up if the current rate is actually being reached; if not,
@@ -433,7 +449,7 @@ function pageTweaks(cfg) {
     // longest frame of each second, which script ran longest in it
     // (Long Animation Frames: invoker, file and function, where Chromium knows).
     try {
-      new PerformanceObserver((l) => { for (const e of l.getEntries()) { diag.longN++; diag.longMax = Math.max(diag.longMax, e.duration); onLongTask(); } })
+      new PerformanceObserver((l) => { for (const e of l.getEntries()) { diag.longN++; diag.longMax = Math.max(diag.longMax, e.duration); lastBlockedAt = Math.max(lastBlockedAt, e.startTime + e.duration); onLongTask(); } })
         .observe({ type: 'longtask', buffered: false });
     } catch (e) { /* not available */ }
     try {
@@ -468,7 +484,7 @@ function pageTweaks(cfg) {
       const auto = !(cap > 0), paced = auto || guarded();
       // cap = the cap in use (0 = No Limit); pace = the rate the pacer allows
       // right now ("-" when it is not running, e.g. the 60 FPS lobby cap).
-      const capText = `cap=${cap} pace=${paced ? (auto ? autoFps : Math.min(cap, autoFps)) : '-'} auto=${auto ? autoFps : 'off'}`;
+      const capText = `cap=${cap} pace=${paced ? (auto ? autoFps : Math.min(cap, autoFps)) : '-'} auto=${auto ? autoFps : 'off'} ceil=${ceiling} hitchesIgnored=${stallsIgnored}`;
       autoSecond({ heldMoves: inputStats.heldMoves, frames: diag.frames, taskMax: diag.taskMax, longN: diag.longN, gapMax: paced ? diag.gapMax : 0 });
       const loaf = diag.loaf ? ` longFrame=${diag.loaf.ms}ms@${diag.loaf.src}` : '';
       window.postMessage({ __mmc: 'diag', line:
