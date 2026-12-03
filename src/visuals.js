@@ -315,7 +315,10 @@ module.exports = function visualsPage(initial) {
       lastTick = now;
       const wantRefl = !!cfg.riverReflections;
       // HP: % is read off the screen here; Numbers comes from gamedata.js.
-      const wantHp = cfg.hpMode === 'percent';
+      // % comes from the game data (exact HP / max HP, drawn by gamedata.js);
+      // this screen reader is only the fallback when that data isn't there.
+      const gd = window[Symbol.for('moomoo.standalone.visuals.v1')];
+      const wantHp = cfg.hpMode === 'percent' && !(gd && gd.status && gd.status.hasPlayer);
       if (refl) refl.style.display = wantRefl ? '' : 'none';
       if (hpLayer) hpLayer.style.display = wantHp ? '' : 'none';
       if ((!wantRefl && !wantHp) || document.hidden || !game.width) return;
@@ -426,8 +429,10 @@ module.exports = function visualsPage(initial) {
   // on-screen button, and resets when you die.
   {
     let canvas = null, ctx = null, lastDraw = 0, autoHit = false, wasHud = false;
-    let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
-    document.addEventListener('pointermove', (e) => { pointer = { x: e.clientX, y: e.clientY }; }, { passive: true, capture: true });
+    // Pointer: just two numbers per mouse event (no work, no allocation).
+    let px = innerWidth / 2, py = innerHeight / 2;
+    document.addEventListener('pointermove', (e) => { px = e.clientX; py = e.clientY; }, { passive: true, capture: true });
+    let lastKey = '';
     const autoGatherKey = () => {
       try { const v = JSON.parse(localStorage.getItem('moo_keybinds') || '{}').autoGather; if (typeof v === 'number') return v; } catch (e) { /* default */ }
       return 69;
@@ -441,8 +446,10 @@ module.exports = function visualsPage(initial) {
     document.addEventListener('click', (e) => {
       if (inHud() && e.target && e.target.closest && e.target.closest('#autoGatherButton')) autoHit = !autoHit;
     }, true);
-    const draw = (now) => {
-      requestAnimationFrame(draw);
+    // Drawn once per game frame from the client's frame loop (max ~120/s),
+    // and only when something changed.
+    const draw = () => {
+      const now = performance.now();
       if (now - lastDraw < 8) return;   // ~120 a second is plenty
       lastDraw = now;
       const hud = inHud();
@@ -460,6 +467,9 @@ module.exports = function visualsPage(initial) {
       }
       canvas.style.display = '';
       const w = innerWidth, h = innerHeight, dpr = devicePixelRatio || 1;
+      const key = (cfg.aimLine ? Math.round(Math.atan2(py - h / 2, px - w / 2) * 100) : '') + '|' + (cfg.autohitLabel ? +autoHit : '') + '|' + w + 'x' + h;
+      if (key === lastKey) return;
+      lastKey = key;
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
         canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
       }
@@ -468,7 +478,7 @@ module.exports = function visualsPage(initial) {
       const scale = Math.max(w / 1920, h / (1080 * 1.15), Math.sqrt(w * h / (1920 * 1080)));
       const cx = w / 2, cy = h / 2;
       if (cfg.aimLine) {
-        const angle = Math.atan2(pointer.y - cy, pointer.x - cx);
+        const angle = Math.atan2(py - cy, px - cx);
         const ex = cx + Math.cos(angle) * 12 * scale, ey = cy + Math.sin(angle) * 12 * scale;
         ctx.strokeStyle = '#000'; ctx.lineWidth = 2 * scale;
         ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ex, ey); ctx.stroke();
@@ -481,7 +491,11 @@ module.exports = function visualsPage(initial) {
         ctx.fillText('Autohit', cx, cy + 100 * scale);
       }
     };
-    requestAnimationFrame(draw);
+    const hooks = window[Symbol.for('mmc.frameHooks')] || (window[Symbol.for('mmc.frameHooks')] = new Set());
+    hooks.add(draw);
+    let lastHookAt = 0;
+    hooks.add(() => { lastHookAt = performance.now(); });
+    setInterval(() => { if (performance.now() - lastHookAt > 100) draw(); }, 16);   // no client frame loop: ~60/s
   }
 
   // ---------- Hat names in the store + "MooMoo Client" title (page text only) ----------

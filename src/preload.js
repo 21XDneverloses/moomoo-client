@@ -163,6 +163,10 @@ function pageTweaks(cfg) {
   }
 
   const AFTER_FRAME = Symbol.for('mmc.afterFrame');
+  // Sleep on a timer only when the next frame is far away (caps of ~60 and
+  // lower: lobby, menus). Measured: sleeping before faster frames lets the
+  // browser's frame clock fall back to 60 FPS, so faster caps keep spinning.
+  const SLEEP_OVER_MS = 10, WAKE_MS = 6;
   const FRAME_HOOKS = Symbol.for('mmc.frameHooks');
   function schedule(callback) {
     const tick = (t) => {
@@ -199,6 +203,12 @@ function pageTweaks(cfg) {
         const hooks = window[FRAME_HOOKS];
         if (hooks) for (const h of hooks) { try { h(t); } catch (e) { /* never break the game loop */ } }
         diag.frames++;
+      } else if (!auto && wait > SLEEP_OVER_MS) {
+        // Capped and the next frame is far away (60 FPS lobby / menus): sleep on
+        // a timer instead of spinning through ~10,000 empty browser frames a
+        // second, each repainting the 1-pixel "poke" (measured). Wake a few ms
+        // early and spin again so the frame clock is awake and on time.
+        setTimeout(() => { keepClockRunning(); nativeRAF(tick); }, wait - WAKE_MS);
       } else {
         keepClockRunning();
         nativeRAF(tick);

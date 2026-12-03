@@ -75,7 +75,7 @@ module.exports = function keystrokesPage(initial) {
   let peakCps = 0;
   const history = [];           // {label, at}
   const wheel = { up: { n: 0, at: 0 }, down: { n: 0, at: 0 } };
-  let mouse = null;             // {x,y} client coords
+  let mx = 0, my = 0, hasMouse = false;   // last mouse position (numbers only)
   let fps = 0;
   let selfEnabled = true;
   try { selfEnabled = localStorage.getItem('standalone_keystrokes_enabled') !== '0'; } catch { /* ignore */ }
@@ -155,7 +155,7 @@ module.exports = function keystrokesPage(initial) {
     if (now - w.at > 1000) w.n = 0;
     w.n++; w.at = now;
   }, opts);
-  addEventListener('mousemove', (e) => { mouse = { x: e.clientX, y: e.clientY }; }, opts);
+  addEventListener('mousemove', (e) => { mx = e.clientX; my = e.clientY; hasMouse = true; }, opts);
   addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 
@@ -214,8 +214,8 @@ module.exports = function keystrokesPage(initial) {
 
     // aim dial (direction + distance of cursor from screen centre)
     let dx = 0, dy = 0;
-    if (mouse) {
-      const vx = mouse.x - innerWidth / 2, vy = mouse.y - innerHeight / 2;
+    if (hasMouse) {
+      const vx = mx - innerWidth / 2, vy = my - innerHeight / 2;
       const d = Math.hypot(vx, vy), r = Math.min(innerWidth, innerHeight) / 2;
       if (d > 0) { const t = Math.min(1, d / r) * 14; dx = vx / d * t; dy = vy / d * t; }
     }

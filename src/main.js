@@ -417,6 +417,7 @@ function isGameUrl(url) {
 
 function createWindow() {
   win = new BrowserWindow({
+    show: !process.env.MMC_INPUT_TEST,   // dev stress test runs hidden
     width: 1400,
     height: 900,
     minWidth: 800,
@@ -707,7 +708,8 @@ if (gotLock) app.whenReady().then(async () => {
   applyAdBlocking();
   // The launcher opens first, unless a server link / test URL starts the game
   // directly or the launcher is switched off.
-  if (pendingUrl || process.env.MMC_URL || config.showLauncher === false) startGame();
+  if (process.env.MMC_INPUT_TEST) { startGame(); require('../test/input-test')(() => win, app); }
+  else if (pendingUrl || process.env.MMC_URL || config.showLauncher === false) startGame();
   else createLauncher();
   app.on('activate', () => { if (!win && !launcher) createLauncher(); });
   require('./updater').start({

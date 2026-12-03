@@ -189,7 +189,8 @@ module.exports = function gameDataPage(initial) {
         for (const entity of [...players.values(), ...animals.values()]) {
           if (!entity.visible || entity.health <= 0 || entity.isBoss || (entity.diver && entity.state) || (entity.skinIndex === 10 && entity !== player && !(entity.team && entity.team === player.team))) continue;
           const pos = project(entity.x, entity.y), barY = pos.y + (entity.scale + 34) * scale;
-          if (cfg.hpMode === 'numbers') drawText(Math.round(entity.health), pos.x, barY + 11.5 * scale, 20 * scale, '#fff');
+          if (cfg.hpMode === 'percent' && entity.maxHealth > 0) drawText(Math.round(entity.health / entity.maxHealth * 100) + '%', pos.x, barY + 11.5 * scale, 20 * scale, '#fff');
+          else if (cfg.hpMode === 'numbers') drawText(Math.round(entity.health), pos.x, barY + 11.5 * scale, 20 * scale, '#fff');
           if (cfg.reloadDots && entity === player && player.alive) {
             for (let slot = 0; slot < 2; slot++) {
               const weapon = entity.weapons[slot]; if (weapon == null) continue;
