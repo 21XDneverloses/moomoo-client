@@ -43,15 +43,14 @@ loads: those show a small **Reload** button after you change them.
 | Snap While Editing | on | |
 | Hide Leaderboard | off | CSS only |
 | Dedicated GPU | on | `force_high_performance_gpu` (restart). On Windows Optimus laptops, if it still uses Intel: Settings > System > Display > Graphics > MooMoo Client > High performance |
-| Graphics Backend | Auto | Windows: Auto (Direct3D 11) / Vulkan (experimental) / OpenGL. macOS: Metal only (ANGLE OpenGL gave no frames on an M5). Restart |
+| Graphics Backend | - | removed in 1.0.12: always Chromium's default (Direct3D 11 on Windows, Metal on macOS); a saved Vulkan / OpenGL choice moves back to Auto |
 | Stats box: Graphics Card | on | the GPU and backend in use (also `gpu(...)` in diagnostics.log) |
 | SHOP: Transparent Shop, Hide Hat Names, 4-Hat Pages, Click-Through Shop, Lock Aim Over Shop, Middle-Click Unequip | off | from the user's "Invisible Hat Shop v8.4" script, each its own switch. Middle-click presses the game's own Unequip button |
 
 The Escape menu now has Resume / Edit HUD Layout / Game Settings / Client Settings / Quit Match (reloads to the main
 menu, confirmed) / Quit to Desktop (confirmed), and Client Settings uses the MooMoo look with section tabs.
 
-Hidden-window UI test: `scripts/ui-test.sh <out-dir> '{"zoom":125}'` (screenshots + result.json; `MMC_UI_FPS_SECS=20` adds an FPS run,
-`MMC_GPU_BACKEND=vulkan` tries a backend).
+Hidden-window UI test: `scripts/ui-test.sh <out-dir> '{"zoom":125}'` (screenshots + result.json; `MMC_UI_FPS_SECS=20` adds an FPS run).
 
 **Visuals** (from the "MooMoo.io Performance + Visuals v3" userscript, `extras/user-perf-visuals-v3.user.js`).
 Each one is its own switch and applies live; F1 hides/shows all of them in game.

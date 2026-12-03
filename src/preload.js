@@ -222,21 +222,42 @@ function pageTweaks(cfg) {
 
   // Remember what this computer can do, so a reload or the next launch starts
   // just under the limit instead of finding it again with a couple of freezes.
+  // What is remembered is only used while the match cap is No Limit (the auto
+  // pacer), never below the screen's refresh rate, and it is forgotten on every
+  // new version and whenever the graphics backend / GPU choice changes
+  // (cfg.pacerTag): an old learned limit kept No Limit and high caps pinned at
+  // 120-144. A fixed cap (Stall Guard) always starts at the cap itself and
+  // only learns for the current session.
+  const TAG = String(cfg.pacerTag || '');
+  let remembered = null;   // { ceiling, autoFps } for No Limit
   try {
-    // (1.0.11: new key. Older versions also learned from the game's own script
-    // hitches, which could leave "No Limit" stuck at the 120 FPS floor.)
-    try { localStorage.removeItem('mmc_auto3'); } catch (e) { /* ignore */ }
-    const saved = JSON.parse(localStorage.getItem('mmc_auto4') || 'null');
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem('mmc_auto5') || 'null'); } catch (e) { saved = null; }
+    if (!saved || saved.tag !== TAG) {
+      // New version or backend: drop every learned limit (old keys included).
+      for (const k of ['mmc_auto3', 'mmc_auto4', 'mmc_auto5']) localStorage.removeItem(k);
+      saved = null;
+    }
     if (saved && saved.ceiling >= AUTO_MIN && saved.ceiling <= AUTO_MAX) {
-      ceiling = saved.ceiling;
-      autoFps = Math.min(ceiling, Math.max(AUTO_MIN, saved.autoFps || ceiling));
+      remembered = { ceiling: saved.ceiling, autoFps: Math.min(saved.ceiling, Math.max(AUTO_MIN, saved.autoFps || saved.ceiling)) };
     }
   } catch (e) { /* storage blocked: learn again */ }
+  // Start the pacer for the mode in use: No Limit picks up what it remembers,
+  // a fixed cap starts at the cap with nothing learned.
+  let pacerMode = '';
+  function resetPacer(mode) {
+    pacerMode = mode;
+    pendingStall = null; calmSince = ceilingCalmSince = performance.now();
+    if (mode === 'auto' && remembered) { ceiling = remembered.ceiling; autoFps = remembered.autoFps; }
+    else { ceiling = AUTO_MAX; autoFps = mode === 'auto' ? 1000 : Math.min(AUTO_MAX, Math.max(AUTO_MIN, cap)); }
+  }
   let lastSaved = 0;
   function saveAuto(t, force) {
+    if (pacerMode !== 'auto') return;   // only No Limit's limit is remembered
     if (!force && t - lastSaved < 10000) return;
     lastSaved = t;
-    try { localStorage.setItem('mmc_auto4', JSON.stringify({ ceiling, autoFps })); } catch (e) { /* ignore */ }
+    remembered = { ceiling, autoFps };
+    try { localStorage.setItem('mmc_auto5', JSON.stringify({ ceiling, autoFps, tag: TAG })); } catch (e) { /* ignore */ }
   }
 
   let autoSince = 0;
@@ -361,6 +382,8 @@ function pageTweaks(cfg) {
       // a frame is already waiting (deciding once froze the game at cap 0).
       const auto = !(cap > 0);
       const paced = auto || guarded();
+      const mode = auto ? 'auto' : paced ? 'guard' + cap : '';
+      if (paced && mode !== pacerMode) resetPacer(mode);
       if (diag.lastRaf) diag.gapMax = Math.max(diag.gapMax, t - diag.lastRaf);
       diag.lastRaf = t;
       // Gaps from capped play (e.g. 60 FPS in the lobby) are not freezes.

@@ -1,6 +1,8 @@
 #!/bin/sh
 # Build and publish the version in package.json, and keep only the newest.
 #   scripts/release.sh "release notes"
+#   STABLE=1 scripts/release.sh "notes"   publishes straight to the stable
+#   channel (a full release, marked Latest) - only when the owner asks for it.
 # 1. builds Mac (arm64 + Intel) and Windows x64, writes latest-portable.yml
 # 2. publishes vX.Y.Z as a BETA (GitHub prerelease) to the private repo and the
 #    public downloads repo. Normal installs only update to full releases, so
@@ -29,9 +31,10 @@ META="$D/latest.yml $D/latest-mac.yml $D/latest-portable.yml"
 
 # Create each release first, then upload (with retries: a dropped upload can
 # leave a half asset behind, which --clobber replaces).
+if [ "$STABLE" = 1 ]; then KIND="--latest"; TITLE="MooMoo Client $V"; else KIND="--prerelease"; TITLE="MooMoo Client $V (beta)"; fi
 publish() {
   repo=$1; shift
-  gh release view "v$V" -R "$repo" >/dev/null 2>&1 || gh release create "v$V" -R "$repo" --prerelease --title "MooMoo Client $V (beta)" --notes "$NOTES"
+  gh release view "v$V" -R "$repo" >/dev/null 2>&1 || gh release create "v$V" -R "$repo" $KIND --title "$TITLE" --notes "$NOTES"
   for try in 1 2 3; do
     gh release upload "v$V" -R "$repo" --clobber "$@" && return 0
     echo "upload failed, retrying ($try)"; sleep 5
@@ -51,4 +54,5 @@ for f in MooMoo-Client-Setup-$V.exe MooMoo-Client-$V-portable.exe MooMoo-Client-
   [ -e "$REL/$f" ] || ln "$D/$f" "$REL/$f"
 done
 rm -f "$REL/MooMoo Client source.zip"; git archive --format=zip -o "$REL/MooMoo Client source.zip" HEAD
-echo "Released v$V as a beta (prerelease). Promote with: scripts/promote.sh $V"
+if [ "$STABLE" = 1 ]; then echo "Released v$V as the stable version."
+else echo "Released v$V as a beta (prerelease). Promote with: scripts/promote.sh $V"; fi

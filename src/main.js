@@ -54,15 +54,10 @@ if (!PLAIN_AT_LAUNCH) {
   // Windows graphics preference is also set (see applyWinGpuPref below).
   if (EARLY.gpuHighPerf !== false) app.commandLine.appendSwitch('force_high_performance_gpu');
 }
-// Graphics backend (Client Settings -> GRAPHICS, app restart). Chromium draws
-// through ANGLE: Direct3D 11 on Windows and Metal on macOS by default.
-// Vulkan / OpenGL are offered for drivers where the default stutters.
-const GPU_BACKEND = (() => {
-  const want = process.env.MMC_GPU_BACKEND || (PLAIN_AT_LAUNCH ? 'auto' : EARLY.gpuBackend) || 'auto';
-  const ok = IS_WIN ? ['auto', 'd3d11', 'vulkan', 'gl'] : process.platform === 'darwin' ? ['auto', 'metal'] : ['auto', 'gl', 'vulkan'];
-  return ok.includes(want) ? want : 'auto';
-})();
-if (GPU_BACKEND !== 'auto') app.commandLine.appendSwitch('use-angle', GPU_BACKEND);
+// Graphics backend: always Chromium's default (ANGLE on Direct3D 11 on Windows,
+// Metal on macOS). 1.0.12 removed the Vulkan / OpenGL choice: a saved value is
+// moved back to 'auto' when the settings load (loadConfig).
+const GPU_BACKEND = 'auto';
 if (!PLAIN_AT_LAUNCH) {
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
   app.commandLine.appendSwitch('disable-background-timer-throttling');
@@ -186,7 +181,7 @@ const DEFAULTS = {
   statsFrame: true, statsInput: true, statsNet: true, statsCpu: true, statsMem: true, statsPower: true, statsGpu: true,
   // Graphics (app restart)
   gpuHighPerf: true,      // use the dedicated / high-performance GPU
-  gpuBackend: 'auto',     // ANGLE backend: auto (D3D11 / Metal) | d3d11 | vulkan | gl | metal
+  gpuBackend: 'auto',     // always 'auto' (the Vulkan / OpenGL choice was removed in 1.0.12)
   // HUD
   hideLeaderboard: false, // hide the game's leaderboard (CSS only, live)
   hudLayout: {},          // HUD editor: { moduleId: { x, y, s } } (x / y = 0-1 of the free space, s = scale)
@@ -228,8 +223,13 @@ function loadConfig() {
     // and the stall guard are always automatic now (no settings): old manual
     // values are dropped.
     for (const k of ['framePacing', 'renderOverride', 'batchMouse', 'taskYield', 'stallGuard']) delete saved[k];
+    // 1.0.12: the graphics backend is always automatic (Vulkan / OpenGL removed).
+    const movedBackend = saved.gpuBackend !== undefined && saved.gpuBackend !== 'auto';
+    if (movedBackend) logLine(`gpuBackend ${saved.gpuBackend} -> auto (Vulkan / OpenGL removed)`);
+    saved.gpuBackend = 'auto';
     saved.configVersion = DEFAULTS.configVersion;
     config = { ...DEFAULTS, ...saved };
+    if (movedBackend) saveConfig();
   } catch {
     config = { ...DEFAULTS };
   }
@@ -703,10 +703,13 @@ function groups() {
 }
 const groupsLine = () => Object.entries(groups()).map(([k, v]) => `${k}=${v ? 1 : 0}`).join(' ');
 
+// The page forgets the FPS limit it learned (Stall Guard / No Limit) whenever
+// this changes: a new version, or a different graphics backend / GPU choice.
+const pacerTag = () => `${app.getVersion()}|${GPU_BACKEND}|${!PLAIN_AT_LAUNCH && EARLY.gpuHighPerf !== false ? 1 : 0}`;
 ipcMain.on('mmc:config', (e) => {
   const g = groups();
   e.returnValue = { ...config, renderScale: g.dprOverride ? renderScale() : 0, activeCap: activeCap(), groups: g, refreshHz: refreshHz(),
-    autoMax: IS_WIN10 ? 500 : 2000 };
+    autoMax: IS_WIN10 ? 500 : 2000, pacerTag: pacerTag() };
 });
 ipcMain.on('mmc:restart', () => { app.relaunch(); app.exit(0); });
 ipcMain.on('mmc:gpu-info', (e) => { e.returnValue = gpuSummary ? { ...gpuSummary, platform: process.platform } : { platform: process.platform }; });
@@ -767,7 +770,6 @@ const PANEL_KEYS = {
   statsPower: { type: 'boolean' },
   statsGpu: { type: 'boolean' },
   gpuHighPerf: { type: 'boolean' },
-  gpuBackend: { type: 'string', values: ['auto', 'd3d11', 'vulkan', 'gl', 'metal'] },
   hideLeaderboard: { type: 'boolean' },
   hudSnap: { type: 'boolean' },
   zoom: { type: 'number', min: 25, max: 300, int: true },

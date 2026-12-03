@@ -1,6 +1,6 @@
 #!/bin/sh
 # Dev UI test (hidden window, its own data folder, never the one you play with):
-#   scripts/ui-test.sh <out-dir> ['{"zoom":125}']      MMC_GPU_BACKEND=gl to try another backend
+#   scripts/ui-test.sh <out-dir> ['{"zoom":125}']
 set -e
 cd "$(dirname "$0")/.."
 OUT=${1:?out dir}; mkdir -p "$OUT"

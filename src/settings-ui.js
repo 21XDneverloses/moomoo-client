@@ -269,7 +269,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     try { g = ipcRenderer.sendSync('mmc:gpu-info'); } catch (e) { /* unknown */ }
     if (!g || !g.name) return 'Graphics card: still starting, open this again in a moment.';
     return 'In use now: ' + g.name + ' · ' + g.backend + (g.highPerf ? ' · dedicated GPU requested' : '') +
-      '. The game draws with WebGL on the graphics card; this picks which card and which driver path.';
+      '. The game draws with WebGL on the graphics card; Dedicated GPU picks which card.';
   }
 
   function build() {
@@ -280,9 +280,6 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     const grid = { wrap: el('div', { style: 'display:flex;gap:6px;align-items:center;width:100%' },
       toggle('hideGrid', 'Hidden', 'Shown', () => { gridBtn.hidden = false; }), gridBtn) };
     const pct = (v) => Math.round(v * 100) + '%';
-    const isWin = /Win/i.test(navigator.platform), isMac = /Mac/i.test(navigator.platform);
-    const backends = isWin ? [['auto', 'Auto (Direct3D 11)'], ['vulkan', 'Vulkan (experimental)'], ['gl', 'OpenGL']]
-      : isMac ? [['auto', 'Auto (Metal)']] : [['auto', 'Auto'], ['gl', 'OpenGL'], ['vulkan', 'Vulkan (experimental)']];
     const gpuInfo = el('div', { class: 'info' }, gpuText());
 
     const sections = [];
@@ -312,8 +309,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
 
       section('graphics', 'Graphics',
         gpuInfo,
-        (() => { const b = restartButton(); return row('Dedicated GPU', 'On laptops with two graphics chips (e.g. Intel + NVIDIA), ask for the fast one. Restart to apply. On Windows, if it still uses the Intel chip: Settings > System > Display > Graphics > MooMoo Client > High performance.', withButton(toggle('gpuHighPerf', 'On', 'Off', () => { b.hidden = false; }), b), true); })(),
-        (() => { const b = restartButton(); return row('Graphics Backend', 'How the browser engine talks to the graphics card. Auto is the safest and usually the fastest; try Vulkan or OpenGL only if the game stutters. Restart to apply.', withButton(choice('gpuBackend', backends, () => { b.hidden = false; }), b), true); })()),
+        (() => { const b = restartButton(); return row('Dedicated GPU', 'On laptops with two graphics chips (e.g. Intel + NVIDIA), ask for the fast one. Restart to apply. On Windows, if it still uses the Intel chip: Settings > System > Display > Graphics > MooMoo Client > High performance.', withButton(toggle('gpuHighPerf', 'On', 'Off', () => { b.hidden = false; }), b), true); })()),
 
       section('shop', 'Shop',
         row('Transparent Shop', 'No background or borders on the hat / accessory shop.', toggle('shopClear')),

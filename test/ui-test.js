@@ -19,6 +19,16 @@ module.exports = function uiTest(getWin, app, ipcMain) {
     const key = async (keyCode) => { wc.sendInputEvent({ type: 'keyDown', keyCode }); await wait(30); wc.sendInputEvent({ type: 'keyUp', keyCode }); await wait(250); };
     const mouse = async (type, x, y) => { wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers: type === 'mouseMove' ? ['leftButtonDown'] : [] }); await wait(40); };
 
+    // MMC_UI_SEED_PIN=1: plant an old learned limit (144) the way 1.0.11 left
+    // it, reload, and check the new version forgets it.
+    if (process.env.MMC_UI_SEED_PIN) {
+      await js(`(() => { const v = JSON.stringify({ ceiling: 144, autoFps: 144 }); localStorage.setItem('mmc_auto3', v); localStorage.setItem('mmc_auto4', v);
+        localStorage.setItem('mmc_auto5', JSON.stringify({ ceiling: 144, autoFps: 144, tag: '1.0.11|vulkan|1' })); return 1; })()`);
+      wc.reload();
+      await wait(Number(process.env.MMC_UI_TEST_WAIT) || 9000);
+    }
+    res.pacerKeys = await js(`Object.keys(localStorage).filter((k) => /^mmc_auto/.test(k)).map((k) => k + '=' + localStorage.getItem(k))`);
+    res.configBackend = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8')).gpuBackend;
     res.zoom = { factor: wc.getZoomFactor(), innerWidth: await js('innerWidth'), dpr: await js('devicePixelRatio') };
     res.moofoll = await js(`localStorage.getItem('moofoll')`);
     res.shop = await js(`(() => { const h = document.getElementById('storeHolder'); return { holder: !!h, css: [...document.querySelectorAll('style')].some(s => s.textContent.includes('mm-other-page')) }; })()`);
@@ -71,6 +81,7 @@ module.exports = function uiTest(getWin, app, ipcMain) {
       await wait(secs * 1000);
       ipcMain.removeListener('mmc:fps', on);
       const steady = fps.slice(2);
+      res.pacerKeysAfter = await js(`Object.keys(localStorage).filter((k) => /^mmc_auto/.test(k)).map((k) => k + '=' + localStorage.getItem(k))`);
       res.fps = { samples: fps, avg: Math.round(steady.reduce((a, b) => a + b, 0) / (steady.length || 1)), min: Math.min(...steady) };
       const m = app.getAppMetrics();
       res.cpu = m.map((x) => ({ type: x.type, cpu: Math.round(x.cpu.percentCPUUsage) }));
