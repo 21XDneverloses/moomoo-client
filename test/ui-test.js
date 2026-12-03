@@ -20,6 +20,8 @@ module.exports = function uiTest(getWin, app, ipcMain) {
     const mouse = async (type, x, y) => { wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers: type === 'mouseMove' ? ['leftButtonDown'] : [] }); await wait(40); };
 
     res.zoom = { factor: wc.getZoomFactor(), innerWidth: await js('innerWidth'), dpr: await js('devicePixelRatio') };
+    res.moofoll = await js(`localStorage.getItem('moofoll')`);
+    res.shop = await js(`(() => { const h = document.getElementById('storeHolder'); return { holder: !!h, css: [...document.querySelectorAll('style')].some(s => s.textContent.includes('mm-other-page')) }; })()`);
     res.leaderboard = await js(`(() => { const l = document.getElementById('leaderboard'); return l ? getComputedStyle(l).display : 'missing'; })()`);
     // Fake a match (CSS only) so the client's in-match overlays show.
     await js(`(() => { const s = document.createElement('style'); s.textContent = '#mainMenu{display:none!important}'; document.head.appendChild(s); document.body.classList.add('hud'); return 1; })()`);

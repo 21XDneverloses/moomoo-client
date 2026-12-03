@@ -33,6 +33,26 @@ loads: those show a small **Reload** button after you change them.
 | Ad Blocker | on | Brave-style filter lists (EasyList + EasyPrivacy), plus hiding ad boxes |
 | Stats Box | off | F3. Draggable box: FPS, cap / pacer, frame time, longest task, mouse moves/s and button held, ping, server updates/s, client / page / GPU process CPU, system CPU, memory, power. Each row has its own switch. Repaints twice a second |
 
+**New in 1.0.11** (each its own setting, all live unless noted):
+
+| Setting | Default | Notes |
+|---|---|---|
+| Zoom | 100% | presets 67 / 80 / 90 / 100 / 110 / 125 / 150 % or any number 25-300. Cmd/Ctrl + / - / 0 too. Same part of the map is shown at any zoom; reload for the sharpest picture |
+| Start With 100 Resources | on | sets the game's own follow-unlock flag (localStorage `moofoll`); the game reports it at spawn |
+| Edit HUD Layout | - | Esc menu or Client Settings. Drag / resize (corner or wheel) the Stats box, Network readout and each Keystrokes part; snaps to edges, centre lines and other modules (Alt = free); double-click = put back; Reset All. Saved as fractions of the window, so it holds at any size / zoom |
+| Snap While Editing | on | |
+| Hide Leaderboard | off | CSS only |
+| Dedicated GPU | on | `force_high_performance_gpu` (restart). On Windows Optimus laptops, if it still uses Intel: Settings > System > Display > Graphics > MooMoo Client > High performance |
+| Graphics Backend | Auto | Windows: Auto (Direct3D 11) / Vulkan (experimental) / OpenGL. macOS: Metal only (ANGLE OpenGL gave no frames on an M5). Restart |
+| Stats box: Graphics Card | on | the GPU and backend in use (also `gpu(...)` in diagnostics.log) |
+| SHOP: Transparent Shop, Hide Hat Names, 4-Hat Pages, Click-Through Shop, Lock Aim Over Shop, Middle-Click Unequip | off | from the user's "Invisible Hat Shop v8.4" script, each its own switch. Middle-click presses the game's own Unequip button |
+
+The Escape menu now has Resume / Edit HUD Layout / Game Settings / Client Settings / Quit Match (reloads to the main
+menu, confirmed) / Quit to Desktop (confirmed), and Client Settings uses the MooMoo look with section tabs.
+
+Hidden-window UI test: `scripts/ui-test.sh <out-dir> '{"zoom":125}'` (screenshots + result.json; `MMC_UI_FPS_SECS=20` adds an FPS run,
+`MMC_GPU_BACKEND=vulkan` tries a backend).
+
 **Visuals** (from the "MooMoo.io Performance + Visuals v3" userscript, `extras/user-perf-visuals-v3.user.js`).
 Each one is its own switch and applies live; F1 hides/shows all of them in game.
 
