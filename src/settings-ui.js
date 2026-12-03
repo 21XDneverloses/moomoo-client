@@ -298,7 +298,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('F8 FPS Cap', 'F8 switches to this cap and back.', capSelect('altCap', false)),
         row('Grid', 'Applies after reload (the game reads it when the page loads).', grid.wrap, true),
         row('Lighter UI', 'Removes animations, shadows, blur and transitions from the menus.', toggle('lightUI')),
-        row('Show FPS in Title Bar', '', toggle('showFps'))),
+        row('Show FPS in Title Bar', '', toggle('showFps')),
+        row('Start With 100 Resources', 'Spawn with 100 wood, food, stone and gold. Sets the game\'s own follow-unlock flag (the one its "follow us" link sets); the game reports it when you spawn. Off removes it (fully after a reload).', toggle('startRes'))),
 
       section('hud', 'HUD',
         row('Edit HUD Layout', 'Move and resize the Stats box, the Network readout and every Keystrokes part. Snaps to the edges, the centre and each other.',

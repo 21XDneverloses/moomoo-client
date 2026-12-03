@@ -130,6 +130,25 @@ function pageTweaks(cfg) {
     });
   }
 
+  // "Start with 100 resources" (the user's script): the game's own
+  // follow-unlock flag (localStorage moofoll, normally set by the game's
+  // "follow us" link). Set before the game's scripts read it; off removes it.
+  const applyStartRes = () => {
+    try {
+      if (cfg.startRes !== false) localStorage.setItem('moofoll', 'true');
+      else localStorage.removeItem('moofoll');
+    } catch (e) { /* storage blocked */ }
+  };
+  applyStartRes();
+  window.addEventListener('message', (e) => {
+    if (e.source === window && e.data && e.data.__mmc === 'cfg' && e.data.key === 'startRes') {
+      applyStartRes();
+      // The game reads the flag when the page loads; its own follow function
+      // sets it for this session too, so the next spawn already has it.
+      if (cfg.startRes !== false && typeof window.follmoo === 'function') { try { window.follmoo(); } catch (err) { /* ignore */ } }
+    }
+  });
+
   try {
     if (cfg.renderScale > 0) localStorage.setItem('native_resolution', 'true');
     localStorage.setItem('show_fps', 'true');

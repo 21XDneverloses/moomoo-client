@@ -193,6 +193,7 @@ const DEFAULTS = {
   hudSnap: true,          // HUD editor snaps to edges, centre lines and other modules
   // SHOP (from the Invisible Hat Shop userscript), each live
   shopClear: false, shopNoNames: false, shopPages: false, shopClickThrough: false, shopAimLock: false, shopMiddleUnequip: false,
+  startRes: true,         // "Start with 100 resources": the game's own follow-unlock flag (localStorage moofoll)
   zoom: 100,              // page zoom, % (25-300), like the browser's Ctrl +/-
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
@@ -771,6 +772,7 @@ const PANEL_KEYS = {
   hudSnap: { type: 'boolean' },
   zoom: { type: 'number', min: 25, max: 300, int: true },
   hudLayout: { type: 'object' },
+  startRes: { type: 'boolean' },
   shopClear: { type: 'boolean' },
   shopNoNames: { type: 'boolean' },
   shopPages: { type: 'boolean' },
