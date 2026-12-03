@@ -47,13 +47,13 @@ module.exports = function inputTest(getWin, app) {
       } }).observe({ type: 'long-animation-frame', buffered: false }); } catch (e) {}
       // Moves that reach the game (after any batching), and how long each
       // waits until the next game frame is drawn (input-to-frame latency).
-      P.lat = []; let firstTs = 0;
-      addEventListener('mousemove', (e) => { P.inputs++; if (!firstTs) firstTs = e.timeStamp; }, { capture: true, passive: true });
+      P.lat = []; P.hl = []; P.ft = []; let firstTs = 0, lastF = 0;
+      addEventListener('mousemove', (e) => { P.inputs++; P.hl.push(performance.now() - e.timeStamp); if (!firstTs) firstTs = e.timeStamp; }, { capture: true, passive: true });
       const hooks = window[Symbol.for('mmc.frameHooks')] || (window[Symbol.for('mmc.frameHooks')] = new Set());
-      hooks.add(() => { P.frames = (P.frames || 0) + 1; if (firstTs) { P.lat.push(performance.now() - firstTs); firstTs = 0; } });
+      hooks.add((t) => { const now = performance.now(); if (lastF) P.ft.push(now - lastF); lastF = now; P.frames = (P.frames || 0) + 1; if (firstTs) { P.lat.push(performance.now() - firstTs); firstTs = 0; } });
       return 1; })()`;
     await wc.executeJavaScript(probe);
-    const reset = () => wc.executeJavaScript('Object.assign(window.__mmcProbe, { ticks: 0, frames: 0, lat: [], lagMax: 0, lagSum: 0, lagN: 0, long: 0, longMax: 0, longSum: 0, inputs: 0, loaf: null }); 1');
+    const reset = () => wc.executeJavaScript('Object.assign(window.__mmcProbe, { ticks: 0, frames: 0, lat: [], hl: [], ft: [], lagMax: 0, lagSum: 0, lagN: 0, long: 0, longMax: 0, longSum: 0, inputs: 0, loaf: null }); 1');
     const read = () => wc.executeJavaScript('JSON.stringify(window.__mmcProbe)').then(JSON.parse);
     const metrics = async () => {
       const r = await dbg.sendCommand('Performance.getMetrics').catch(() => ({ metrics: [] }));
@@ -76,7 +76,16 @@ module.exports = function inputTest(getWin, app) {
       const p = await read();
       const d = (k) => +(((m1[k] || 0) - (m0[k] || 0)) * 1000 / dt).toFixed(0);
       const lat = p.lat.sort((a, b) => a - b), q = (f) => (lat.length ? +lat[Math.min(lat.length - 1, Math.floor(lat.length * f))].toFixed(2) : null);
-      return { label, seconds: dt, injectedPerSec: injected ? Math.round(injected / dt) : 0, gameFps: Math.round((p.frames || 0) / dt),
+      const ft = p.ft.sort((a, b) => a - b), hl = p.hl.sort((a, b) => a - b);
+      const pick = (arr, f) => (arr.length ? +arr[Math.min(arr.length - 1, Math.floor(arr.length * f))].toFixed(2) : null);
+      const avgFt = ft.length ? ft.reduce((a, b) => a + b, 0) / ft.length : 0;
+      // 1% low FPS = the average FPS of the slowest 1% of frames.
+      const worst = ft.slice(Math.floor(ft.length * 0.99));
+      const low1 = worst.length ? 1000 / (worst.reduce((a, b) => a + b, 0) / worst.length) : null;
+      const frameStats = { avgFps: avgFt ? Math.round(1000 / avgFt) : 0, low1Fps: low1 ? Math.round(low1) : null,
+        frameMsAvg: +avgFt.toFixed(2), frameMsP99: pick(ft, 0.99), frameMsMax: pick(ft, 1) };
+      const handlerMs = { avg: hl.length ? +(hl.reduce((a, b) => a + b, 0) / hl.length).toFixed(2) : null, p99: pick(hl, 0.99), max: pick(hl, 1) };
+      return { label, seconds: dt, ...frameStats, inputToHandlerMs: handlerMs, injectedPerSec: injected ? Math.round(injected / dt) : 0, gameFps: Math.round((p.frames || 0) / dt),
         engineFramesPerSec: Math.round(p.ticks / dt), movesToGamePerSec: Math.round(p.inputs / dt),
         inputToFrameMs: { avg: lat.length ? +(lat.reduce((a, b) => a + b, 0) / lat.length).toFixed(2) : null, p50: q(0.5), p99: q(0.99), max: q(1) },
         mainThreadLagAvgMs: +(p.lagSum / Math.max(1, p.lagN)).toFixed(2), mainThreadLagMaxMs: +p.lagMax.toFixed(1),
@@ -119,20 +128,26 @@ module.exports = function inputTest(getWin, app) {
     };
 
     const results = [];
-    results.push(await measure('menu, idle', () => wait(4000)));
     // Hide the main menu (CSS only): the client switches to the match cap.
     await wc.executeJavaScript(`(() => { const s = document.createElement('style'); s.textContent = '#mainMenu{display:none!important}'; document.head.appendChild(s); return 1; })()`);
     await wait(3000);
-    results.push(await measure('match screen, idle', () => wait(4000)));
-    const rates = process.env.MMC_INPUT_SWEEP ? process.env.MMC_INPUT_SWEEP.split(',').map(Number) : [HZ];
-    for (const hz of rates) {
-      HZ_NOW = hz;
-      results.push(await measure(`HELD + ${hz} moves/s requested`, () => spin(5000, true), !!process.env.MMC_PROFILE && hz === rates[rates.length - 1]));
-      await wait(800);
+    const caps = (process.env.MMC_TEST_CAPS || '0,144').split(',').map(Number);
+    const heldRates = (process.env.MMC_INPUT_SWEEP || '1000,2000,8000').split(',').map(Number);
+    const extra = (process.env.MMC_INPUT_EXTRA || '16000,50000,100000').split(',').filter(Boolean).map(Number);
+    const rates = heldRates.concat(extra);
+    for (const cap of caps) {
+      wc.send('mmc:cap', cap); await wait(2500);
+      const tag = cap ? `cap ${cap}` : 'No Limit';
+      results.push(await measure(`${tag} | idle`, () => wait(4000)));
+      HZ_NOW = 1000;
+      results.push(await measure(`${tag} | moving, no button, 1000/s`, () => spin(4000, false)));
+      await wait(600);
+      for (const hz of cap ? heldRates : rates) {
+        HZ_NOW = hz;
+        results.push(await measure(`${tag} | HELD ${hz}/s`, () => spin(4000, true)));
+        await wait(600);
+      }
     }
-    HZ_NOW = rates[0];
-    results.push(await measure(`no button + ${rates[0]} moves/s requested`, () => spin(4000, false)));
-    results.push(await measure('match screen, idle after', () => wait(3000)));
 
     if (process.env.MMC_TEST_SHOT) fs.writeFileSync(process.env.MMC_TEST_SHOT, (await wc.capturePage()).toPNG());
     // What the client logged (auto cap state, inputs, long-task source).

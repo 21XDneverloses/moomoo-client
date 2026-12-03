@@ -31,9 +31,6 @@ loads: those show a small **Reload** button after you change them.
 | Show FPS in title bar | on | |
 | Network Readout | on | ping, server updates per second, and a red warning when the server stalls (match only) |
 | Ad Blocker | on | Brave-style filter lists (EasyList + EasyPrivacy), plus hiding ad boxes |
-| Batch Mouse Movement | on | while a button is held over the game, the game gets at most one mouse move per drawn frame (the first after each frame; never more than 8 ms apart). The game only stores the pointer position from a move and reads it when it draws and on its own aim timer, so what it sends is unchanged; the position it reads is at most one frame older. Clicks / presses / releases, moves without a button and moves over menus are never touched. Live |
-| Task Yield | on | the FPS unlock's empty frames hand the main thread to waiting tasks (network messages, timers) at least every 4 ms, so they can't be starved by a flood of mouse input. Live |
-| Stall Guard | on | a fixed Match FPS Cap above 120 also backs off (like No Limit) when frames pile up; the cap stays the maximum. Live |
 | Stats Box | off | F3. Draggable box: FPS, cap / pacer, frame time, longest task, mouse moves/s and button held, ping, server updates/s, client / page / GPU process CPU, system CPU, memory, power. Each row has its own switch. Repaints twice a second |
 
 **Visuals** (from the "MooMoo.io Performance + Visuals v3" userscript, `extras/user-perf-visuals-v3.user.js`).
@@ -57,20 +54,37 @@ Each one is its own switch and applies live; F1 hides/shows all of them in game.
 
 Measured on an M5 Mac at a fixed 1000 FPS cap: reflections + HP scan cost about 25% FPS.
 
+**Always automatic** (since 1.0.10, no settings): frame pacing, the render-scaling override, and a strict
+input-first scheduler:
+
+* *Task turns*: the FPS unlock's empty frames hand the main thread to waiting tasks (network messages, timers)
+  once after every drawn frame and at least every 8 ms (4 / 2 ms after a stall), only where the turn will be back
+  before the next game frame is due. After a real stall the turns are taken even then, unless the game is already
+  at or below the screen's refresh rate (the pacer never goes below the refresh rate either).
+* *Clicks and keys first*: when Chromium reports a click or key waiting (isInputPending), the loop yields at once.
+* *Mouse batching*: while a button is held over the game and moves arrive faster than frames, the game gets the
+  first move after each drawn frame (later levels: also at least 2 / 4 ms apart, never more than 8 ms). The game
+  only stores the pointer from a move, so what it sends is unchanged; the position it reads is at most one frame
+  older. Clicks, presses, releases, moves without a button and moves over menus are never touched.
+* *Strict levels*: raised at once on any task that waited 20 ms+, any long task (> 50 ms), or held moves faster than
+  frames; lowered one step after 5 calm seconds.
+* *Stall guard*: a fixed Match FPS Cap above the refresh rate (and 120) also backs off when frames pile up.
+
+The Stats box's "Auto" row and the log's `yield=` / `batch=` / `autoWhy=` show what it chose. Old manual values of
+Frame Pacing and Render Scaling Override are dropped on update.
+
 **Troubleshooting** (Client Settings → OTHER / TROUBLESHOOTING):
 
 | Setting | Default | Applies | What it does |
 |---|---|---|---|
 | Plain Mode | off | app restart | plays exactly like the browser: nothing is added to the game page, normal browser frame rate, no ad blocker, no network monitor, no Escape menu. Overrides everything below |
 | FPS Unlock | on | app restart | the engine switches that lift the 60 Hz / screen-refresh limit |
-| Frame Pacing | on | reload | the FPS caps and smooth "No Limit" (the client's frame timer instead of the game's). Off also stops the visuals that read the screen |
-| Render Scaling Override | on | reload | lets Render Scaling below 100 work |
 | Visuals | on | reload | all VISUALS layers at once |
 | Network Monitor | on | live | counts server messages (from outside the page) for the Network Readout and the log |
 
 Each per-second line in `diagnostics.log` also has: `cap` / `pace` (the cap in use and what the pacer allows), `longTasks` / `longMax`
 and `longFrame=<ms>@<script source>` (Long Animation Frames), `moves` / `downs` / `keys` / `wheel` / `heldMs` per second,
-`batched` (moves not passed to the game) and `yields`, plus `appCores` / `pageCores` / `gpuCores` / `sysCpu` / `appMB` / `freeMB` / `power`.
+`batched` (moves not passed to the game), `yields` / `ipYields`, and `yield=<level> batch=<level> autoWhy=stall|longtask|input`, plus `appCores` / `pageCores` / `gpuCores` / `sysCpu` / `appMB` / `freeMB` / `power`.
 The `match-start` line lists the caps in use.
 
 Dev stress test (hidden window, its own data folder, never the one you play with):

@@ -126,7 +126,7 @@ if (!gotLock) {
 
 // ---- Settings (saved to config.json in the app's data folder) ----
 const DEFAULTS = {
-  configVersion: 4,
+  configVersion: 5,
   fpsCap: IS_WIN10 ? 240 : 0,   // cap while playing; 0 = unlimited (Windows 10 starts at 240, see above)
   lobbyCap: 60,       // cap on the main menu and death screen
   altCap: 60,         // what F8 switches to
@@ -161,15 +161,9 @@ const DEFAULTS = {
   // Troubleshooting
   plainMode: false,       // behave exactly like the browser (no page changes, no unlock, no ad blocker, no monitor)
   fpsUnlock: true,        // engine switches that lift the 60 Hz/vsync limit (app restart)
-  framePacing: true,      // FPS caps / smooth Unlimited via the game's frame timer (page reload)
-  renderOverride: true,   // Render Scaling via devicePixelRatio (page reload)
   visualsOn: true,        // the VISUALS layers (page reload)
   netMonitor: true,       // count server messages for the Network Readout (live)
   blockAds: true,
-  // Input and frame scheduling (live)
-  batchMouse: true,       // held-button mouse moves: at most one per game frame to the game
-  taskYield: true,        // empty engine frames let waiting tasks (network, timers) run every 4 ms
-  stallGuard: true,       // fixed match caps above 120 also back off when frames pile up
   // Stats box (resource monitor), F3; each row its own switch
   statsBox: false,
   statsFrame: true, statsInput: true, statsNet: true, statsCpu: true, statsMem: true, statsPower: true,
@@ -202,6 +196,10 @@ function loadConfig() {
       if (!saved.fpsCap) saved.fpsCap = 240;
       saved.win10Tuned = true;
     }
+    // Frame pacing, the render-scaling override, task yield, mouse batching
+    // and the stall guard are always automatic now (no settings): old manual
+    // values are dropped.
+    for (const k of ['framePacing', 'renderOverride', 'batchMouse', 'taskYield', 'stallGuard']) delete saved[k];
     saved.configVersion = DEFAULTS.configVersion;
     config = { ...DEFAULTS, ...saved };
   } catch {
@@ -301,6 +299,14 @@ function renderScale() {
   const sf = (win && screen.getDisplayMatching(win.getBounds()).scaleFactor)
     || screen.getPrimaryDisplay().scaleFactor || 1;
   return (sf * config.renderPct) / 100;
+}
+// The screen's refresh rate (Hz) the game window is on; the pacer never goes below it.
+function refreshHz() {
+  try {
+    const d = win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
+    const hz = Number(process.env.MMC_TEST_REFRESH) || Math.round(d.displayFrequency || 0);
+    return hz >= 30 && hz <= 1000 ? hz : 60;
+  } catch { return 60; }
 }
 const capLabel = (v) => (v > 0 ? `${v} FPS` : 'Unlimited');
 
@@ -592,8 +598,8 @@ function groups() {
   return {
     plain,
     pageTweaks: !plain,
-    rafOverride: !plain && config.framePacing !== false,
-    dprOverride: !plain && config.renderOverride !== false && renderScale() > 0,
+    rafOverride: !plain,
+    dprOverride: !plain && renderScale() > 0,
     visuals: !plain && config.visualsOn !== false,
     adblock: !plain && !!config.blockAds,
     cdp: !plain && config.netMonitor !== false && netAttached(),
@@ -604,7 +610,7 @@ const groupsLine = () => Object.entries(groups()).map(([k, v]) => `${k}=${v ? 1 
 
 ipcMain.on('mmc:config', (e) => {
   const g = groups();
-  e.returnValue = { ...config, renderScale: g.dprOverride ? renderScale() : 0, activeCap: activeCap(), groups: g,
+  e.returnValue = { ...config, renderScale: g.dprOverride ? renderScale() : 0, activeCap: activeCap(), groups: g, refreshHz: refreshHz(),
     autoMax: IS_WIN10 ? 500 : 2000 };
 });
 ipcMain.on('mmc:restart', () => { app.relaunch(); app.exit(0); });
@@ -646,13 +652,8 @@ const PANEL_KEYS = {
   titleRename: { type: 'boolean' },
   plainMode: { type: 'boolean' },
   fpsUnlock: { type: 'boolean' },
-  framePacing: { type: 'boolean' },
-  renderOverride: { type: 'boolean' },
   visualsOn: { type: 'boolean' },
   netMonitor: { type: 'boolean' },
-  batchMouse: { type: 'boolean' },
-  taskYield: { type: 'boolean' },
-  stallGuard: { type: 'boolean' },
   statsBox: { type: 'boolean' },
   statsFrame: { type: 'boolean' },
   statsInput: { type: 'boolean' },
@@ -687,7 +688,7 @@ ipcMain.on('mmc:in-match', (_e, value) => {
   if (next !== inMatch) {
     inMatch = next;
     pushCap();
-    if (next) logLine(`match-start ${groupsLine()} fpsCap=${config.fpsCap} lobbyCap=${config.lobbyCap} altCap=${config.altCap}${usingAltCap ? ' (F8 cap in use)' : ''} batchMouse=${config.batchMouse ? 1 : 0} taskYield=${config.taskYield ? 1 : 0} stallGuard=${config.stallGuard ? 1 : 0}`);
+    if (next) logLine(`match-start ${groupsLine()} fpsCap=${config.fpsCap} lobbyCap=${config.lobbyCap} altCap=${config.altCap}${usingAltCap ? ' (F8 cap in use)' : ''} refreshHz=${refreshHz()}`);
   }
 });
 ipcMain.on('mmc:fps', (_e, fps) => {

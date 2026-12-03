@@ -27,29 +27,90 @@ function pageTweaks(cfg) {
   // (written by a single passive listener) when they draw, instead of each
   // doing work per mouse event.
   const INPUT = window[Symbol.for('mmc.input')] = { x: innerWidth / 2, y: innerHeight / 2, buttons: 0, moves: 0 };
-  const inputStats = { moves: 0, downs: 0, keys: 0, wheel: 0, coalesced: 0, heldMs: 0, heldAt: 0 };
+  const inputStats = { heldMovesTotal: 0, heldMoves: 0, moves: 0, downs: 0, keys: 0, wheel: 0, coalesced: 0, heldMs: 0, heldAt: 0 };
   const held = (b) => {
     const now = performance.now();
     if (INPUT.buttons && inputStats.heldAt) inputStats.heldMs += now - inputStats.heldAt;
     INPUT.buttons = b; inputStats.heldAt = b ? now : 0;
   };
-  // Batch Mouse Movement: while a mouse button is held over the game, the game
-  // gets at most one mouse move per drawn game frame (the first one after the
-  // frame); the rest of that frame's moves are not passed on to it. The game
+  // Mouse batching (automatic, see "Strict auto" below): while a mouse button
+  // is held over the game, the game gets at most one mouse move per drawn game
+  // frame (the first one after the frame); the rest of that frame's moves are
+  // not passed on to it. The game
   // only stores the pointer position from a move (it reads it when it draws
   // and on its own aim timer), so this changes nothing it sends: the position
   // it reads is at most one frame older (~1-3 ms at the usual frame rates, and
   // never more than 8 ms). Clicks, presses and releases are never touched;
   // moves without a button held, and moves over menus, are never touched.
   let moveGivenThisFrame = false, moveGivenAt = 0;
+
+  // ---- Strict auto: input and network before extra frames ----
+  // Always automatic (no settings). Two levels, each 0-3:
+  //   yield level : the empty engine frames of the FPS unlock hand the main
+  //                 thread to waiting tasks (network messages, timers) at
+  //                 least every 8 / 4 / 2 ms, and from level 1 also once after
+  //                 every drawn game frame (a guaranteed slice per frame).
+  //                 Never below level 1.
+  //   batch level : while a button is held over the game, the game gets one
+  //                 mouse move per drawn frame, and moves at least 0 / 2 / 4 ms
+  //                 apart (never more than 8 ms apart).
+  // Strict = raised at the first sign of trouble, lowered slowly:
+  //   - any task that waited >= 20 ms, or any long task (> 50 ms)  -> +1 now
+  //   - held-button moves arriving faster than game frames (and > 100/s)
+  //                                                       -> at least level 1
+  //   - lowered one step only after 5 calm seconds in a row
+  //     (calm = task wait < 10 ms, no long task, no frame gap > 40 ms,
+  //      held moves not above the frame rate)
+  // Clicks and keys also go first: when Chromium reports one waiting
+  // (isInputPending, discrete input), the loop yields at once where that
+  // can't delay a game frame.
+  const AUTO = { yieldLvl: 1, batchLvl: 0, calm: 0, raisedAt: 0, why: '' };
+  const yieldLevel = () => AUTO.yieldLvl;
+  const batchLevel = () => AUTO.batchLvl;
+  const YIELD_MS = [Infinity, 8, 4, 2], BATCH_GAP = [0, 0, 2, 4];
+  function autoRaise(why, yieldTo, batchTo) {
+    const now = performance.now();
+    if (now - AUTO.raisedAt < 250) { AUTO.calm = 0; return; }   // one step per burst
+    const step = (cur, to) => Math.min(3, to === '+' ? Math.max(1, cur + 1) : Math.max(cur, to || 0));
+    const y = Math.max(1, step(AUTO.yieldLvl, yieldTo)), b = step(AUTO.batchLvl, batchTo);
+    AUTO.calm = 0;
+    if (y === AUTO.yieldLvl && b === AUTO.batchLvl) return;
+    AUTO.yieldLvl = y; AUTO.batchLvl = b; AUTO.raisedAt = now; AUTO.why = why;
+  }
+  function onTaskWait(ms) { if (ms >= 20) autoRaise('stall', '+', INPUT.buttons ? '+' : 0); }
+  function onLongTask() { autoRaise('longtask', '+', INPUT.buttons ? '+' : 0); }
+  // Quick check every 250 ms: held moves outrunning the game's frames.
+  let qAt = 0, qMoves = 0, qFrames = 0, gameFrames = 0;
+  function quickInputCheck(now) {
+    if (now - qAt < 250) return;
+    const m = inputStats.heldMovesTotal - qMoves, f = gameFrames - qFrames;
+    qAt = now; qMoves = inputStats.heldMovesTotal; qFrames = gameFrames;
+    if (m > 25 && m > f) autoRaise('input', 1, 1);
+  }
+  function autoSecond(sec) {
+    const flood = sec.heldMoves > 100 && sec.heldMoves > sec.frames;
+    if (flood) autoRaise('input', 1, 1);
+    const calm = sec.taskMax < 10 && sec.longN === 0 && sec.gapMax < 40 && !flood;
+    AUTO.calm = calm ? AUTO.calm + 1 : 0;
+    if (AUTO.calm >= 5 && (AUTO.yieldLvl > 1 || AUTO.batchLvl)) {
+      AUTO.calm = 0;
+      if (AUTO.yieldLvl > 1) AUTO.yieldLvl--;
+      if (AUTO.batchLvl) AUTO.batchLvl--;
+      if (AUTO.yieldLvl <= 1 && !AUTO.batchLvl) AUTO.why = '';
+    }
+  }
+  const autoText = () => `yield=${yieldLevel()} batch=${batchLevel()}${AUTO.why ? ' autoWhy=' + AUTO.why : ''} ipYields=${diag.ipYields}`;
   const gameArea = (t) => !!t && (t.id === 'touch-controls-fullscreen' || t.id === 'gameCanvas');
   window.addEventListener('mousemove', (e) => {
     INPUT.x = e.clientX; INPUT.y = e.clientY; INPUT.moves++;
     inputStats.moves++;
     if (e.buttons !== INPUT.buttons) held(e.buttons);
-    if (!e.buttons || cfg.batchMouse === false || !gameArea(e.target)) return;
-    const now = performance.now();
-    if (moveGivenThisFrame && now - moveGivenAt < 8) { e.stopImmediatePropagation(); inputStats.coalesced++; return; }
+    if (!e.buttons || !gameArea(e.target)) return;
+    inputStats.heldMoves++; inputStats.heldMovesTotal++;
+    const lvl = batchLevel();
+    if (!lvl) return;
+    const now = performance.now(), since = now - moveGivenAt;
+    if ((moveGivenThisFrame || since < BATCH_GAP[lvl]) && since < 8) { e.stopImmediatePropagation(); inputStats.coalesced++; return; }
     moveGivenThisFrame = true; moveGivenAt = now;
   }, { capture: true, passive: true });
   window.addEventListener('mousedown', (e) => { inputStats.downs++; held(e.buttons); }, { capture: true, passive: true });
@@ -125,7 +186,10 @@ function pageTweaks(cfg) {
   // a freeze it tries 2% higher. Different GPUs and window sizes find
   // their own limit this way.
   const AUTO_MAX = Number(cfg.autoMax) || 2000;   // lower on Windows 10
-  const AUTO_MIN = 120;
+  // Never pace below the screen's refresh rate (or 120): yielding only trims
+  // the frames above it.
+  const REFRESH = Number(cfg.refreshHz) || 60;
+  const AUTO_MIN = Math.max(120, REFRESH);
   const STALL_MS = 40;
   let autoFps = 1000;
   let lastTick = 0;
@@ -211,22 +275,48 @@ function pageTweaks(cfg) {
   // runs input and frames ahead of ordinary tasks (timers, messages, the
   // game's network messages), and those could wait 100-500 ms: the "freeze"
   // and the jumping ping while you hold a button and move. So the empty-frame
-  // loop hands the main thread to waiting tasks at least every 4 ms: its next
-  // frame request goes to the back of the ordinary task queue first.
+  // loop hands the main thread to waiting tasks every 2-8 ms (Auto picks the
+  // level, see above): its next frame request goes to the back of the
+  // ordinary task queue first.
   const yieldPort = new MessageChannel();
   let yieldCb = null, lastYield = 0;
-  yieldPort.port1.onmessage = () => { const cb = yieldCb; yieldCb = null; if (cb) nativeRAF(cb); };
-  function nextFrame(tick) {
-    const now = performance.now();
-    if (cfg.taskYield !== false && now - lastYield >= 4 && !yieldCb) {
-      lastYield = now; yieldCb = tick; yieldPort.port2.postMessage(0); diag.yields++;
-    } else nativeRAF(tick);
+  // How long a turn takes to come back (fast up, slow down), so a turn is
+  // only taken when it will be back before the next game frame is due.
+  let hopAt = 0, hopEst = 1;
+  yieldPort.port1.onmessage = () => {
+    const took = performance.now() - hopAt;
+    hopEst = took > hopEst ? took : hopEst * 0.95 + took * 0.05;
+    const cb = yieldCb; yieldCb = null; if (cb) nativeRAF(cb);
+  };
+  const sched = navigator.scheduling;
+  // Discrete input only (clicks, keys): measured, also counting mouse moves
+  // made the loop yield into a flood of moves and cost frames (cap 144 fell
+  // to 132 at 8000 held moves/s); moves are batched instead.
+  const ipOpts = { includeContinuous: false };
+  let sliceDue = false;   // a game frame was drawn: give waiting tasks one turn
+  // `slack` = ms until the next game frame is due. A turn for waiting tasks
+  // is taken only where it can't delay a game frame (slack > 1 ms), except
+  // after a real stall (level 2+), when network and input go first, but never
+  // while the game is already at or below the screen's refresh rate.
+  function nextFrame(tick, slack) {
+    if (yieldCb) { nativeRAF(tick); return; }
+    const now = performance.now(), lvl = yieldLevel();
+    const roomy = slack > Math.max(1, hopEst * 1.5 + 0.5);
+    const strict = lvl >= 2 && !(STATS.fps && STATS.fps < REFRESH * 1.1);
+    let why = 0;
+    if (sliceDue && (roomy || strict)) why = 1;
+    else if (now - lastYield >= YIELD_MS[lvl] && (roomy || strict)) why = 2;
+    else if (roomy && sched && sched.isInputPending && sched.isInputPending(ipOpts)) { why = 3; diag.ipYields++; }
+    if (why) { sliceDue = false; lastYield = now; hopAt = now; yieldCb = tick; yieldPort.port2.postMessage(0); diag.yields++; }
+    else nativeRAF(tick);
   }
+
+
   // A fixed match cap above what this computer can draw used to freeze the
   // same way "No Limit" did before it learned its limit. Stall Guard lets the
   // No Limit pacer also watch fixed caps above 120: the cap stays the maximum,
   // and the pacer only steps in below it when frames pile up.
-  const guarded = () => cap > AUTO_MIN && cfg.stallGuard !== false;
+  const guarded = () => cap > AUTO_MIN;
   let paceNow = 0;
   function schedule(callback) {
     const tick = (t) => {
@@ -247,6 +337,8 @@ function pageTweaks(cfg) {
       if (wait <= 0.2 && Date.now() !== lastMs) {
         lastMs = Date.now();
         moveGivenThisFrame = false;   // the game may take one more mouse move
+        gameFrames++; sliceDue = true;
+        quickInputCheck(t);
         if (diag.lastFrameAt) { diag.frameMsSum += t - diag.lastFrameAt; diag.frameN++; }
         diag.lastFrameAt = t;
         if (paced) {
@@ -276,7 +368,7 @@ function pageTweaks(cfg) {
         setTimeout(() => { keepClockRunning(); nativeRAF(tick); }, wait - WAKE_MS);
       } else {
         keepClockRunning();
-        nextFrame(tick);
+        nextFrame(tick, wait);
       }
     };
     return nativeRAF(tick);
@@ -286,7 +378,7 @@ function pageTweaks(cfg) {
   // Tells apart "the app was too busy" from "the network or server was slow"
   // when the game's ping (ms) jumps.
   const diag = { inputs: 0, total: 0, frames: 0, lastRaf: 0, gapMax: 0, frameMax: 0, taskMax: 0, msgs: 0, lastMsg: 0, msgGapMax: 0,
-    yields: 0, lastFrameAt: 0, frameMsSum: 0, frameN: 0, longMax: 0, longN: 0, loaf: null };
+    yields: 0, ipYields: 0, lastFrameAt: 0, frameMsSum: 0, frameN: 0, longMax: 0, longN: 0, loaf: null };
   // Shared with the Stats box (read 2-4 times a second).
   const STATS = window[Symbol.for('mmc.stats')] = { fps: 0, cap: 0, pace: 0, auto: false, frameMs: 0, taskMax: 0, longMax: 0, longSrc: '',
     moves: 0, coalesced: 0, held: false, heldMs: 0, ping: null, ups: 0, sys: null };
@@ -294,7 +386,7 @@ function pageTweaks(cfg) {
     // How late a task posted to the page's own queue runs (the page being busy).
     const mc = new MessageChannel();
     let sentAt = 0;
-    mc.port1.onmessage = () => { diag.taskMax = Math.max(diag.taskMax, performance.now() - sentAt); };
+    mc.port1.onmessage = () => { const w = performance.now() - sentAt; diag.taskMax = Math.max(diag.taskMax, w); onTaskWait(w); };
     setInterval(() => { sentAt = performance.now(); mc.port2.postMessage(0); }, 50);
 
     // When messages from the game server arrive (the server sends ~9 updates a
@@ -320,7 +412,7 @@ function pageTweaks(cfg) {
     // longest frame of each second, which script ran longest in it
     // (Long Animation Frames: invoker, file and function, where Chromium knows).
     try {
-      new PerformanceObserver((l) => { for (const e of l.getEntries()) { diag.longN++; diag.longMax = Math.max(diag.longMax, e.duration); } })
+      new PerformanceObserver((l) => { for (const e of l.getEntries()) { diag.longN++; diag.longMax = Math.max(diag.longMax, e.duration); onLongTask(); } })
         .observe({ type: 'longtask', buffered: false });
     } catch (e) { /* not available */ }
     try {
@@ -356,20 +448,22 @@ function pageTweaks(cfg) {
       // cap = the cap in use (0 = No Limit); pace = the rate the pacer allows
       // right now ("-" when it is not running, e.g. the 60 FPS lobby cap).
       const capText = `cap=${cap} pace=${paced ? (auto ? autoFps : Math.min(cap, autoFps)) : '-'} auto=${auto ? autoFps : 'off'}`;
+      autoSecond({ heldMoves: inputStats.heldMoves, frames: diag.frames, taskMax: diag.taskMax, longN: diag.longN, gapMax: paced ? diag.gapMax : 0 });
       const loaf = diag.loaf ? ` longFrame=${diag.loaf.ms}ms@${diag.loaf.src}` : '';
       window.postMessage({ __mmc: 'diag', line:
         `fps=${diag.frames} ${capText} gapMax=${r(diag.gapMax)} frameMax=${r(diag.frameMax)}` +
         ` taskMax=${r(diag.taskMax)} longTasks=${diag.longN} longMax=${r(diag.longMax)} srvMsgs=${diag.msgs} srvGapMax=${r(diag.msgGapMax)}` +
         ` ping=${window.pingTime ?? '-'} heapMB=${mem} hidden=${document.hidden ? 1 : 0}` +
         ` moves=${inputStats.moves} downs=${inputStats.downs} keys=${inputStats.keys} wheel=${inputStats.wheel} heldMs=${r(inputStats.heldMs)}` +
-        ` batched=${inputStats.coalesced} yields=${diag.yields}${loaf}` }, '*');
+        ` batched=${inputStats.coalesced} yields=${diag.yields} ${autoText()}${loaf}` }, '*');
       Object.assign(STATS, { fps: diag.frames, cap, pace: paced ? (auto ? autoFps : Math.min(cap, autoFps)) : cap, auto, paced,
         frameMs: diag.frameN ? diag.frameMsSum / diag.frameN : 0, taskMax: diag.taskMax, longMax: diag.longMax,
         longSrc: diag.loaf ? diag.loaf.ms + ' ms ' + diag.loaf.src : '', moves: inputStats.moves, coalesced: inputStats.coalesced,
-        held: !!INPUT.buttons, heldMs: inputStats.heldMs, ping: window.pingTime ?? null });
-      inputStats.moves = inputStats.downs = inputStats.keys = inputStats.wheel = inputStats.coalesced = inputStats.heldMs = 0;
+        held: !!INPUT.buttons, heldMs: inputStats.heldMs, ping: window.pingTime ?? null,
+        yieldLvl: yieldLevel(), batchLvl: batchLevel(), autoWhy: AUTO.why, refresh: REFRESH, ipYields: diag.ipYields });
+      inputStats.heldMoves = inputStats.moves = inputStats.downs = inputStats.keys = inputStats.wheel = inputStats.coalesced = inputStats.heldMs = 0;
       diag.gapMax = diag.frameMax = diag.taskMax = diag.msgGapMax = 0;
-      diag.msgs = diag.frames = diag.yields = diag.longN = diag.longMax = diag.frameMsSum = diag.frameN = 0;
+      diag.msgs = diag.frames = diag.yields = diag.ipYields = diag.longN = diag.longMax = diag.frameMsSum = diag.frameN = 0;
       diag.loaf = null;
     }, 1000);
   }

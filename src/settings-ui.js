@@ -229,9 +229,6 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       row('Lighter UI', 'Removes animations, shadows, blur and transitions from the menus.', toggle('lightUI')),
       row('Show FPS in Title Bar', '', toggle('showFps')),
       row('Network Readout', 'Ping, server updates, and a warning when the server stalls.', toggle('netHud')),
-      row('Batch Mouse Movement', 'While you hold a mouse button over the game, the game gets at most one mouse move per frame (the position it reads is at most one frame older; clicks are never delayed). Lighter with a 1000 Hz+ mouse. Applies right away.', toggle('batchMouse')),
-      row('Task Yield', 'Lets network messages and timers run between the extra frames of the FPS unlock while you move the mouse (fixes freezes / ping jumps while dragging). Applies right away.', toggle('taskYield')),
-      row('Stall Guard', 'A fixed Match FPS Cap above 120 also backs off when your computer can\'t keep up, like No Limit does (the cap stays the maximum). Applies right away.', toggle('stallGuard')),
 
       el('div', { class: 'section' }, el('h2', {}, 'STATS')),
       el('div', { class: 'bar' }),
@@ -298,10 +295,9 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       el('div', { class: 'bar' }),
       el('div', { class: 'row' }, el('div', {}, el('span', { class: 'sub' }, 'Turn these off one at a time to find what causes a problem. Plain Mode overrides all of them.'))),
       (() => { const b = restartButton(); return row('FPS Unlock', 'Lifts the browser engine\'s 60 Hz / screen-refresh limit. Off = normal browser frame rate. Restart to apply.', withButton(toggle('fpsUnlock', 'On', 'Off', () => { b.hidden = false; }), b), true); })(),
-      (() => { const b = reloadButton(); return row('Frame Pacing', 'The FPS caps and the smooth "No Limit" (swaps in its own timer for the game\'s frame timer). Off = the game\'s own timer; the FPS caps and the visuals that read the screen stop working. Reload to apply.', withButton(toggle('framePacing', 'On', 'Off', () => { b.hidden = false; }), b), true); })(),
-      (() => { const b = reloadButton(); return row('Render Scaling Override', 'Lets Render Scaling below 100 work (changes the screen\'s pixel ratio the game sees). Off = always full resolution. Reload to apply.', withButton(toggle('renderOverride', 'On', 'Off', () => { b.hidden = false; }), b), true); })(),
       (() => { const b = reloadButton(); return row('Visuals', 'All of the VISUALS layers at once. Reload to apply.', withButton(toggle('visualsOn', 'On', 'Off', () => { b.hidden = false; }), b), true); })(),
       row('Network Monitor', 'Counts server messages for the Network Readout and the log (from outside the page). Applies right away.', toggle('netMonitor')),
+
     );
 
     panel.append(el('div', { class: 'foot' },

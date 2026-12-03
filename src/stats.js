@@ -19,7 +19,7 @@ module.exports = function statsBox(initial) {
   let box = null, rows = null, timer = 0;
   const ROWS = [
     ['statsFrame', ['fps', 'frame', 'task']],
-    ['statsInput', ['input']],
+    ['statsInput', ['input', 'auto']],
     ['statsNet', ['net']],
     ['statsCpu', ['cpu', 'gpu', 'sys']],
     ['statsMem', ['mem']],
@@ -72,7 +72,8 @@ module.exports = function statsBox(initial) {
     if (!document.body) return;
     if (!box) build();
     box.style.display = '';
-    if (!timer) timer = setInterval(paint, 500);
+    // Repaint twice a second at background priority (after input and the game).
+    if (!timer) timer = setInterval(() => { if (window.scheduler && scheduler.postTask) scheduler.postTask(paint, { priority: 'background' }); else paint(); }, 500);
     const s = STATS(), y = sys || {};
     for (const [key, ids] of ROWS) for (const id of ids) rows[id].style.display = cfg[key] === false ? 'none' : '';
     const capText = s.cap > 0 ? s.cap + (s.paced && s.pace < s.cap ? ' (guard ' + s.pace + ')' : '') : 'No Limit (auto ' + n(s.pace) + ')';
@@ -80,6 +81,7 @@ module.exports = function statsBox(initial) {
     text('frame', `Frame    ${n(s.frameMs, 2)} ms`);
     text('task', `Longest  task ${n(s.longMax)} ms · wait ${n(s.taskMax)} ms`);
     text('input', `Input    ${n(s.moves)} moves/s · held ${s.held ? 'yes' : 'no'}${s.coalesced ? ' · batched ' + s.coalesced : ''}`);
+    text('auto', `Auto     yield L${n(s.yieldLvl)} · batch L${n(s.batchLvl)}${s.autoWhy ? ' (' + s.autoWhy + ')' : ''} · floor ${n(s.refresh)} Hz`);
     text('net', `Net      ping ${s.ping == null ? '–' : s.ping} ms · ${n(s.ups)} upd/s`);
     text('cpu', `CPU app  ${n(y.appCores, 2)} cores (${n(y.appPct)}%) · page ${n(y.pageCores, 2)}`);
     text('gpu', `CPU gpu  ${n(y.gpuCores, 2)} cores`);
