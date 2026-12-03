@@ -22,6 +22,42 @@ function pageTweaks(cfg) {
     }
   });
 
+  // ---- Mouse input: one shared record, and batching of held-button moves ----
+  // All of the client's own overlays read the pointer from this one record
+  // (written by a single passive listener) when they draw, instead of each
+  // doing work per mouse event.
+  const INPUT = window[Symbol.for('mmc.input')] = { x: innerWidth / 2, y: innerHeight / 2, buttons: 0, moves: 0 };
+  const inputStats = { moves: 0, downs: 0, keys: 0, wheel: 0, coalesced: 0, heldMs: 0, heldAt: 0 };
+  const held = (b) => {
+    const now = performance.now();
+    if (INPUT.buttons && inputStats.heldAt) inputStats.heldMs += now - inputStats.heldAt;
+    INPUT.buttons = b; inputStats.heldAt = b ? now : 0;
+  };
+  // Batch Mouse Movement: while a mouse button is held over the game, the game
+  // gets at most one mouse move per drawn game frame (the first one after the
+  // frame); the rest of that frame's moves are not passed on to it. The game
+  // only stores the pointer position from a move (it reads it when it draws
+  // and on its own aim timer), so this changes nothing it sends: the position
+  // it reads is at most one frame older (~1-3 ms at the usual frame rates, and
+  // never more than 8 ms). Clicks, presses and releases are never touched;
+  // moves without a button held, and moves over menus, are never touched.
+  let moveGivenThisFrame = false, moveGivenAt = 0;
+  const gameArea = (t) => !!t && (t.id === 'touch-controls-fullscreen' || t.id === 'gameCanvas');
+  window.addEventListener('mousemove', (e) => {
+    INPUT.x = e.clientX; INPUT.y = e.clientY; INPUT.moves++;
+    inputStats.moves++;
+    if (e.buttons !== INPUT.buttons) held(e.buttons);
+    if (!e.buttons || cfg.batchMouse === false || !gameArea(e.target)) return;
+    const now = performance.now();
+    if (moveGivenThisFrame && now - moveGivenAt < 8) { e.stopImmediatePropagation(); inputStats.coalesced++; return; }
+    moveGivenThisFrame = true; moveGivenAt = now;
+  }, { capture: true, passive: true });
+  window.addEventListener('mousedown', (e) => { inputStats.downs++; held(e.buttons); }, { capture: true, passive: true });
+  window.addEventListener('mouseup', (e) => held(e.buttons), { capture: true, passive: true });
+  window.addEventListener('blur', () => held(0));
+  window.addEventListener('keydown', () => { inputStats.keys++; }, { capture: true, passive: true });
+  window.addEventListener('wheel', () => { inputStats.wheel++; }, { capture: true, passive: true });
+
   // ---- Lower render resolution ----
   // The game sizes its canvases from devicePixelRatio when "native resolution" is on.
   if (cfg.renderScale > 0) {
@@ -116,12 +152,13 @@ function pageTweaks(cfg) {
   }
 
   let autoSince = 0;
-  let lastInputBurst = 0, inputWindowStart = 0, inputWindowCount = 0;
-  window.addEventListener('pointermove', () => {
-    const now = performance.now();
-    if (now - inputWindowStart > 100) { inputWindowStart = now; inputWindowCount = 0; }
-    if (++inputWindowCount > 30) lastInputBurst = now;   // > ~300 events a second
-  }, { capture: true, passive: true });
+  let lastInputBurst = 0, inputWindowStart = 0, inputWindowMoves = 0;
+  // Checked once per frame from the shared move counter (no listener of its own).
+  function checkInputBurst(now) {
+    if (now - inputWindowStart < 100) return;
+    if (INPUT.moves - inputWindowMoves > 30) lastInputBurst = now;   // > ~300 moves a second
+    inputWindowStart = now; inputWindowMoves = INPUT.moves;
+  }
   function watchForStalls(t) {
     if (!lastTick) autoSince = t;   // just switched to No Limit (e.g. a match started)
     const gap = lastTick ? t - lastTick : 0;
@@ -134,6 +171,7 @@ function pageTweaks(cfg) {
     // that window is the same freeze, so don't lower the rate twice for it.
     // A burst of mouse input (held click + fast drag) can make one frame late
     // without the GPU being at its limit; don't lower the rate for that.
+    checkInputBurst(performance.now());
     const inputBusy = performance.now() - lastInputBurst < 250;
     if (gap > STALL_MS && t - lastStall > 2000 && !inputBusy) {
       lastStall = t;
@@ -168,23 +206,50 @@ function pageTweaks(cfg) {
   // browser's frame clock fall back to 60 FPS, so faster caps keep spinning.
   const SLEEP_OVER_MS = 10, WAKE_MS = 6;
   const FRAME_HOOKS = Symbol.for('mmc.frameHooks');
+  // Task Yield: with FPS unlock the engine runs thousands of empty frames a
+  // second between game frames. While mouse input keeps arriving, Chromium
+  // runs input and frames ahead of ordinary tasks (timers, messages, the
+  // game's network messages), and those could wait 100-500 ms: the "freeze"
+  // and the jumping ping while you hold a button and move. So the empty-frame
+  // loop hands the main thread to waiting tasks at least every 4 ms: its next
+  // frame request goes to the back of the ordinary task queue first.
+  const yieldPort = new MessageChannel();
+  let yieldCb = null, lastYield = 0;
+  yieldPort.port1.onmessage = () => { const cb = yieldCb; yieldCb = null; if (cb) nativeRAF(cb); };
+  function nextFrame(tick) {
+    const now = performance.now();
+    if (cfg.taskYield !== false && now - lastYield >= 4 && !yieldCb) {
+      lastYield = now; yieldCb = tick; yieldPort.port2.postMessage(0); diag.yields++;
+    } else nativeRAF(tick);
+  }
+  // A fixed match cap above what this computer can draw used to freeze the
+  // same way "No Limit" did before it learned its limit. Stall Guard lets the
+  // No Limit pacer also watch fixed caps above 120: the cap stays the maximum,
+  // and the pacer only steps in below it when frames pile up.
+  const guarded = () => cap > AUTO_MIN && cfg.stallGuard !== false;
+  let paceNow = 0;
   function schedule(callback) {
     const tick = (t) => {
       // Read the cap on every tick: it changes between lobby and match while
       // a frame is already waiting (deciding once froze the game at cap 0).
       const auto = !(cap > 0);
+      const paced = auto || guarded();
       if (diag.lastRaf) diag.gapMax = Math.max(diag.gapMax, t - diag.lastRaf);
       diag.lastRaf = t;
       // Gaps from capped play (e.g. 60 FPS in the lobby) are not freezes.
-      if (auto) watchForStalls(t); else lastTick = 0;
-      const interval = 1000 / (auto ? autoFps : cap);
+      if (paced) watchForStalls(t); else lastTick = 0;
+      paceNow = auto ? autoFps : paced ? Math.min(cap, autoFps) : cap;
+      const interval = 1000 / paceNow;
       const wait = lastFrame + interval - t;
       // The game times everything with Date.now(), which only counts whole
       // milliseconds: a second frame inside the same millisecond would redraw
       // the exact same picture, so it is skipped too.
       if (wait <= 0.2 && Date.now() !== lastMs) {
         lastMs = Date.now();
-        if (auto) {
+        moveGivenThisFrame = false;   // the game may take one more mouse move
+        if (diag.lastFrameAt) { diag.frameMsSum += t - diag.lastFrameAt; diag.frameN++; }
+        diag.lastFrameAt = t;
+        if (paced) {
           recentFrames.push(t);
           if (recentFrames.length > 4000 || t - recentFrames[0] > 1500) {
             recentFrames = recentFrames.filter((f) => t - f <= 1500);
@@ -211,7 +276,7 @@ function pageTweaks(cfg) {
         setTimeout(() => { keepClockRunning(); nativeRAF(tick); }, wait - WAKE_MS);
       } else {
         keepClockRunning();
-        nativeRAF(tick);
+        nextFrame(tick);
       }
     };
     return nativeRAF(tick);
@@ -220,7 +285,11 @@ function pageTweaks(cfg) {
   // ---- Diagnostics: one line per second, saved to diagnostics.log ----
   // Tells apart "the app was too busy" from "the network or server was slow"
   // when the game's ping (ms) jumps.
-  const diag = { inputs: 0, total: 0, frames: 0, lastRaf: 0, gapMax: 0, frameMax: 0, taskMax: 0, msgs: 0, lastMsg: 0, msgGapMax: 0 };
+  const diag = { inputs: 0, total: 0, frames: 0, lastRaf: 0, gapMax: 0, frameMax: 0, taskMax: 0, msgs: 0, lastMsg: 0, msgGapMax: 0,
+    yields: 0, lastFrameAt: 0, frameMsSum: 0, frameN: 0, longMax: 0, longN: 0, loaf: null };
+  // Shared with the Stats box (read 2-4 times a second).
+  const STATS = window[Symbol.for('mmc.stats')] = { fps: 0, cap: 0, pace: 0, auto: false, frameMs: 0, taskMax: 0, longMax: 0, longSrc: '',
+    moves: 0, coalesced: 0, held: false, heldMs: 0, ping: null, ups: 0, sys: null };
   {
     // How late a task posted to the page's own queue runs (the page being busy).
     const mc = new MessageChannel();
@@ -247,10 +316,27 @@ function pageTweaks(cfg) {
       }
     });
 
-    // How many mouse/pointer/key events arrive per second (a gaming mouse can send 1000/s).
-    for (const type of ['pointermove', 'mousemove', 'pointerdown', 'pointerup', 'keydown', 'wheel']) {
-      window.addEventListener(type, () => { diag.inputs++; }, { capture: true, passive: true });
-    }
+    // Long tasks (anything over 50 ms on the page's main thread), and for the
+    // longest frame of each second, which script ran longest in it
+    // (Long Animation Frames: invoker, file and function, where Chromium knows).
+    try {
+      new PerformanceObserver((l) => { for (const e of l.getEntries()) { diag.longN++; diag.longMax = Math.max(diag.longMax, e.duration); } })
+        .observe({ type: 'longtask', buffered: false });
+    } catch (e) { /* not available */ }
+    try {
+      new PerformanceObserver((l) => {
+        for (const e of l.getEntries()) {
+          if (diag.loaf && diag.loaf.ms >= e.duration) continue;
+          let top = null;
+          for (const x of e.scripts || []) if (!top || x.duration > top.duration) top = x;
+          const where = top ? (String(top.invoker || top.invokerType || '?') + (top.sourceFunctionName ? ' ' + top.sourceFunctionName : '') +
+            ' ' + String(top.sourceURL || '').split('/').pop().split('?')[0] + (top.sourceCharPosition > 0 ? ':' + top.sourceCharPosition : '') +
+            ' ' + Math.round(top.duration) + 'ms') : 'no-script';
+          const layout = e.styleAndLayoutStart ? Math.round(e.startTime + e.duration - e.styleAndLayoutStart) : 0;
+          diag.loaf = { ms: Math.round(e.duration), src: where.replace(/\s+/g, '_') + (layout ? '+layout' + layout + 'ms' : '') };
+        }
+      }).observe({ type: 'long-animation-frame', buffered: false });
+    } catch (e) { /* not available */ }
 
     // Page errors go to the diagnostics log too.
     window.addEventListener('error', (e) => {
@@ -264,13 +350,27 @@ function pageTweaks(cfg) {
     setInterval(() => {
       const mem = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : -1;
       const r = (x) => Math.round(x);
+      const now = performance.now();
+      if (INPUT.buttons && inputStats.heldAt) { inputStats.heldMs += now - inputStats.heldAt; inputStats.heldAt = now; }
+      const auto = !(cap > 0), paced = auto || guarded();
+      // cap = the cap in use (0 = No Limit); pace = the rate the pacer allows
+      // right now ("-" when it is not running, e.g. the 60 FPS lobby cap).
+      const capText = `cap=${cap} pace=${paced ? (auto ? autoFps : Math.min(cap, autoFps)) : '-'} auto=${auto ? autoFps : 'off'}`;
+      const loaf = diag.loaf ? ` longFrame=${diag.loaf.ms}ms@${diag.loaf.src}` : '';
       window.postMessage({ __mmc: 'diag', line:
-        `fps=${diag.frames} auto=${cap > 0 ? 'off' : autoFps} gapMax=${r(diag.gapMax)} frameMax=${r(diag.frameMax)}` +
-        ` taskMax=${r(diag.taskMax)} srvMsgs=${diag.msgs} srvGapMax=${r(diag.msgGapMax)}` +
-        ` ping=${window.pingTime ?? '-'} heapMB=${mem} hidden=${document.hidden ? 1 : 0} inputs=${diag.inputs}` }, '*');
-      diag.inputs = 0;
+        `fps=${diag.frames} ${capText} gapMax=${r(diag.gapMax)} frameMax=${r(diag.frameMax)}` +
+        ` taskMax=${r(diag.taskMax)} longTasks=${diag.longN} longMax=${r(diag.longMax)} srvMsgs=${diag.msgs} srvGapMax=${r(diag.msgGapMax)}` +
+        ` ping=${window.pingTime ?? '-'} heapMB=${mem} hidden=${document.hidden ? 1 : 0}` +
+        ` moves=${inputStats.moves} downs=${inputStats.downs} keys=${inputStats.keys} wheel=${inputStats.wheel} heldMs=${r(inputStats.heldMs)}` +
+        ` batched=${inputStats.coalesced} yields=${diag.yields}${loaf}` }, '*');
+      Object.assign(STATS, { fps: diag.frames, cap, pace: paced ? (auto ? autoFps : Math.min(cap, autoFps)) : cap, auto, paced,
+        frameMs: diag.frameN ? diag.frameMsSum / diag.frameN : 0, taskMax: diag.taskMax, longMax: diag.longMax,
+        longSrc: diag.loaf ? diag.loaf.ms + ' ms ' + diag.loaf.src : '', moves: inputStats.moves, coalesced: inputStats.coalesced,
+        held: !!INPUT.buttons, heldMs: inputStats.heldMs, ping: window.pingTime ?? null });
+      inputStats.moves = inputStats.downs = inputStats.keys = inputStats.wheel = inputStats.coalesced = inputStats.heldMs = 0;
       diag.gapMax = diag.frameMax = diag.taskMax = diag.msgGapMax = 0;
-      diag.msgs = diag.frames = 0;
+      diag.msgs = diag.frames = diag.yields = diag.longN = diag.longMax = diag.frameMsSum = diag.frameN = 0;
+      diag.loaf = null;
     }, 1000);
   }
 
@@ -291,25 +391,26 @@ function pageTweaks(cfg) {
     let ups = 0;
     let upsCount = 0;
     let upsAt = performance.now();
-    let lastMsgs = 0;
+    let lastMsgs = 0, lastText = '';
     setInterval(() => {
       if (!document.body) return;
       if (!box) build();
       const menu = document.getElementById('mainMenu');
       const inMatch = menu && getComputedStyle(menu).display === 'none';
-      if (!cfg.netHud || !inMatch || !diag.lastMsg) { box.style.display = 'none'; return; }
       const now = performance.now();
       // Server updates per second, from the diagnostics message counter.
       upsCount += diag.total - lastMsgs;
       lastMsgs = diag.total;
-      if (now - upsAt >= 1000) { ups = Math.round(upsCount * 1000 / (now - upsAt)); upsCount = 0; upsAt = now; }
+      if (now - upsAt >= 1000) { ups = Math.round(upsCount * 1000 / (now - upsAt)); upsCount = 0; upsAt = now; STATS.ups = ups; }
+      STATS.inMatch = !!inMatch;
+      if (!cfg.netHud || !inMatch || !diag.lastMsg) { if (box.style.display !== 'none') box.style.display = 'none'; return; }
       const silent = now - diag.lastMsg;
       const ping = window.pingTime;
       const pingColor = ping == null ? '#fff' : ping < 100 ? '#8fe08f' : ping < 180 ? '#ffd166' : '#ff6b6b';
       let text = `<span style="color:${pingColor}">PING ${ping ?? '–'} ms</span>  ·  ${ups} upd/s`;
       if (silent > 400) text += `  ·  <span style="color:#ff6b6b">SERVER STALLED ${(silent / 1000).toFixed(1)} s</span>`;
-      box.innerHTML = text;
-      box.style.display = 'block';
+      if (text !== lastText) { lastText = text; box.innerHTML = text; }
+      if (box.style.display !== 'block') box.style.display = 'block';
     }, 100);
   }
 
@@ -367,6 +468,8 @@ function pageTweaks(cfg) {
 // Plain Mode: nothing at all is added to the game page.
 const G = config.groups || {};
 if (G.pageTweaks) contextBridge.executeInMainWorld({ func: pageTweaks, args: [config] });
+// Stats box (off by default; F3). Reads the client's own numbers only.
+if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./stats'), args: [config] });
 // The client's logo for the restyled main menu (our own artwork).
 try { config.logoSvg = require('fs').readFileSync(require('path').join(__dirname, 'launcher', 'logo.svg'), 'utf8'); } catch (e) { /* no logo */ }
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./visuals'), args: [config] });
@@ -387,6 +490,11 @@ ipcRenderer.on('mmc:net', (_e, net) => {
   window.postMessage({ __mmc: 'net', count: net.count, ago: net.ago, maxGap: net.maxGap }, '*');
 });
 
+// CPU / memory / power from the app, for the Stats box.
+ipcRenderer.on('mmc:sys', (_e, sys) => {
+  window.postMessage({ __mmc: 'sys', sys }, '*');
+});
+
 ipcRenderer.on('mmc:cap', (_e, cap) => {
   window.postMessage({ __mmc: 'cap', cap }, '*');
 });
@@ -396,6 +504,9 @@ window.addEventListener('message', (e) => {
     ipcRenderer.send('mmc:fps', e.data.fps);
   } else if (e.source === window && e.data && e.data.__mmc === 'diag') {
     ipcRenderer.send('mmc:diag', String(e.data.line));
+  } else if (e.source === window && e.data && e.data.__mmc === 'set' && e.data.key === 'statsBox' && typeof e.data.value === 'boolean') {
+    // F3 in the page: the only setting the page itself may change.
+    ipcRenderer.send('mmc:set', 'statsBox', e.data.value);
   }
 });
 

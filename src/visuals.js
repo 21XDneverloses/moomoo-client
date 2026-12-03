@@ -430,8 +430,11 @@ module.exports = function visualsPage(initial) {
   {
     let canvas = null, ctx = null, lastDraw = 0, autoHit = false, wasHud = false;
     // Pointer: just two numbers per mouse event (no work, no allocation).
+    // Read when drawing from the client's shared input record (one passive
+    // listener for the whole client), so there is no work per mouse event.
     let px = innerWidth / 2, py = innerHeight / 2;
-    document.addEventListener('pointermove', (e) => { px = e.clientX; py = e.clientY; }, { passive: true, capture: true });
+    const INPUT = window[Symbol.for('mmc.input')];
+    if (!INPUT) document.addEventListener('pointermove', (e) => { px = e.clientX; py = e.clientY; }, { passive: true, capture: true });
     let lastKey = '';
     const autoGatherKey = () => {
       try { const v = JSON.parse(localStorage.getItem('moo_keybinds') || '{}').autoGather; if (typeof v === 'number') return v; } catch (e) { /* default */ }
@@ -452,6 +455,7 @@ module.exports = function visualsPage(initial) {
       const now = performance.now();
       if (now - lastDraw < 8) return;   // ~120 a second is plenty
       lastDraw = now;
+      if (INPUT) { px = INPUT.x; py = INPUT.y; }
       const hud = inHud();
       if (!hud && wasHud) autoHit = false;   // died / left the match
       wasHud = hud;

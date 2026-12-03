@@ -1,10 +1,14 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, ipcMain, shell, session, screen } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, session, screen, powerMonitor } = require('electron');
+const os = require('os');
 const path = require('path');
 const fs = require('fs');
 
 app.setName('MooMoo Client');
+// Dev tests only: a separate data folder (own settings, own single-instance
+// lock), so a test never touches a client someone is playing in.
+if (process.env.MMC_USER_DATA) app.setPath('userData', process.env.MMC_USER_DATA);
 
 // Read the saved settings early: the engine switches below can only be set
 // before the app starts, so changing them needs an app restart.
@@ -162,6 +166,13 @@ const DEFAULTS = {
   visualsOn: true,        // the VISUALS layers (page reload)
   netMonitor: true,       // count server messages for the Network Readout (live)
   blockAds: true,
+  // Input and frame scheduling (live)
+  batchMouse: true,       // held-button mouse moves: at most one per game frame to the game
+  taskYield: true,        // empty engine frames let waiting tasks (network, timers) run every 4 ms
+  stallGuard: true,       // fixed match caps above 120 also back off when frames pile up
+  // Stats box (resource monitor), F3; each row its own switch
+  statsBox: false,
+  statsFrame: true, statsInput: true, statsNet: true, statsCpu: true, statsMem: true, statsPower: true,
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };
@@ -520,13 +531,58 @@ setInterval(() => {
   netMaxGap = 0;
 }, 250);
 
+// ---- CPU / memory / power, once a second (twice while the Stats box is shown) ----
+// From the app's own process list (app.getAppMetrics); nothing in the page.
+// Per-process CPU is in "cores" (1.00 = one core fully busy).
+let sys = null, sysCpuPrev = null, sysAt = 0;
+const cpuPrev = new Map();   // pid -> cumulative CPU seconds
+function sampleSys() {
+  try {
+    const cores = os.cpus().length || 1;
+    let app_ = 0, page = 0, gpu = 0, memKB = 0;
+    const pagePid = win && !win.isDestroyed() ? win.webContents.getOSProcessId() : -1;
+    const now = Date.now(), dt = sysAt ? (now - sysAt) / 1000 : 0;
+    sysAt = now;
+    const seen = new Set();
+    for (const m of app.getAppMetrics()) {
+      // Busy time of this process since the last sample, in % of one core
+      // (from its cumulative CPU time; percentCPUUsage as a fallback).
+      let c = 0;
+      const cum = m.cpu && m.cpu.cumulativeCPUUsage;
+      if (typeof cum === 'number') {
+        const prev = cpuPrev.get(m.pid);
+        if (prev != null && dt > 0) c = Math.max(0, (cum - prev) / dt * 100);
+        cpuPrev.set(m.pid, cum); seen.add(m.pid);
+      } else c = (m.cpu && m.cpu.percentCPUUsage) || 0;
+      app_ += c; memKB += (m.memory && m.memory.workingSetSize) || 0;
+      if (m.pid === pagePid) page += c;
+      if (m.type === 'GPU') gpu += c;
+    }
+    for (const pid of cpuPrev.keys()) if (!seen.has(pid)) cpuPrev.delete(pid);
+    const t = os.cpus().reduce((a, c) => { const x = c.times; a.idle += x.idle; a.all += x.user + x.nice + x.sys + x.idle + x.irq; return a; }, { idle: 0, all: 0 });
+    let sysPct = null;
+    if (sysCpuPrev && t.all > sysCpuPrev.all) sysPct = Math.round(100 * (1 - (t.idle - sysCpuPrev.idle) / (t.all - sysCpuPrev.all)));
+    sysCpuPrev = t;
+    let power = null;
+    try { power = powerMonitor.isOnBatteryPower() ? 'battery' : 'plugged in'; } catch { /* unknown */ }
+    sys = { cores, appCores: app_ / 100, appPct: Math.round(app_ / cores), pageCores: page / 100, gpuCores: gpu / 100, sysPct,
+      appMB: Math.round(memKB / 1024), freeMB: Math.round(os.freemem() / 1048576), totalMB: Math.round(os.totalmem() / 1048576), power };
+    if (config.statsBox && win && !win.isDestroyed()) win.webContents.send('mmc:sys', sys);
+  } catch { /* never let this break the app */ }
+}
+const f2 = (v) => (v == null ? '-' : v.toFixed(2));
+const sysLine = () => (sys ? ` appCores=${f2(sys.appCores)} pageCores=${f2(sys.pageCores)} gpuCores=${f2(sys.gpuCores)} sysCpu=${sys.sysPct ?? '-'}%` +
+  ` appMB=${sys.appMB} freeMB=${sys.freeMB} power=${sys.power ? sys.power.replace(' ', '-') : '-'}` : '');
+let sysTick = 0;
+setInterval(() => { sysTick++; if (config.statsBox || sysTick % 2 === 0) sampleSys(); }, 500);
+
 // Diagnostics: one line per second from the page, kept to the last ~2 MB.
 const diagPath = () => path.join(app.getPath('userData'), 'diagnostics.log');
 ipcMain.on('mmc:diag', (_e, line) => {
   try {
     const p = diagPath();
     try { if (fs.statSync(p).size > 2 * 1024 * 1024) fs.renameSync(p, p + '.old'); } catch { /* new file */ }
-    fs.appendFileSync(p, `${new Date().toISOString()} ${String(line).slice(0, 300)} ads=${adsBlocked}\n`);
+    fs.appendFileSync(p, `${new Date().toISOString()} ${String(line).slice(0, 600)} ads=${adsBlocked}${sysLine()}\n`);
   } catch { /* never let logging break the app */ }
 });
 
@@ -594,6 +650,16 @@ const PANEL_KEYS = {
   renderOverride: { type: 'boolean' },
   visualsOn: { type: 'boolean' },
   netMonitor: { type: 'boolean' },
+  batchMouse: { type: 'boolean' },
+  taskYield: { type: 'boolean' },
+  stallGuard: { type: 'boolean' },
+  statsBox: { type: 'boolean' },
+  statsFrame: { type: 'boolean' },
+  statsInput: { type: 'boolean' },
+  statsNet: { type: 'boolean' },
+  statsCpu: { type: 'boolean' },
+  statsMem: { type: 'boolean' },
+  statsPower: { type: 'boolean' },
 };
 ipcMain.on('mmc:settings', (e) => { e.returnValue = { ...config }; });
 ipcMain.on('mmc:set', (_e, key, value) => {
@@ -621,7 +687,7 @@ ipcMain.on('mmc:in-match', (_e, value) => {
   if (next !== inMatch) {
     inMatch = next;
     pushCap();
-    if (next) logLine(`match-start ${groupsLine()}`);
+    if (next) logLine(`match-start ${groupsLine()} fpsCap=${config.fpsCap} lobbyCap=${config.lobbyCap} altCap=${config.altCap}${usingAltCap ? ' (F8 cap in use)' : ''} batchMouse=${config.batchMouse ? 1 : 0} taskYield=${config.taskYield ? 1 : 0} stallGuard=${config.stallGuard ? 1 : 0}`);
   }
 });
 ipcMain.on('mmc:fps', (_e, fps) => {

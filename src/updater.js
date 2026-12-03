@@ -48,7 +48,15 @@ let busy = false;
 function setState(s) {
   const prev = state.state;
   state = { version: app.getVersion(), ...s };
-  if (state.state !== prev) log(`update ${state.state}${state.latest ? ' ' + state.latest : ''}${state.error ? ' ' + state.error : ''}`);
+  if (state.state !== prev) {
+    // e.g. "update none installed=1.0.9 newestRelease=1.0.6 beta=off": with the
+    // beta channel off only full releases count, so an installed beta can be
+    // newer than the newest release.
+    let beta = 'off';
+    try { beta = cfg().betaChannel ? 'on' : 'off'; } catch (e) { /* no config yet */ }
+    const what = state.state === 'none' ? 'newestRelease' : state.state === 'beta' ? 'newestBeta' : 'version';
+    log(`update ${state.state} installed=${app.getVersion()}${state.latest ? ` ${what}=${state.latest}` : ''} beta=${beta}${state.error ? ' error=' + state.error : ''}`);
+  }
   send(state);
 }
 

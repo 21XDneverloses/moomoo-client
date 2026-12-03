@@ -155,7 +155,10 @@ module.exports = function keystrokesPage(initial) {
     if (now - w.at > 1000) w.n = 0;
     w.n++; w.at = now;
   }, opts);
-  addEventListener('mousemove', (e) => { mx = e.clientX; my = e.clientY; hasMouse = true; }, opts);
+  // The pointer comes from the client's shared input record when it draws
+  // (one passive listener for the whole client); only without it, its own.
+  const INPUT = window[Symbol.for('mmc.input')];
+  if (!INPUT) addEventListener('mousemove', (e) => { mx = e.clientX; my = e.clientY; hasMouse = true; }, opts);
   addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 
@@ -214,6 +217,7 @@ module.exports = function keystrokesPage(initial) {
 
     // aim dial (direction + distance of cursor from screen centre)
     let dx = 0, dy = 0;
+    if (INPUT && INPUT.moves) { mx = INPUT.x; my = INPUT.y; hasMouse = true; }
     if (hasMouse) {
       const vx = mx - innerWidth / 2, vy = my - innerHeight / 2;
       const d = Math.hypot(vx, vy), r = Math.min(innerWidth, innerHeight) / 2;
