@@ -66,17 +66,27 @@ $('#aboutVer').onclick = () => {
 
 // ---- play ----
 function setStatus(text, err) { const s = $('#status'); s.textContent = text || ''; s.classList.toggle('err', !!err); }
-$('#play').onclick = () => {
+// PLAY opens moomoo.io, SANDBOX opens sandbox.moomoo.io: same window, same
+// settings and features. A pasted link already names its site, so it has to
+// match the button.
+const isSandboxLink = (l) => /^https:\/\/sandbox\.moomoo\.io\//i.test(l) || /^moomooclient:\/\/.*[?&]sandbox=1/i.test(l);
+function start(mode) {
   const link = $('#serverLink').value.trim();
   if (link && !/^(https:\/\/([a-z0-9-]+\.)?moomoo\.io\/|moomooclient:\/\/)/i.test(link)) {
     setStatus('That doesn\'t look like a moomoo.io link. Leave it empty to pick a server in the game.', true);
     return;
   }
-  setStatus('Starting…');
-  mmc.play(link || null);
+  if (link && isSandboxLink(link) !== (mode === 'sandbox')) {
+    setStatus(mode === 'sandbox' ? 'That link is for the normal game: use PLAY, or clear it.' : 'That link is for the sandbox: use SANDBOX, or clear it.', true);
+    return;
+  }
+  setStatus(mode === 'sandbox' ? 'Starting the sandbox…' : 'Starting…');
+  mmc.play(link || null, mode);
   setTimeout(() => setStatus(''), 1500);
-};
-$('#serverLink').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#play').click(); });
+}
+$('#play').onclick = () => start('normal');
+$('#sandbox').onclick = () => start('sandbox');
+$('#serverLink').addEventListener('keydown', (e) => { if (e.key === 'Enter') start(isSandboxLink($('#serverLink').value.trim()) ? 'sandbox' : 'normal'); });
 
 // ---- updates ----
 function updLine(u) {

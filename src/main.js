@@ -65,8 +65,11 @@ if (!PLAIN_AT_LAUNCH) {
 }
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
+const HIDDEN_TEST = !!(process.env.MMC_INPUT_TEST || process.env.MMC_UI_TEST || process.env.MMC_SHOT);
 const GAME_URL = process.env.MMC_URL || 'https://moomoo.io/';
+const SANDBOX_URL = 'https://sandbox.moomoo.io/';   // moomoo.io's own sandbox servers
 const ALLOWED_HOST = /(^|\.)moomoo\.io$/i;
+const isSandboxHost = (h) => /^sandbox\.moomoo\.io$/i.test(h || '');
 
 // ---- Server links: moomooclient://join?server=... ----
 // Browsers can't hand https links to an app, so a small userscript turns
@@ -85,8 +88,10 @@ function linkToGameUrl(link) {
       try { server = decodeURIComponent(u.hash.slice(1)); } catch { server = ''; }
       if (!/^[\w-]+:[\w.-]+$/.test(server)) server = '';
     }
-    if (server && /^[\w:.-]+$/.test(server)) return 'https://moomoo.io/?server=' + encodeURIComponent(server);
-    return isClient ? 'https://moomoo.io/' : null;
+    // A sandbox link stays on the sandbox site (moomooclient://join?sandbox=1&server=X too).
+    const base = (isGame ? isSandboxHost(u.hostname) : u.searchParams.get('sandbox') === '1') ? SANDBOX_URL : 'https://moomoo.io/';
+    if (server && /^[\w:.-]+$/.test(server)) return base + '?server=' + encodeURIComponent(server);
+    return isClient ? base : null;
   } catch {
     return null;
   }
@@ -341,7 +346,7 @@ const capLabel = (v) => (v > 0 ? `${v} FPS` : 'Unlimited');
 function updateTitle() {
   if (!win) return;
   const fps = config.showFps ? `  ·  ${lastFps} FPS` : '';
-  win.setTitle(`MooMoo Client  ·  cap: ${capLabel(activeCap())}${fps}`);
+  win.setTitle(`MooMoo Client${currentSandbox() ? ' (Sandbox)' : ''}  ·  cap: ${capLabel(activeCap())}${fps}`);
 }
 
 function pushCap() {
@@ -531,7 +536,7 @@ function isGameUrl(url) {
 
 function createWindow() {
   win = new BrowserWindow({
-    show: !process.env.MMC_INPUT_TEST && !process.env.MMC_UI_TEST,   // dev tests run hidden
+    show: !HIDDEN_TEST,   // dev tests run hidden
     width: 1400,
     height: 900,
     minWidth: 800,
@@ -580,7 +585,7 @@ function createWindow() {
   win.webContents.once('did-finish-load', () => readGpuInfo('game'));
   win.on('closed', () => { win = null; });
 
-  win.webContents.on('did-navigate', (_e, url) => logLine(`page ${url}`));
+  win.webContents.on('did-navigate', (_e, url) => { logLine(`page ${url}`); updateTitle(); });
   if (!config.plainMode && config.netMonitor !== false) watchNetwork(win);
 
   win.loadURL(process.env.MMC_URL || pendingUrl || GAME_URL);
@@ -720,6 +725,13 @@ ipcMain.on('mmc:quit-match', () => {
   logLine('quit-match');
   win.webContents.reload();
 });
+// Escape menu: switch between the normal game and the sandbox (main menu of the other site).
+ipcMain.on('mmc:switch-site', () => {
+  if (!win || win.isDestroyed()) return;
+  const to = currentSandbox() ? GAME_URL : SANDBOX_URL;
+  logLine(`switch-site ${to}`);
+  win.loadURL(to);
+});
 ipcMain.on('mmc:quit-app', () => { logLine('quit-app'); app.quit(); });
 
 // ---- In-game settings panel ----
@@ -844,7 +856,7 @@ function createLauncher() {
     webPreferences: { preload: path.join(__dirname, 'launcher', 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   launcher.loadFile(path.join(__dirname, 'launcher', 'index.html'));
-  launcher.once('ready-to-show', () => launcher.show());
+  launcher.once('ready-to-show', () => { if (!HIDDEN_TEST) launcher.show(); });
   // Test hook: MMC_SHOT=<dir> saves screenshots of the launcher pages, then quits.
   if (process.env.MMC_SHOT) {
     launcher.webContents.once('did-finish-load', async () => {
@@ -854,6 +866,31 @@ function createLauncher() {
         await new Promise((r) => setTimeout(r, 2500));
         await new Promise((r) => setTimeout(r, 500));
         fs.writeFileSync(path.join(dir, `launcher-${page}.png`), (await launcher.webContents.capturePage()).toPNG());
+      }
+      // MMC_SHOT_SANDBOX=1: press SANDBOX, then switch sites from the Esc menu
+      // and press PLAY again. Main menus only: no server is joined.
+      if (process.env.MMC_SHOT_SANDBOX) {
+        const res = [];
+        const note = async (step) => {
+          await new Promise((r) => setTimeout(r, 9000));
+          const wc = win.webContents;
+          res.push({ step, url: wc.getURL(), title: win.getTitle(), visible: win.isVisible(),
+            escButton: await wc.executeJavaScript(`(() => { const h = document.getElementById('mmc-settings-host'); return h ? 'host' : 'none'; })()`),
+            menu: await wc.executeJavaScript(`!!document.getElementById('mainMenu') && getComputedStyle(document.getElementById('mainMenu')).display`),
+            clientUi: await wc.executeJavaScript(`[...document.querySelectorAll('#mmc-stats,#mmc-net-hud,.mmks-w,#mmc-settings-host')].map(e => e.id || e.className)`) });
+          fs.writeFileSync(path.join(dir, `sandbox-${step}.png`), (await wc.capturePage()).toPNG());
+        };
+        await launcher.webContents.executeJavaScript(`document.querySelector('.nav[data-page="home"]').click(); document.getElementById('sandbox').click(); 1`);
+        await note('1-sandbox-button');
+        ipcMain.emit('mmc:switch-site');
+        await note('2-esc-switch-to-normal');
+        ipcMain.emit('mmc:switch-site');
+        await note('3-esc-switch-to-sandbox');
+        await launcher.webContents.executeJavaScript(`document.getElementById('play').click(); 1`);
+        await note('4-play-button');
+        await launcher.webContents.executeJavaScript(`document.getElementById('serverLink').value = 'https://moomoo.io/?server=x'; document.getElementById('sandbox').click(); document.getElementById('status').textContent`).then((t) => res.push({ step: '5-mismatch', status: t }));
+        res.push({ step: '6-links', normal: linkToGameUrl('https://moomoo.io/?server=us:1'), sandbox: linkToGameUrl('https://sandbox.moomoo.io/?server=us:1'), client: linkToGameUrl('moomooclient://join?sandbox=1&server=us:1') });
+        fs.writeFileSync(path.join(dir, 'sandbox-result.json'), JSON.stringify(res, null, 1));
       }
       if (process.env.MMC_SHOT_GAME) {
         startGame();
@@ -870,19 +907,29 @@ function createLauncher() {
   launcher.on('closed', () => { launcher = null; });
 }
 // Play: open (or show) the game window and tuck the launcher away; when the
-// game window closes, the launcher comes back.
-function startGame(link) {
+// game window closes, the launcher comes back. mode 'normal' / 'sandbox' picks
+// the site when no link is given (same window, same settings, same features);
+// an open game on the other site is switched over.
+function currentSandbox() {
+  try { return !!(win && !win.isDestroyed() && isSandboxHost(new URL(win.webContents.getURL()).hostname)); } catch { return false; }
+}
+function startGame(link, mode) {
   if (link) { const t = linkToGameUrl(link) || (isGameUrl(link) ? link : null); if (t) pendingUrl = t; }
+  if (!pendingUrl && (mode === 'sandbox' || mode === 'normal') && !process.env.MMC_URL) {
+    const wantSandbox = mode === 'sandbox';
+    if (!(win && !win.isDestroyed()) ? wantSandbox : currentSandbox() !== wantSandbox) pendingUrl = wantSandbox ? SANDBOX_URL : GAME_URL;
+  }
+  if (pendingUrl) logLine(`play ${mode || 'link'} ${pendingUrl}`);
   if (win && !win.isDestroyed()) {
     if (pendingUrl) { win.loadURL(pendingUrl); pendingUrl = null; }
-    win.show(); win.focus();
+    if (!HIDDEN_TEST) { win.show(); win.focus(); }
   } else {
     createWindow();
     win.on('closed', () => { if (launcher && !launcher.isDestroyed() && config.showLauncher !== false) { launcher.show(); launcher.focus(); } });
   }
   if (launcher && !launcher.isDestroyed()) launcher.hide();
 }
-ipcMain.on('launcher:play', (_e, link) => startGame(typeof link === 'string' && link.length < 300 ? link : null));
+ipcMain.on('launcher:play', (_e, link, mode) => startGame(typeof link === 'string' && link.length < 300 ? link : null, mode === 'sandbox' ? 'sandbox' : 'normal'));
 ipcMain.on('launcher:window', (e, what) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (!w) return;
@@ -894,7 +941,7 @@ ipcMain.on('launcher:info', (e) => {
     config: { ...config }, update: require('./updater').getState(), gameOpen: !!(win && !win.isDestroyed()) };
 });
 ipcMain.on('launcher:open', (_e, url) => {
-  if (typeof url === 'string' && /^https:\/\/(github\.com\/21XDneverloses\/|moomoo\.io\/)/.test(url)) shell.openExternal(url);
+  if (typeof url === 'string' && /^https:\/\/(github\.com\/21XDneverloses\/|(sandbox\.)?moomoo\.io\/)/.test(url)) shell.openExternal(url);
 });
 
 if (gotLock) app.whenReady().then(async () => {

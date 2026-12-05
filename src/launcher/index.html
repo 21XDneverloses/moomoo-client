@@ -44,10 +44,13 @@
             <h1>MooMoo<span>Client</span></h1></div></div>
           <p class="lede">Uncapped frame rate without the browser's freezes, live visuals and keystrokes.</p>
           <div class="play-row">
-            <button class="play" id="play"><span>PLAY</span></button>
+            <div class="play-btns">
+              <button class="play" id="play" title="Play moomoo.io"><span>PLAY</span></button>
+              <button class="play sandbox" id="sandbox" title="Play the moomoo.io sandbox (sandbox.moomoo.io)"><span>SANDBOX</span></button>
+            </div>
             <div class="server">
               <label for="serverLink">Server or invite link</label>
-              <input id="serverLink" placeholder="Optional: paste a moomoo.io/?server=… link" spellcheck="false" autocomplete="off">
+              <input id="serverLink" placeholder="Optional: paste a moomoo.io or sandbox server link" spellcheck="false" autocomplete="off">
             </div>
           </div>
           <div class="status" id="status"></div>

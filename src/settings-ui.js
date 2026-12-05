@@ -419,7 +419,11 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           el('button', { class: 'btn wood', onclick: () => { closeEsc(); showPanel(); } }, 'Client Settings')),
         el('div', { class: 'split' },
           el('button', { class: 'btn red', onclick: () => ask('Leave this match and go back to the main menu? You lose this life\'s progress.', 'Leave Match', () => ipcRenderer.send('mmc:quit-match')) }, 'Quit Match'),
-          el('button', { class: 'btn', onclick: () => ask('Close MooMoo Client?', 'Quit to Desktop', () => ipcRenderer.send('mmc:quit-app')) }, 'Quit to Desktop'))),
+          el('button', { class: 'btn', onclick: () => ask('Close MooMoo Client?', 'Quit to Desktop', () => ipcRenderer.send('mmc:quit-app')) }, 'Quit to Desktop')),
+        (() => {
+          const sb = /^sandbox\.moomoo\.io$/i.test(location.hostname);
+          return el('button', { class: 'btn blue', id: 'mmc-switch-site', onclick: () => ask(sb ? 'Leave the sandbox and go to the normal game\'s main menu?' : 'Leave this match and go to the sandbox\'s main menu?', sb ? 'Go to Normal' : 'Go to Sandbox', () => ipcRenderer.send('mmc:switch-site')) }, sb ? 'Switch to Normal' : 'Switch to Sandbox');
+        })()),
       el('div', { class: 'confirm' }, askText,
         el('div', { class: 'split', style: 'display:flex;gap:9px' }, askYes,
           el('button', { class: 'btn', style: 'flex:1', onclick: () => esc.classList.remove('asking') }, 'Cancel'))),

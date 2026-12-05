@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('mmc', {
   info: () => ipcRenderer.sendSync('launcher:info'),
   settings: () => ipcRenderer.sendSync('mmc:settings'),
   set: (key, value) => ipcRenderer.send('mmc:set', key, value),
-  play: (link) => ipcRenderer.send('launcher:play', link || null),
+  play: (link, mode) => ipcRenderer.send('launcher:play', link || null, mode === 'sandbox' ? 'sandbox' : 'normal'),
   window: (what) => ipcRenderer.send('launcher:window', what),
   open: (url) => ipcRenderer.send('launcher:open', url),
   checkUpdate: () => ipcRenderer.send('mmc:update-check'),
