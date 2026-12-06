@@ -486,7 +486,7 @@ function pageTweaks(cfg) {
           }
         }
         // Keep the timing steady instead of drifting a little late every frame.
-        lastFrame = (wait < -interval || pull) ? t : lastFrame + interval;
+        lastFrame = wait < -interval ? t : lastFrame + interval;
         count(t);
         const t0 = performance.now();
         callback(t);
