@@ -322,29 +322,77 @@ async function loadBlocker() {
 
 // "Labels in the game's canvas" (always on unless Plain Mode or Visuals are
 // off): the game's script is rewritten as it loads (see bundle-patch.js); if
-// the code it looks for is missing, the page overlay draws them instead. Only moomoo.io scripts that hold
-// the health-bar code are touched; everything else passes through unchanged.
+// the code it looks for is missing, the page overlay draws them instead.
+//
+// Only the game's own script (moomoo.io/assets/index-*.js) is ever paused and
+// rewritten, through Chromium's debugger protocol (Fetch domain) on the game
+// window. Every other request, including Cloudflare's "checking you're human"
+// page, its cookies and redirects, goes through Chromium exactly as in a
+// normal browser. (1.0.14 used protocol.handle('https'), which re-sent EVERY
+// https request from the app process; that broke Cloudflare's check.)
 const patchedBundles = new Map();
-function installBundlePatch() {
-  const canvasFx = config.visualsOn !== false;
-  if (!(canvasFx || config.skipIdle || config.smoothNet) || config.plainMode) return;
-  const { patchBundle } = require('./bundle-patch');
-  session.defaultSession.protocol.handle('https', async (request) => {
-    const res = await net.fetch(request, { bypassCustomProtocolHandlers: true });
-    try {
-      const u = new URL(request.url);
-      if (!/(^|\.)moomoo\.io$/.test(u.hostname) || !/\.js$/.test(u.pathname) || !res.ok) return res;
-      let hit = patchedBundles.get(request.url);
-      if (!hit) {
-        const out = patchBundle(await res.text(), { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet });
-        hit = out;
-        patchedBundles.set(request.url, hit);
-        logLine(`hp-in-canvas ${u.pathname} ${out.patched ? 'patched ' + JSON.stringify(out.applied) : 'not patched (code not found or not the game script)'}`);
-      }
-      if (!hit.patched) return new Response(hit.text, { status: res.status, headers: { 'content-type': res.headers.get('content-type') || 'text/javascript' } });
-      return new Response(hit.text, { status: res.status, headers: { 'content-type': res.headers.get('content-type') || 'text/javascript', 'cache-control': 'no-store' } });
-    } catch (e) { logLine('hp-in-canvas error ' + e.message); return res; }
-  });
+const bundlePatchWanted = () => {
+  if (config.plainMode) return false;
+  return config.visualsOn !== false || !!config.skipIdle || !!config.smoothNet;
+};
+const GAME_SCRIPT_PATTERNS = [
+  { urlPattern: 'https://moomoo.io/assets/index-*.js*', resourceType: 'Script', requestStage: 'Response' },
+  { urlPattern: 'https://sandbox.moomoo.io/assets/index-*.js*', resourceType: 'Script', requestStage: 'Response' },
+];
+function patchGameScript(url, text) {
+  let hit = patchedBundles.get(url);
+  if (!hit) {
+    const canvasFx = config.visualsOn !== false;
+    const { patchBundle } = require('./bundle-patch');
+    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet });
+    patchedBundles.set(url, hit);
+    logLine(`hp-in-canvas ${new URL(url).pathname} ${hit.patched ? 'patched ' + JSON.stringify(hit.applied) : 'not patched (code not found or not the game script)'}`);
+  }
+  return hit;
+}
+async function onScriptPaused(dbg, p) {
+  const go = () => dbg.sendCommand('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
+  try {
+    const u = new URL(p.request.url);
+    if (!/^(sandbox\.)?moomoo\.io$/.test(u.hostname) || p.responseStatusCode !== 200 || !bundlePatchWanted()) return go();
+    const { body, base64Encoded } = await dbg.sendCommand('Fetch.getResponseBody', { requestId: p.requestId });
+    const text = base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body;
+    const hit = patchGameScript(p.request.url, text);
+    if (!hit.patched) return go();
+    const drop = /^(content-length|content-encoding|cache-control|etag|last-modified)$/i;
+    const headers = (p.responseHeaders || []).filter((h) => !drop.test(h.name));
+    headers.push({ name: 'cache-control', value: 'no-store' });
+    await dbg.sendCommand('Fetch.fulfillRequest', {
+      requestId: p.requestId, responseCode: 200, responseHeaders: headers,
+      body: Buffer.from(hit.text, 'utf8').toString('base64'),
+    });
+  } catch (e) { logLine('hp-in-canvas error ' + e.message); go(); }
+}
+function attachDebugger(w) {
+  const dbg = w.webContents.debugger;
+  try {
+    if (!dbg.isAttached()) dbg.attach('1.3');
+  } catch (e) {
+    logLine(`debugger unavailable: ${e.message}`);
+    return null;
+  }
+  if (!dbg.__mmcDetach) {
+    dbg.__mmcDetach = true;
+    dbg.on('detach', (_e, reason) => logLine(`debugger detached: ${reason}`));
+  }
+  return dbg;
+}
+// Resolves once the game script watch is active, so the first page load is covered.
+function installBundlePatch(w) {
+  if (!bundlePatchWanted()) return Promise.resolve();
+  const dbg = attachDebugger(w);
+  if (!dbg) return Promise.resolve();
+  if (!dbg.__mmcFetch) {
+    dbg.__mmcFetch = true;
+    dbg.on('message', (_e, method, params) => { if (method === 'Fetch.requestPaused') onScriptPaused(dbg, params); });
+  }
+  return dbg.sendCommand('Fetch.enable', { patterns: GAME_SCRIPT_PATTERNS })
+    .catch((e) => logLine('hp-in-canvas unavailable: ' + e.message));
 }
 
 const adsOn = () => !!config.blockAds && !config.plainMode;
@@ -632,8 +680,10 @@ function createWindow() {
   win.webContents.on('did-navigate', (_e, url) => { logLine(`page ${url}`); updateTitle(); });
   if (!config.plainMode && config.netMonitor !== false) watchNetwork(win);
 
-  win.loadURL(process.env.MMC_URL || pendingUrl || GAME_URL);
+  const first = process.env.MMC_URL || pendingUrl || GAME_URL;
   pendingUrl = null;
+  const w = win;
+  installBundlePatch(w).then(() => { if (!w.isDestroyed()) w.loadURL(first); });
   updateTitle();
 }
 
@@ -643,15 +693,11 @@ function createWindow() {
 // It only counts incoming frames; it never sends or changes anything.
 let netCount = 0, netLast = 0, netMaxGap = 0;
 function watchNetwork(w) {
-  const dbg = w.webContents.debugger;
-  try {
-    if (!dbg.isAttached()) dbg.attach('1.3');
-  } catch (e) {
-    logLine(`net-watch unavailable: ${e.message}`);
-    return;
-  }
+  const dbg = attachDebugger(w);
+  if (!dbg) return;
   dbg.sendCommand('Network.enable', { maxTotalBufferSize: 1024, maxResourceBufferSize: 0 }).catch(() => {});
-  if (!dbg.__mmcMsg) dbg.__mmcMsg = true; else return;
+  if (dbg.__mmcMsg) return;
+  dbg.__mmcMsg = true;
   dbg.on('message', (_e, method) => {
     if (method !== 'Network.webSocketFrameReceived') return;
     const now = Date.now();
@@ -659,10 +705,6 @@ function watchNetwork(w) {
     netLast = now;
     netCount++;
   });
-  if (!dbg.__mmcHooked) {
-    dbg.__mmcHooked = true;
-    dbg.on('detach', (_e, reason) => logLine(`net-watch detached: ${reason}`));
-  }
 }
 function netAttached() {
   try { return !!(win && !win.isDestroyed() && win.webContents.debugger.isAttached()); } catch { return false; }
@@ -670,8 +712,11 @@ function netAttached() {
 function applyNetMonitor() {
   if (!win || win.isDestroyed()) return;
   const want = !config.plainMode && config.netMonitor !== false;
-  if (want && !netAttached()) watchNetwork(win);
-  if (!want && netAttached()) { try { win.webContents.debugger.detach(); } catch { /* ignore */ } }
+  if (want) watchNetwork(win);   // safe to repeat: attaches once, re-enables Network
+  if (!want && netAttached()) {
+    if (bundlePatchWanted()) win.webContents.debugger.sendCommand('Network.disable').catch(() => {});
+    else { try { win.webContents.debugger.detach(); } catch { /* ignore */ } }
+  }
 }
 setInterval(() => {
   if (!win || win.isDestroyed()) return;
@@ -1109,7 +1154,6 @@ if (gotLock) app.whenReady().then(async () => {
   logLine(`platform ${process.platform} ${process.arch} os=${require('os').release()}${IS_WIN ? ` winBuild=${WIN_BUILD} win10=${IS_WIN10 ? 1 : 0}` : ''} electron=${process.versions.electron} chrome=${process.versions.chrome}`);
   logLine(`graphics backend=${GPU_BACKEND} highPerf=${!PLAIN_AT_LAUNCH && EARLY.gpuHighPerf !== false ? 1 : 0} zoom=${config.zoom}`);
   buildMenu();
-  installBundlePatch();
   if (adsOn()) await loadBlocker();
   applyAdBlocking();
   // The launcher opens first, unless a server link / test URL starts the game
