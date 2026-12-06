@@ -19,9 +19,10 @@
 // CLIENT SETTINGS / QUIT.
 
 module.exports = function settingsUI(ipcRenderer, launchCfg) {
-  // Plain Mode (as loaded): the Escape menu and the main-menu gear stay out of
-  // the page entirely; the menu only appears when you open it (Cmd/Ctrl + ,
-  // or the menu bar) and is then one hidden element on the page.
+  // Plain Mode (as loaded): the main-menu gear stays out of the page; the menu
+  // only appears when you open it (Escape, Cmd/Ctrl + , or the menu bar) and
+  // is then one hidden element on the page. Its Escape menu has Switch to
+  // Client Mode in place of Edit HUD Layout.
   const PLAIN = !!(launchCfg && launchCfg.groups && launchCfg.groups.plain);
   const LOGO = (launchCfg && launchCfg.logoSvg) || '';
   const CAPS = [0, 1000, 500, 360, 240, 165, 144, 120, 60, 30];
@@ -240,6 +241,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     ping: '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/>',
     keys: '<rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h1M10 10h1M14 10h1M18 10h0M7 14h10"/>',
     board: '<path d="M8 21h8M12 16v5M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/>',
+    blur: '<circle cx="15" cy="12" r="6"/><path d="M2 8h5M1 12h6M2 16h5"/>',
     river: '<path d="M2 8c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0M2 13c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0M2 18c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0"/>',
     eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     heart: '<path d="M12 20s-7.5-4.6-9.3-9.2A5 5 0 0 1 12 7a5 5 0 0 1 9.3 3.8C19.5 15.4 12 20 12 20z"/><path d="M7 12h3l1-2 2 4 1-2h3"/>',
@@ -337,15 +339,6 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     const b = el('button', { class: 'tog' });
     const paint = () => { b.textContent = state[key] ? 'ENABLED' : 'DISABLED'; b.classList.toggle('on', !!state[key]); };
     b.addEventListener('click', () => { set(key, !state[key]); paint(); if (apply) needs(apply); if (after) after(); });
-    paint();
-    return b;
-  }
-
-  // The same for a "hide X" key: ENABLED while X is shown.
-  function toggleShown(key, apply) {
-    const b = el('button', { class: 'tog' });
-    const paint = () => { b.textContent = state[key] ? 'HIDDEN' : 'SHOWN'; b.classList.toggle('on', !state[key]); };
-    b.addEventListener('click', () => { set(key, !state[key]); paint(); if (apply) needs(apply); });
     paint();
     return b;
   }
@@ -508,6 +501,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     '#mmc-settings-host > a.settingsLink[slot]{background:#58a6e2;box-shadow:inset 0 -4px 0 #3f87c2}' +
     '#mmc-settings-host > a.settingsLink[slot] > *{display:none!important}' +
     '#mmc-settings-host > a.settingsLink[slot]::after{content:"OPEN"}' +
+    '#mmc-settings-host > .mmc-gbar[slot="gb-set-grid"]{height:38px;border-radius:8px}' +
     '#mmc-settings-host > .mmc-gbar:hover, #mmc-settings-host > a.settingsLink[slot]:hover{filter:brightness(1.07)}';
 
   const MODS = [
@@ -580,6 +574,11 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       options: () => [
         row('Strength', '', slider('reflectionStrength', 0, 1, 0.05, (v) => Math.round(v * 100) + '%')),
         row('Speed', '', slider('reflectionSpeed', 0, 3, 0.1, (v) => v.toFixed(1) + '×'))] },
+    { id: 'blur', name: 'Motion Blur', icon: 'blur', cats: ['visual'], desc: 'Moving things leave a short trail, during a match.',
+      key: 'motionBlur',
+      options: () => [
+        el('div', { class: 'info' }, 'Blends the last few frames together. It only changes the picture, and adds a little delay to what you see, so leave it off for close fights. Part of Visuals (F1 hides it).'),
+        row('Strength', 'How long the trail is: 100% = about 80 ms.', slider('motionBlurStrength', 0.1, 1, 0.05, (v) => Math.round(v * 100) + '%'))] },
     { id: 'visuals', name: 'Visuals', icon: 'eye', cats: ['visual'], desc: 'The client\'s map visuals. F1 hides them while you play.',
       key: 'visualsOn', apply: 'reload',
       options: () => [
@@ -642,6 +641,9 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       value: () => 'OPEN', open: () => showTab('game') },
   ];
   const CATS = [['all', 'ALL'], ['enabled', 'ENABLED'], ['hud', 'HUD'], ['combat', 'COMBAT'], ['visual', 'VISUAL'], ['shop', 'SHOP'], ['performance', 'PERFORMANCE'], ['game', 'GAME']];
+  // SETTINGS > Grid: a second bar on the game's own Show Grid checkbox (a
+  // <label>, so the game takes the click as yours and the grid changes live).
+  const GRID_ROW = { id: 'set-grid', gameInput: 'showGrid' };
   const isToggle = (m) => !!(m.key || m.flip || m.gameInput);
   const isOn = (m) => (m.gameInput ? !!(gameInput(m) && gameInput(m).checked) : m.on ? m.on() : m.key ? !!state[m.key] : true);
   function flip(m) {
@@ -669,6 +671,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   }
   function repaintCards() {
     if (!ui) return;
+    paintBar(null, GRID_ROW);
     for (const c of cards) {
       paintBar(c.bar, c.m);
       c.node.classList.toggle('off', isToggle(c.m) && !isOn(c.m));
@@ -695,7 +698,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       b.lastChild.textContent = String(MODS.filter((m) => avail(m) && (f === 'all' ? true : f === 'enabled' ? isToggle(m) && isOn(m) : m.cats.includes(f))).length);
     }
   }
-  function setFilter(f) { filter = f; closeOptions(); applyFilter(); }
+  // A category, chip or search from another tab (GAME with the Shop open, say)
+  // goes back to the cards.
+  function toCards() { if (ui && ui.tab !== 'mods') showTab('mods'); }
+  function setFilter(f) { filter = f; toCards(); closeOptions(); applyFilter(); }
 
   function card(m) {
     const bar = (m.gameInput || m.gameLink)
@@ -889,7 +895,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           row('Menu Key', 'Opens and closes this menu. Click, then press any key (Escape cancels). Not used while you type in chat or a text box. ' + (isMac ? '⌘,' : 'Ctrl+,') + ' and Escape still work too.', keyBinder())),
         section('DISPLAY',
           row('Render Scaling', '100 = your screen\'s full resolution. Applies after a reload (the game sets it when the page loads).', slider('renderPct', 25, 100, 5, String, () => needs('reload')), true),
-          row('Grid', 'The game\'s map grid. Applies after a reload.', toggleShown('hideGrid', 'reload'), true)),
+          row('Grid', 'The game\'s map grid (the same switch as the Map Grid card). Applies right away.',
+            el('div', { class: 'slotbar', style: 'width:100%' }, el('slot', { name: 'gb-' + GRID_ROW.id })))),
         section('HUD',
           row('Edit HUD Layout', 'Move and resize the Stats box, the Ping / Updates readout and every Keystrokes part. Snaps to the edges, the centre and each other.',
             el('button', { class: 'mini', style: 'width:100%', onclick: editHud }, 'Edit HUD Layout')),
@@ -908,7 +915,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           row('Smooth Over Server Pauses', 'Other players and mobs glide between server updates over 0.26 s instead of 0.17 s, and keep gliding longer when an update is late. Only covers short pauses. Restart to apply.', toggle('smoothNet', 'restart'), true)),
         section('TROUBLESHOOTING',
           el('div', { class: 'info' }, 'Turn these off one at a time to find what causes a problem. Plain Mode overrides all of them.'),
-          row('Plain Mode', 'Plays exactly like the browser: no FPS unlock, no frame pacing, no resolution change, no visuals, no lighter UI, no ad blocker, no network monitor, no Escape menu, no in-canvas labels. Restart to apply.', toggle('plainMode', 'restart'), true),
+          row('Plain Mode', 'Plays exactly like the browser: no FPS unlock, no frame pacing, no resolution change, no visuals, no lighter UI, no ad blocker, no network monitor, no in-canvas labels. Escape still opens the client menu, with Switch to Client Mode. Restart to apply.', toggle('plainMode', 'restart'), true),
           row('FPS Unlock', 'Lifts the browser engine\'s 60 Hz / screen-refresh limit. Restart to apply.', toggle('fpsUnlock', 'restart'), true),
           row('Visuals', 'All of the client\'s map visuals at once. Reload to apply.', toggle('visualsOn', 'reload', () => repaintCards()), true),
           row('Network Monitor', 'Counts server messages for the Ping / Updates readout and the log (from outside the page). Applies right away.', toggle('netMonitor')))),
@@ -927,7 +934,12 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     const card = document.createElement('div');
     card.className = 'menuCard';
     card.slot = 'game';
-    card.style.cssText = 'position:relative;font-family:"Hammersmith One",sans-serif';
+    // Slotted into the menu, the card would take the menu's near-white text
+    // colour (Keys action names vanished on the white card), so it gets the
+    // page's own black back. flex-shrink 0: the card keeps its full height and
+    // the GAME tab scrolls it, instead of the card being squeezed to the tab's
+    // height and cutting off the Shop / Keys lists.
+    card.style.cssText = 'position:relative;flex-shrink:0;color:#000;font-family:"Hammersmith One",sans-serif';
     const style = document.createElement('style');
     style.textContent = '#mmc-settings-host > .menuCard > .menuView .viewBack{display:none}#mmc-settings-host > .menuCard .viewBody{max-height:none}' +
       '#mmc-settings-host > .menuCard > #settingsPopup{position:static;transform:none;width:auto;max-width:none;max-height:none;margin:0;padding:0;box-shadow:none;background:none;z-index:auto}' +
@@ -988,13 +1000,16 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     const cats = CATS.map(([f, label]) => el('button', { class: 'cat', 'data-f': f, onclick: () => setFilter(f) },
       el('span', {}, label.charAt(0) + label.slice(1).toLowerCase()), el('span', {}, '0')));
     const searchIn = el('input', { type: 'text', placeholder: 'Search mods', spellcheck: 'false' });
-    searchIn.addEventListener('input', () => { query = searchIn.value.trim().toLowerCase(); closeOptions(); applyFilter(); });
+    searchIn.addEventListener('input', () => { query = searchIn.value.trim().toLowerCase(); toCards(); closeOptions(); applyFilter(); });
     const searchBox = el('label', { class: 'search' }, icon('search', ''), searchIn);
     const empty = el('div', { class: 'empty', style: 'display:none' }, 'No mods match.');
     const grid = el('div', { class: 'grid' }, ...MODS.map(card));
     const gridPane = el('div', { class: 'pane on' },
       el('div', { class: 'tools' }, ...chips),
-      el('div', { class: 'scroll' }, grid, empty));
+      el('div', { class: 'scroll' },
+        // Plain Mode loads none of the mods: say so instead of showing switches that do nothing.
+        PLAIN ? el('div', { class: 'info', style: 'margin-bottom:12px' }, 'Plain Mode is on, so the client\'s mods are not loaded. Switch back with Escape > Switch to Client Mode (or SETTINGS > Plain Mode) and restart.') : '',
+        grid, empty));
     const optPane = el('div', { class: 'pane' });
     const sp = settingsPane();
     const setPane = el('div', { class: 'pane' }, sp.node);
@@ -1028,7 +1043,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     const backdrop = el('div', { class: 'backdrop', onclick: closeAll }, panel);
 
     // Escape menu
-    const escNote = el('div', { class: 'hint' }, 'Esc closes this menu.');
+    const escNote = el('div', { class: 'hint' }, PLAIN ? 'Plain Mode is on: the client changes nothing in the game. Esc closes this menu.' : 'Esc closes this menu.');
     const askText = el('p', {}, '');
     const askYes = el('button', { class: 'btn red' }, 'Leave');
     let askAction = null;
@@ -1038,12 +1053,14 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       el('div', { class: 'top' }, el('h1', {}, 'Menu'), el('button', { class: 'x', title: 'Resume', onclick: closeAll }, '×')),
       el('div', { class: 'list' },
         el('button', { class: 'btn primary', onclick: closeAll }, 'Resume'),
-        el('button', { class: 'btn blue', onclick: editHud }, 'Edit HUD Layout'),
+        PLAIN
+          ? el('button', { class: 'btn blue', onclick: () => ask('Turn Plain Mode off and restart in client mode? Your mods, HUD and FPS unlock come back.', 'Restart', () => { set('plainMode', false); ipcRenderer.send('mmc:restart'); }) }, 'Switch to Client Mode')
+          : el('button', { class: 'btn blue', onclick: editHud }, 'Edit HUD Layout'),
         el('div', { class: 'split' },
           el('button', { class: 'btn wood', onclick: () => { closeEsc(); showPanel('game'); } }, 'Game Settings'),
           el('button', { class: 'btn wood', onclick: () => { closeEsc(); showPanel('mods'); } }, 'Mod Menu')),
         el('div', { class: 'split' },
-          el('button', { class: 'btn red', onclick: () => ask('Leave this match and go back to the main menu? You lose this life\'s progress.', 'Leave Match', () => ipcRenderer.send('mmc:quit-match')) }, 'Quit Match'),
+          el('button', { class: 'btn red', 'data-match': '1', onclick: () => ask('Leave this match and go back to the main menu? You lose this life\'s progress.', 'Leave Match', () => ipcRenderer.send('mmc:quit-match')) }, 'Quit Match'),
           el('button', { class: 'btn', onclick: () => ask('Close MooMoo Client?', 'Quit to Desktop', () => ipcRenderer.send('mmc:quit-app')) }, 'Quit to Desktop')),
         (() => {
           const sb = /^sandbox\.moomoo\.io$/i.test(location.hostname);
@@ -1101,6 +1118,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   }
   function showEsc() {
     ensure();
+    // Quit Match only means something during a match (Plain Mode opens this on the main menu too).
+    for (const b of ui.esc.querySelectorAll('[data-match]')) b.style.display = inMatch ? '' : 'none';
     escOpen = true;
     ui.escBackdrop.classList.add('open');
     releaseInput();
@@ -1130,6 +1149,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (ui && t && t.id && MODS.some((m) => m.gameInput === t.id)) repaintCards();
+    // Keep hideGrid in step with the game's own grid switch: the client writes
+    // hideGrid into the game's storage at every load, so without this a grid
+    // turned on here (or in the game's menu) went off again after a reload.
+    if (t && t.id === 'showGrid' && state && !!state.hideGrid === !!t.checked) set('hideGrid', !t.checked);
   }, true);
   // Social / Shop Layout / Keys clicked on a card: the game opened its popup,
   // which is shown in the GAME tab.
@@ -1224,7 +1247,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         closeAll();
         return;
       }
-      if (!PLAIN && inMatch && !gameWantsEscape(e)) {
+      // Plain Mode has no gear on the main menu, so there Escape opens this
+      // menu on the main menu as well as in a match: it is the way back to
+      // client mode.
+      if ((inMatch || PLAIN) && !gameWantsEscape(e)) {
         e.preventDefault();
         e.stopImmediatePropagation();
         showEsc();

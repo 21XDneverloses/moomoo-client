@@ -177,6 +177,8 @@ const DEFAULTS = {
   reflectionStrength: 0.45,
   reflectionSpeed: 1,
   vignette: 0.6,          // dark screen edges, 0-1
+  motionBlur: false,      // moving things leave a short trail (Visuals)
+  motionBlurStrength: 0.5, // trail length, 0.1-1 (x 80 ms)
   aimLine: true,          // short line from your player towards the mouse
   autohitLabel: true,     // "Autohit" under your player, red while auto-gather is on
   hatNames: true,         // short names/colours for hats in the store
@@ -861,6 +863,8 @@ const PANEL_KEYS = {
   reflectionStrength: { type: 'number', min: 0, max: 1 },
   reflectionSpeed: { type: 'number', min: 0, max: 3 },
   vignette: { type: 'number', min: 0, max: 1 },
+  motionBlur: { type: 'boolean' },
+  motionBlurStrength: { type: 'number', min: 0.1, max: 1 },
   aimLine: { type: 'boolean' },
   autohitLabel: { type: 'boolean' },
   hatNames: { type: 'boolean' },
@@ -943,7 +947,7 @@ const PRESETS = {
     values: () => ({ hpMode: 'numbers', reloadDots: true, damageNumbers: true, aimLine: true, autohitLabel: true, keystrokes: true, netHud: true,
       shopMods: true, shopClickThrough: true, shopMiddleUnequip: true, shopPages: true, shopAimLock: true, smoothNet: true }) },
   Performance: { label: 'Performance', desc: 'Lighter menus, no reflections or vignette, fewer overlays, ads blocked.',
-    values: () => ({ lightUI: true, blockAds: true, riverReflections: false, vignette: 0, keystrokes: false, statsBox: false, hatNames: false, customMenu: false }) },
+    values: () => ({ lightUI: true, blockAds: true, riverReflections: false, vignette: 0, motionBlur: false, keystrokes: false, statsBox: false, hatNames: false, customMenu: false }) },
   Clean: { label: 'Clean', desc: 'Only the game and HP %: no stats, ping, keystrokes, aim line or labels.',
     values: () => ({ hpMode: 'percent', statsBox: false, netHud: false, keystrokes: false, aimLine: false, autohitLabel: false, reloadDots: false, damageNumbers: false, hideLeaderboard: false }) },
   Visual: { label: 'Visual', desc: 'Reflections, vignette, the custom main menu and hat names on.',

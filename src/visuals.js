@@ -52,6 +52,47 @@ module.exports = function visualsPage(initial) {
     onCfg((k) => { if (k === 'vignette') apply(); });
   });
 
+  // ---------- Motion blur ----------
+  // A copy of the last game frames laid right over the game's canvas: each
+  // game frame is blended into it as a fading average (time constant =
+  // strength x 80 ms, the same at any frame rate), so moving things leave a
+  // short trail. The copy stays on the graphics card (drawImage, no pixel
+  // read-back), runs from the once-per-game-frame hook at most 250 times a
+  // second, and only during a match.
+  // Stacking: the game's canvas is not positioned (it paints under every
+  // positioned element), and the game's own HUD (#gameUI, #netStats with its
+  // FPS / CPS / ping) is positioned with no z-index. So the copy is a
+  // positioned layer with no z-index placed FIRST in <body>: it paints above
+  // the canvas and under all of that HUD, and under the client's own layers
+  // (reflections, HP labels, vignette), which have a z-index.
+  whenGame((game) => {
+    let c = null, ctx = null, last = 0, fresh = true, rect = '';
+    const off = () => { if (c && c.style.display !== 'none') c.style.display = 'none'; fresh = true; };
+    const hooks = window[Symbol.for('mmc.frameHooks')] || (window[Symbol.for('mmc.frameHooks')] = new Set());
+    hooks.add(() => {
+      const s = Math.max(0, Math.min(1, Number(cfg.motionBlurStrength) || 0));
+      if (!cfg.motionBlur || !s || !shown || document.hidden || !game.width || !game.parentNode ||
+          !document.body.classList.contains('hud')) { off(); return; }
+      const now = performance.now(), dt = now - last;
+      if (dt < 4) return;
+      last = now;
+      if (!c) {
+        c = document.createElement('canvas');
+        c.id = 'mmBlur';
+        c.style.cssText = 'position:fixed;pointer-events:none;display:none;';
+        ctx = c.getContext('2d', { alpha: false });
+      }
+      if (document.body.firstChild !== c) document.body.prepend(c);
+      const r = game.getBoundingClientRect(), rs = r.left + ',' + r.top + ',' + r.width + ',' + r.height;
+      if (rs !== rect) { rect = rs; Object.assign(c.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); }
+      if (c.width !== game.width || c.height !== game.height) { c.width = game.width; c.height = game.height; fresh = true; }
+      ctx.globalAlpha = fresh ? 1 : 1 - Math.exp(-Math.min(dt, 100) / (s * 80));
+      try { ctx.drawImage(game, 0, 0); } catch (e) { off(); return; }
+      fresh = false;
+      if (c.style.display === 'none') c.style.display = '';
+    });
+  });
+
   // ---------- River reflections + screen-scan HP labels ----------
   // These read pixels from the game's WebGL canvas, which only holds a picture
   // right after the game has drawn, so the work runs from the app's
@@ -413,7 +454,7 @@ module.exports = function visualsPage(initial) {
   }
 
   // ---------- F1: show / hide all visual overlays ----------
-  const overlays = () => document.querySelectorAll('#mmVignette, #mmReflect, #mmHp, #mmAim, #mmGameData');
+  const overlays = () => document.querySelectorAll('#mmVignette, #mmReflect, #mmHp, #mmAim, #mmGameData, #mmBlur');
   const applyShown = () => { for (const n of overlays()) n.style.visibility = shown ? '' : 'hidden'; };
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'F1' && e.code !== 'F1') return;
