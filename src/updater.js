@@ -366,4 +366,4 @@ function start(opts) {
   setInterval(auto, CHECK_EVERY_MS);
 }
 
-module.exports = { start, check, newer, parseYml, listReleases, getState: () => state, FEED_URL };
+module.exports = { start, check, install, newer, parseYml, listReleases, getState: () => state, FEED_URL };

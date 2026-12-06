@@ -600,6 +600,24 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('F8 Cap', 'F8 switches to this cap and back.', capSelect('altCap', false)),
         row('FPS Unlock', 'Lifts the browser engine\'s 60 Hz / screen-refresh limit. Off = normal browser frame rate. Restart to apply.', toggle('fpsUnlock', 'restart'), true),
         row('FPS In Title Bar', '', toggle('showFps'))] },
+    { id: 'gpu-budget', name: 'GPU Budget', icon: 'gauge', cats: ['performance'], desc: 'How much of your graphics card No Limit may use.',
+      value: () => (state.gpuBudget || 85) + '%',
+      options: () => {
+        let learned = null;
+        try { learned = JSON.parse(localStorage.getItem('mmc_gpu1') || 'null'); } catch (e) { learned = null; }
+        const info = el('div', { class: 'info' });
+        const paint = () => {
+          const pct = state.gpuBudget || 85;
+          info.textContent = learned && learned.limit
+            ? `Measured limit: about ${learned.limit} FPS. No Limit runs at up to ${Math.round(learned.limit * pct / 100)} FPS (${pct}%).`
+            : 'Not measured yet: it is measured on the main menu a few seconds after the game opens. Until then No Limit stays at 2x your screen\'s refresh rate.';
+        };
+        paint();
+        return [
+          info,
+          row('GPU Budget', 'Only used with Match Cap No Limit. It sets the frame rate as a share of the most your graphics card can draw; lower leaves headroom and keeps the GPU cooler. It is a frame-rate target, not a hard GPU limit.',
+            slider('gpuBudget', 50, 95, 5, (v) => v + '%', paint))];
+      } },
     { id: 'light', name: 'Lighter UI', icon: 'feather', cats: ['performance'], desc: 'No animations, shadows or blur in the menus.',
       key: 'lightUI' },
     { id: 'ads', name: 'Ad Blocker', icon: 'shield', cats: ['performance'], desc: 'Blocks the game\'s ads (EasyList + EasyPrivacy).',

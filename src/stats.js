@@ -19,7 +19,7 @@ module.exports = function statsBox(initial) {
   let box = null, rows = null, timer = 0;
   const ROWS = [
     ['statsFrame', ['fps', 'frame', 'task']],
-    ['statsInput', ['input', 'auto']],
+    ['statsInput', ['input', 'delay', 'auto']],
     ['statsNet', ['net']],
     ['statsCpu', ['cpu', 'gpu', 'sys']],
     ['statsMem', ['mem']],
@@ -67,6 +67,11 @@ module.exports = function statsBox(initial) {
     text('frame', `Frame    ${n(s.frameMs, 2)} ms`);
     text('task', `Longest  task ${n(s.longMax)} ms · wait ${n(s.taskMax)} ms`);
     text('input', `Input    ${n(s.moves)} moves/s · held ${s.held ? 'yes' : 'no'}${s.coalesced ? ' · batched ' + s.coalesced : ''}`);
+    // Click / key press -> end of the next game frame (last second with input,
+    // kept up to 10 s). "queue" = how long before the page even saw it.
+    text('delay', s.inAt && performance.now() - s.inAt < 10000
+      ? `Delay    input ${n(s.inAvg, 1)} ms avg · ${n(s.inMax, 1)} max · queue ${n(s.inQueue, 1)}`
+      : 'Delay    input – (click or press a key)');
     text('auto', `Auto     yield L${n(s.yieldLvl)} · batch L${n(s.batchLvl)}${s.autoWhy ? ' (' + s.autoWhy + ')' : ''} · floor ${n(s.refresh)} Hz`);
     text('net', `Net      ping ${s.ping == null ? '–' : s.ping} ms · ${n(s.ups)} upd/s`);
     text('cpu', `CPU app  ${n(y.appCores, 2)} cores (${n(y.appPct)}%) · page ${n(y.pageCores, 2)}`);

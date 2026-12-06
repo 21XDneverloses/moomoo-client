@@ -95,7 +95,7 @@ function updLine(u) {
     case 'checking': return ['busy', 'Checking for updates…'];
     case 'none': return ['ok', 'Up to date · v' + u.version];
     case 'downloading': return ['busy', 'Downloading ' + u.latest + (u.progress ? ' · ' + Math.round(u.progress * 100) + '%' : '') + '…'];
-    case 'ready': return ['ok', 'Version ' + u.latest + ' is ready'];
+    case 'ready': return ['busy', info.gameOpen || cfg.autoUpdate === false ? 'Version ' + u.latest + ' is ready' : 'Installing ' + u.latest + '… the client restarts by itself'];
     case 'available': return ['ok', 'Version ' + u.latest + ' is available'];
     case 'beta': return ['warn', 'Beta ' + u.latest + ' available'];
     case 'pinned': return ['warn', 'Pinned to v' + u.version + ' · automatic updates paused'];

@@ -144,6 +144,7 @@ if (!gotLock) {
 // ---- Settings (saved to config.json in the app's data folder) ----
 const DEFAULTS = {
   configVersion: 7,
+  gpuBudget: 85,     // Unlimited runs at this % of the GPU limit measured in the lobby
   fpsCap: IS_WIN10 ? 240 : 120,   // cap while playing; 0 = unlimited; default 120 = a healthy middle, an exact multiple of a 60 Hz screen (Windows 10 starts at 240, see above)
   lobbyCap: 60,       // cap on the main menu and death screen
   altCap: 60,         // what F8 switches to
@@ -442,7 +443,7 @@ function updateTitle() {
 }
 
 function pushCap() {
-  if (win) win.webContents.send('mmc:cap', activeCap());
+  if (win) win.webContents.send('mmc:cap', activeCap(), inMatch, usingAltCap);
   updateTitle();
   buildMenu();
 }
@@ -797,13 +798,13 @@ function groups() {
 }
 const groupsLine = () => Object.entries(groups()).map(([k, v]) => `${k}=${v ? 1 : 0}`).join(' ');
 
-// The page forgets the FPS limit it learned (Stall Guard / No Limit) whenever
-// this changes: a new version, or a different graphics backend / GPU choice.
-const pacerTag = () => `${app.getVersion()}|${GPU_BACKEND}|${!PLAIN_AT_LAUNCH && EARLY.gpuHighPerf !== false ? 1 : 0}`;
+// The page forgets the GPU limit it measured for No Limit whenever this
+// changes: render %, graphics backend or GPU choice. It is kept across updates.
+const pacerTag = () => `${config.renderPct}|${GPU_BACKEND}|${!PLAIN_AT_LAUNCH && EARLY.gpuHighPerf !== false ? 1 : 0}`;
 ipcMain.on('mmc:config', (e) => {
   const g = groups();
   e.returnValue = { ...config, renderScale: g.dprOverride ? renderScale() : 0, activeCap: activeCap(), groups: g, refreshHz: refreshHz(),
-    autoMax: IS_WIN10 ? 500 : 2000, pacerTag: pacerTag() };
+    autoMax: IS_WIN10 ? 500 : 2000, pacerTag: pacerTag(), inMatch, altInUse: usingAltCap };
 });
 ipcMain.on('mmc:restart', () => { app.relaunch(); app.exit(0); });
 ipcMain.on('mmc:gpu-info', (e) => { e.returnValue = gpuSummary ? { ...gpuSummary, platform: process.platform } : { platform: process.platform }; });
@@ -826,6 +827,7 @@ ipcMain.on('mmc:quit-app', () => { logLine('quit-app'); app.quit(); });
 // ---- In-game settings panel ----
 const PANEL_KEYS = {
   fpsCap: { type: 'number', min: 0, max: 2000 },
+  gpuBudget: { type: 'number', min: 50, max: 95, int: true },
   lobbyCap: { type: 'number', min: 0, max: 2000 },
   altCap: { type: 'number', min: 1, max: 2000 },
   renderPct: { type: 'number', min: 25, max: 100 },
@@ -1124,9 +1126,23 @@ function startGame(link, mode) {
     if (!HIDDEN_TEST) { win.show(); win.focus(); }
   } else {
     createWindow();
-    win.on('closed', () => { if (launcher && !launcher.isDestroyed() && config.showLauncher !== false) { launcher.show(); launcher.focus(); } });
+    win.on('closed', () => {
+      if (launcher && !launcher.isDestroyed() && config.showLauncher !== false) { launcher.show(); launcher.focus(); }
+      setTimeout(autoInstallIfIdle, 1000);   // an update that came in during play
+    });
   }
   if (launcher && !launcher.isDestroyed()) launcher.hide();
+}
+// Updates install by themselves: a downloaded update is installed (and the
+// client restarted) right away while only the launcher is open, or as soon as
+// the game window closes. A running game is never interrupted.
+function autoInstallIfIdle() {
+  if (config.autoUpdate === false || HIDDEN_TEST) return;
+  const updater = require('./updater');
+  if (updater.getState().state !== 'ready') return;
+  if (win && !win.isDestroyed()) return;
+  logLine(`update auto-install ${updater.getState().latest}`);
+  updater.install();
 }
 ipcMain.on('launcher:play', (_e, link, mode) => startGame(typeof link === 'string' && link.length < 300 ? link : null, mode === 'sandbox' ? 'sandbox' : 'normal'));
 ipcMain.on('launcher:window', (e, what) => {
@@ -1170,6 +1186,7 @@ if (gotLock) app.whenReady().then(async () => {
     setConfig: (k, v) => { config[k] = v; saveConfig(); },
     send: (s) => {
       for (const w of [win, launcher]) if (w && !w.isDestroyed()) w.webContents.send('mmc:update', s);
+      if (s.state === 'ready') setTimeout(autoInstallIfIdle, 1500);
     },
     log: logLine,
   });
