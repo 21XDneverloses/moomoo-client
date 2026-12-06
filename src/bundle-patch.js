@@ -1,0 +1,136 @@
+'use strict';
+
+// OPT-IN game-script patches (each its own setting, default off, restart to
+// apply). The game's script is rewritten as it loads (main.js hands it to this
+// file); each patch looks for specific code and, if it is not found (the game
+// was updated), changes nothing and the client keeps working normally.
+//
+//  hp      "Labels in the game's canvas": the HP labels (%, or numbers) are
+//          drawn inside the game's own frame with its own text renderer, right
+//          after it fills a health bar. Players and mobs / animals share one
+//          bar loop; bosses have their own big bar at the top (applied.boss).
+//  fx      "Reload dots and damage numbers in the game's canvas": your weapon
+//          reload dots (drawn with the game's own circle drawing, beside your
+//          bar) and the floating damage numbers (drawn with its text renderer
+//          after its own floating text), from the numbers the client reads.
+//  skip    "Skip redraws when idle": the game's loop skips drawing a frame
+//          while nothing has changed (no input, no server message for 300 ms),
+//          at most 100 ms in a row. Time is not lost (the game's clock only
+//          moves when it draws).
+//  smooth  "Smooth over server pauses": other players and mobs are moved
+//          between server updates over 260 ms instead of 170 ms, and keep
+//          gliding up to 1.5x as long before stopping, so a late server update
+//          is a glide and not a freeze-and-jump. You are not delayed.
+//
+// These change the game's code. The game checks its own functions and reports
+// changes to its server, which can then stop sending you updates (freeze).
+// That is why every one is an off-by-default setting, and nothing here
+// pretends to be unmodified.
+
+const BAR_FILL = /(\w+)\.fillRoundRect\((\w+)\.x-(\w+)-(\w+)\.healthBarWidth,\2\.y-(\w+)\+\2\.scale\+\4\.nameY\+\4\.healthBarPad,\4\.healthBarWidth\*2\*\(\2\.health\/\2\.maxHealth\),17-\4\.healthBarPad\*2,7\)/g;
+const TEXT_API = /(\w+)\.text\(\w+\.chatMessage,/;
+// The boss bar: function X(ctx, boss, width, outline, boxes, renderer) {... ctx.fillRoundRect(left, top, max(0, w * (boss.health / boss.maxHealth)), 18, 9)}
+const BOSS_FILL = /function \w+\((\w+),(\w+),\w+,\w+,\w+,(\w+)\)\{[^]{0,1400}?\1\.fillRoundRect\((\w+),(\w+),Math\.max\(0,(\w+)\*\(\2\.health\/\2\.maxHealth\)\),18,9\)/g;
+const LOOP = /function (\w+)\(\)\{(\w+)=Date\.now\(\),(\w+)=\2-(\w+),\4=\2,(\w+)\(\),(\w+)\(\),requestAnimFrame\(\1\)\}/g;
+const CIRCLE = /function (\w+)\(\w+,\w+,\w+,(\w+),\w+,\w+\)\{if\(\2=\2\|\|(\w+),\2===\3\)\{\3\.circle\(/;
+const FLOAT_UPDATE = /(\w+)\.update\((\w+),(\w+),(\w+),(\w+)\);for\(var \w+=0;\w+<\w+\.length;\+\+\w+\)if\(\w+=\w+\[\w+\],\w+\.visible&&\w+\.chatCountdown>0\)/;
+const INTERP = /(\w+)\.settle\?1:1\.7,\1\.dt\/170/g;
+
+function preamble(o, applied) {
+  let s = '(function(){';
+  if (applied.hp) {
+    s += 'window.__mmcHpHooked=true;window.__mmcHpMode=' + JSON.stringify(o.mode || 'none') + ';' +
+      "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='cfg'&&d.key==='hpMode')window.__mmcHpMode=d.value;});" +
+      'window.__mmcHpDraw=function(r,p,x,y){var m=window.__mmcHpMode,t=null;' +
+      "if(m==='percent')t=p.maxHealth>0?Math.round(p.health/p.maxHealth*100)+'%':null;else if(m==='numbers')t=String(Math.round(p.health));" +
+      "if(t!=null)r.text(t,x,y,20,{color:'#fff'});};";
+  }
+  if (applied.fx) {
+    s += 'window.__mmcFxHooked=true;window.__mmcRel=' + (o.reloadDots ? 'true' : 'false') + ';window.__mmcDmg=' + (o.damageNumbers ? 'true' : 'false') + ';' +
+      "addEventListener('message',function(e){var d=e.data;if(e.source!==window||!d||d.__mmc!=='cfg')return;if(d.key==='reloadDots')window.__mmcRel=!!d.value;else if(d.key==='damageNumbers')window.__mmcDmg=!!d.value;});" +
+      // reload dots beside your own bar: dark while that weapon reloads
+      'window.__mmcDotsDraw=function(A,ue,p,x,y){var s=window.__mmcSelf;if(!window.__mmcRel||!s||!s.alive||p.sid!==s.sid||!s.weapons)return;' +
+      'var n=performance.now();for(var i=0;i<2;i++){var w=s.weapons[i];if(w==null)continue;' +
+      'var left=(s.reloads[w]||0)-((w===s.weaponIndex&&s.buildIndex<0)?Math.max(0,n-s.reloadAt):0);' +
+      "A.strokeStyle='#3d3f42';A.lineWidth=2;A.fillStyle=left>0?'#3d3f42':(i===0?'#3399ff':'#ff69b4');ue(x+(i===0?-12:12),y-10,5);}};" +
+      // floating damage / heal numbers (the client keeps the list)
+      'window.__mmcFloatDraw=function(r,c,l){if(!window.__mmcDmg)return;var f=window.__mmcFloating;if(!f||!f.length)return;var n=performance.now();' +
+      'for(var i=0;i<f.length;i++){var t=f[i],a=n-t.at;if(a>500||a<0)continue;var sz=a<25/.7?50+.7*a:Math.max(50,100-.7*a);' +
+      "r.text(t.value,t.x-c,t.y-.18*a-l,sz,{color:t.color,outline:'#3d3f42',outlineWidth:10});}};";
+  }
+  if (applied.skip) {
+    // anything the player does, or the server sends, counts as activity
+    s += 'var act=performance.now(),st=window.__mmcSkipStats={skipped:0,drawn:0};' +
+      "var bump=function(){act=performance.now();};['keydown','keyup','mousedown','mouseup','mousemove','wheel','touchstart','touchmove'].forEach(function(t){addEventListener(t,bump,{capture:true,passive:true});});" +
+      "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='net'&&d.count>0)bump();});" +
+      'window.__mmcSkip=function(ve){var n=performance.now();' +
+      "if(ve>=100||n-act<300||!document.body||!document.body.classList.contains('hud')){st.drawn++;return false;}" +
+      'st.skipped++;return true;};';
+  }
+  if (applied.smooth) {
+    s += 'window.__mmcSelfSid=null;window.__mmcWin=260;window.__mmcExt=1.5;';
+  }
+  return s + '})();\n';
+}
+
+// o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth } -> { text, patched, applied: {hp, boss, fx, skip, smooth} }
+function patchBundle(text, o) {
+  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false };
+  if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
+  o = o || {};
+  // collect edits as [index, deleteLength, insertText], applied from the end
+  const edits = [];
+  if (o.hp) {
+    const t = TEXT_API.exec(text), m = [...text.matchAll(BAR_FILL)];
+    if (t && m.length === 1) {
+      const [full, , p, c, E, l] = m[0];
+      edits.push([m[0].index + full.length, 0, ',window.__mmcHpDraw(' + t[1] + ',' + p + ',' + p + '.x-' + c + ',' + p + '.y-' + l + '+' + p + '.scale+' + E + '.nameY+11.5)']);
+      applied.hp = true;
+      // the boss bar (label centred on it), only if that function is found exactly once
+      const b = [...text.matchAll(BOSS_FILL)];
+      if (b.length === 1) {
+        const [full, ctx, boss, rend, left, top, w] = b[0];
+        void ctx;
+        edits.push([b[0].index + full.length, 0, ',' + rend + '&&window.__mmcHpDraw(' + rend + ',' + boss + ',' + left + '+' + w + '/2,' + top + '+9)']);
+        applied.boss = true;
+      }
+    }
+  }
+  if (o.fx) {
+    // 1) the dots, right after the bar fill (same spot as the HP label)
+    const t = TEXT_API.exec(text), m = [...text.matchAll(BAR_FILL)], u = CIRCLE.exec(text), f = FLOAT_UPDATE.exec(text);
+    if (t && m.length === 1 && u && f) {
+      const [full, A, p, c, E, l] = m[0];
+      edits.push([m[0].index + full.length, 0, ',window.__mmcDotsDraw(' + A + ',' + u[1] + ',' + p + ',' + p + '.x-' + c + ',' + p + '.y-' + l + '+' + p + '.scale+' + E + '.nameY)']);
+      // 2) the damage numbers, right before the game updates its own floating text
+      edits.push([f.index, 0, 'window.__mmcFloatDraw&&window.__mmcFloatDraw(' + t[1] + ',' + f[4] + ',' + f[5] + '),']);
+      applied.fx = true;
+    }
+  }
+  if (o.skip) {
+    const m = [...text.matchAll(LOOP)];
+    if (m.length === 1) {
+      const [full, fn, dt, ve, b0, draw, fps] = m[0];
+      edits.push([m[0].index, full.length, 'function ' + fn + '(){' + dt + '=Date.now(),' + ve + '=' + dt + '-' + b0 + ',window.__mmcSkip&&window.__mmcSkip(' + ve + ')?0:(' + b0 + '=' + dt + ',' + draw + '()),' + fps + '(),requestAnimFrame(' + fn + ')}']);
+      applied.skip = true;
+    }
+  }
+  if (o.smooth) {
+    const m = [...text.matchAll(INTERP)];
+    if (m.length === 1) {
+      const p = m[0][1];
+      edits.push([m[0].index, m[0][0].length, p + '.settle?1:(' + p + '.sid===window.__mmcSelfSid?1.7:window.__mmcExt),' + p + '.dt/(' + p + '.sid===window.__mmcSelfSid?170:window.__mmcWin)']);
+      applied.smooth = true;
+    }
+  }
+  if (!edits.length) return { text, patched: false, applied };
+  edits.sort((a, b) => b[0] - a[0]);
+  let out = text;
+  for (const [i, del, ins] of edits) out = out.slice(0, i) + ins + out.slice(i + del);
+  return { text: preamble(o, applied) + out, patched: true, applied };
+}
+
+// kept for the older name
+const patchHpBundle = (text, mode) => patchBundle(text, { hp: true, mode });
+
+module.exports = { patchBundle, patchHpBundle };

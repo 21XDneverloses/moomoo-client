@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, ipcMain, shell, session, screen, powerMonitor } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, session, screen, powerMonitor, net } = require('electron');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
@@ -65,7 +65,7 @@ if (!PLAIN_AT_LAUNCH) {
 }
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
-const HIDDEN_TEST = !!(process.env.MMC_INPUT_TEST || process.env.MMC_UI_TEST || process.env.MMC_SHOT);
+const HIDDEN_TEST = !!(process.env.MMC_INPUT_TEST || process.env.MMC_UI_TEST || process.env.MMC_SHOT || process.env.MMC_MENU_TEST);
 const GAME_URL = process.env.MMC_URL || 'https://moomoo.io/';
 const SANDBOX_URL = 'https://sandbox.moomoo.io/';   // moomoo.io's own sandbox servers
 const ALLOWED_HOST = /(^|\.)moomoo\.io$/i;
@@ -143,8 +143,8 @@ if (!gotLock) {
 
 // ---- Settings (saved to config.json in the app's data folder) ----
 const DEFAULTS = {
-  configVersion: 5,
-  fpsCap: IS_WIN10 ? 240 : 0,   // cap while playing; 0 = unlimited (Windows 10 starts at 240, see above)
+  configVersion: 7,
+  fpsCap: IS_WIN10 ? 240 : 120,   // cap while playing; 0 = unlimited; default 120 = a healthy middle, an exact multiple of a 60 Hz screen (Windows 10 starts at 240, see above)
   lobbyCap: 60,       // cap on the main menu and death screen
   altCap: 60,         // what F8 switches to
   renderPct: 100,     // render scaling, % of the screen's full resolution
@@ -155,6 +155,10 @@ const DEFAULTS = {
   // Visuals (from the Performance + Visuals userscript); all apply live.
   // None of them replace any browser or game function (the game reports
   // that to its server, which then freezes you).
+  fxInCanvas: true,      // always on (7): reload dots + damage numbers drawn inside the game's own frame (bundle-patch.js)
+  skipIdle: false,       // OPT-IN (restart): the game's loop skips drawing while nothing changes (bundle-patch.js)
+  smoothNet: false,      // OPT-IN (restart): other players / mobs glide through server pauses (bundle-patch.js)
+  hpInCanvas: true,      // always on (7): HP labels drawn inside the game's own frame by rewriting its script as it loads (bundle-patch.js)
   hpMode: 'percent',     // labels on health bars: 'none' | 'numbers' (exact, game data) | 'percent' (screen read)
   reloadDots: false,     // your weapons' reload dots (game data)
   autoUpdate: true,      // check for and download client updates
@@ -163,7 +167,8 @@ const DEFAULTS = {
   showLauncher: true,    // open the launcher first (off = straight into the game)
   customMenu: true,      // restyled main menu (CSS only)
   damageNumbers: false,  // floating damage numbers (game data)
-  // KEYSTROKES overlay parts (live)
+  // KEYSTROKES overlay: master switch (live), then each part
+  keystrokes: true,
   ksKeys: true, ksMods: true, ksMouse: true, ksStats: true, ksScroll: true, ksDial: true, ksHistory: true,
   hpLabelOffset: 18,      // HP label distance below the bar, px
   hpScanEvery: 3,         // scan for bars every N visual ticks (~60 per second)
@@ -192,6 +197,12 @@ const DEFAULTS = {
   hudLayout: {},          // HUD editor: { moduleId: { x, y, s } } (x / y = 0-1 of the free space, s = scale)
   hudSnap: true,          // HUD editor snaps to edges, centre lines and other modules
   // SHOP (from the Invisible Hat Shop userscript), each live
+  shopMods: true,        // the Shop card's master switch (sub-settings kept)
+  menuKey: 'ShiftRight',  // key that opens / closes the mod menu (a KeyboardEvent.code)
+  // PROFILES (like Lunar Client): the active profile's settings are the
+  // settings above; the others are kept here as { name: { key: value } }.
+  activeProfile: 'Default',
+  profiles: {},
   shopClear: false, shopNoNames: false, shopPages: false, shopClickThrough: false, shopAimLock: false, shopMiddleUnequip: false,
   startRes: true,         // "Start with 100 resources": the game's own follow-unlock flag (localStorage moofoll)
   zoom: 100,              // page zoom, % (25-300), like the browser's Ctrl +/-
@@ -232,6 +243,12 @@ function loadConfig() {
     const movedBackend = saved.gpuBackend !== undefined && saved.gpuBackend !== 'auto';
     if (movedBackend) logLine(`gpuBackend ${saved.gpuBackend} -> auto (Vulkan / OpenGL removed)`);
     saved.gpuBackend = 'auto';
+    // 1.0.14: the default cap is now a healthy middle (120); No Limit (0) and caps above 240 move to it once (the user can set them back).
+    if ((saved.configVersion || 0) < 6 && !IS_WIN10 && (saved.fpsCap === 0 || saved.fpsCap > 240)) saved.fpsCap = 120;
+    // 7: HP labels, reload dots and damage numbers are always drawn in the
+    // game's own canvas (no setting any more); Plain Mode still turns it off.
+    saved.hpInCanvas = true;
+    saved.fxInCanvas = true;
     saved.configVersion = DEFAULTS.configVersion;
     config = { ...DEFAULTS, ...saved };
     if (movedBackend) saveConfig();
@@ -301,6 +318,33 @@ async function loadBlocker() {
     console.error('Ad blocker lists unavailable, using the built-in list:', e.message);
     blocker = null;
   }
+}
+
+// "Labels in the game's canvas" (always on unless Plain Mode or Visuals are
+// off): the game's script is rewritten as it loads (see bundle-patch.js); if
+// the code it looks for is missing, the page overlay draws them instead. Only moomoo.io scripts that hold
+// the health-bar code are touched; everything else passes through unchanged.
+const patchedBundles = new Map();
+function installBundlePatch() {
+  const canvasFx = config.visualsOn !== false;
+  if (!(canvasFx || config.skipIdle || config.smoothNet) || config.plainMode) return;
+  const { patchBundle } = require('./bundle-patch');
+  session.defaultSession.protocol.handle('https', async (request) => {
+    const res = await net.fetch(request, { bypassCustomProtocolHandlers: true });
+    try {
+      const u = new URL(request.url);
+      if (!/(^|\.)moomoo\.io$/.test(u.hostname) || !/\.js$/.test(u.pathname) || !res.ok) return res;
+      let hit = patchedBundles.get(request.url);
+      if (!hit) {
+        const out = patchBundle(await res.text(), { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet });
+        hit = out;
+        patchedBundles.set(request.url, hit);
+        logLine(`hp-in-canvas ${u.pathname} ${out.patched ? 'patched ' + JSON.stringify(out.applied) : 'not patched (code not found or not the game script)'}`);
+      }
+      if (!hit.patched) return new Response(hit.text, { status: res.status, headers: { 'content-type': res.headers.get('content-type') || 'text/javascript' } });
+      return new Response(hit.text, { status: res.status, headers: { 'content-type': res.headers.get('content-type') || 'text/javascript', 'cache-control': 'no-store' } });
+    } catch (e) { logLine('hp-in-canvas error ' + e.message); return res; }
+  });
 }
 
 const adsOn = () => !!config.blockAds && !config.plainMode;
@@ -746,12 +790,17 @@ const PANEL_KEYS = {
   blockAds: { type: 'boolean' },
   netHud: { type: 'boolean' },
   hpMode: { type: 'string', values: ['none', 'numbers', 'percent'] },
+  hpInCanvas: { type: 'boolean' },
+  fxInCanvas: { type: 'boolean' },
+  skipIdle: { type: 'boolean' },
+  smoothNet: { type: 'boolean' },
   reloadDots: { type: 'boolean' },
   autoUpdate: { type: 'boolean' },
   betaChannel: { type: 'boolean' },
   showLauncher: { type: 'boolean' },
   customMenu: { type: 'boolean' },
   damageNumbers: { type: 'boolean' },
+  keystrokes: { type: 'boolean' },
   ksKeys: { type: 'boolean' },
   ksMods: { type: 'boolean' },
   ksMouse: { type: 'boolean' },
@@ -787,6 +836,8 @@ const PANEL_KEYS = {
   zoom: { type: 'number', min: 25, max: 300, int: true },
   hudLayout: { type: 'object' },
   startRes: { type: 'boolean' },
+  shopMods: { type: 'boolean' },
+  menuKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
   shopClear: { type: 'boolean' },
   shopNoNames: { type: 'boolean' },
   shopPages: { type: 'boolean' },
@@ -809,25 +860,128 @@ function cleanLayout(v) {
   return out;
 }
 ipcMain.on('mmc:settings', (e) => { e.returnValue = { ...config }; });
-ipcMain.on('mmc:set', (_e, key, value) => {
+// One setting from the menu (or a profile / preset): checked, saved, handed to the page.
+function applySetting(key, value, save = true) {
   const spec = PANEL_KEYS[key];
-  if (!spec || typeof value !== spec.type) return;
-  if (spec.values && !spec.values.includes(value)) return;
-  if (key === 'hudLayout') { value = cleanLayout(value); if (!value) return; }
-  if (key === 'zoom') { if (Number.isFinite(value)) setZoom(value); return; }
+  if (!spec || typeof value !== spec.type) return false;
+  if (spec.values && !spec.values.includes(value)) return false;
+  if (spec.pattern && !spec.pattern.test(value)) return false;
+  if (key === 'hudLayout') { value = cleanLayout(value); if (!value) return false; }
+  if (key === 'zoom') { if (!Number.isFinite(value)) return false; setZoom(value); return true; }
   if (spec.type === 'number') {
-    if (!Number.isFinite(value)) return;
+    if (!Number.isFinite(value)) return false;
     value = Math.max(spec.min, Math.min(spec.max, value));
     if (spec.int || key === 'renderPct' || key.endsWith('Cap')) value = Math.round(value);
   }
   config[key] = value;
-  saveConfig();
-  // Hand the new value to the page so it applies without a reload.
+  if (save) saveConfig();
   if (win && !win.isDestroyed()) win.webContents.send('mmc:cfg', key, value);
   if (launcher && !launcher.isDestroyed()) launcher.webContents.send('mmc:cfg', key, value);
   if (key === 'blockAds' || key === 'plainMode') applyAdBlocking();
   if (key === 'netMonitor' || key === 'plainMode') applyNetMonitor();
   if (key === 'showFps') updateTitle();
+  return true;
+}
+
+// ---- Profiles + presets ----
+// App-wide switches stay out of profiles (updates, launcher, Plain Mode,
+// GPU, the always-on canvas hooks, the menu key).
+const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey']);
+const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
+const RESTART_KEYS = ['skipIdle', 'smoothNet', 'fpsUnlock'];
+const RELOAD_KEYS = ['visualsOn', 'renderPct', 'hideGrid'];
+const PRESETS = {
+  Default: { label: 'Client Defaults', desc: 'Every setting back to how the client starts.', values: () => Object.fromEntries(PROFILE_KEYS().map((k) => [k, DEFAULTS[k]])) },
+  PvP: { label: 'PvP', desc: 'Exact HP numbers, reload dots, damage numbers, aim line, keystrokes, the fast shop tweaks and smoothing.',
+    values: () => ({ hpMode: 'numbers', reloadDots: true, damageNumbers: true, aimLine: true, autohitLabel: true, keystrokes: true, netHud: true,
+      shopMods: true, shopClickThrough: true, shopMiddleUnequip: true, shopPages: true, shopAimLock: true, smoothNet: true }) },
+  Performance: { label: 'Performance', desc: 'Lighter menus, no reflections or vignette, fewer overlays, ads blocked.',
+    values: () => ({ lightUI: true, blockAds: true, riverReflections: false, vignette: 0, keystrokes: false, statsBox: false, hatNames: false, customMenu: false }) },
+  Clean: { label: 'Clean', desc: 'Only the game and HP %: no stats, ping, keystrokes, aim line or labels.',
+    values: () => ({ hpMode: 'percent', statsBox: false, netHud: false, keystrokes: false, aimLine: false, autohitLabel: false, reloadDots: false, damageNumbers: false, hideLeaderboard: false }) },
+  Visual: { label: 'Visual', desc: 'Reflections, vignette, the custom main menu and hat names on.',
+    values: () => ({ visualsOn: true, riverReflections: true, reflectionStrength: 0.6, vignette: 0.6, customMenu: true, hatNames: true, lightUI: false }) },
+};
+const PROFILE_NAME = /^[^\u0000-\u001f<>]{1,24}$/;
+const cleanName = (n) => (typeof n === 'string' && !/^(__proto__|constructor|prototype)$/.test(n.trim()) ? n.trim() : '');
+function snapshot() { const o = {}; for (const k of PROFILE_KEYS()) if (config[k] !== undefined) o[k] = config[k]; return o; }
+// Apply a set of values; returns what will only apply after a reload / restart.
+function applyValues(values) {
+  const changed = [];
+  for (const [k, v] of Object.entries(values || {})) {
+    if (!PROFILE_KEYS().includes(k)) continue;
+    if (JSON.stringify(config[k]) === JSON.stringify(v)) continue;
+    if (applySetting(k, v, false)) changed.push(k);
+  }
+  saveConfig();
+  pushCap();
+  return { changed, needs: changed.some((k) => RESTART_KEYS.includes(k)) ? 'restart' : changed.some((k) => RELOAD_KEYS.includes(k)) ? 'reload' : null };
+}
+function profileInfo(extra) {
+  if (!config.profiles || typeof config.profiles !== 'object') config.profiles = {};
+  const names = [...new Set([config.activeProfile || 'Default', ...Object.keys(config.profiles)])].sort((a, b) => a.localeCompare(b));
+  return { active: config.activeProfile || 'Default', names, presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label, desc: p.desc })), ...extra };
+}
+ipcMain.on('mmc:profiles', (e) => { e.returnValue = profileInfo(); });
+ipcMain.on('mmc:profile', (e, action, a, b) => {
+  const fail = (error) => { e.returnValue = profileInfo({ error }); };
+  if (!config.profiles || typeof config.profiles !== 'object') config.profiles = {};
+  const active = config.activeProfile || 'Default';
+  const name = cleanName(a);
+  const exists = (n) => n === active || Object.prototype.hasOwnProperty.call(config.profiles, n);
+  let res = {};
+  if (action === 'create' || action === 'duplicate') {
+    // new profile from the current settings (create) or from another one (duplicate a -> b)
+    const to = cleanName(action === 'create' ? a : b);
+    if (!PROFILE_NAME.test(to)) return fail('Use 1-24 letters for the name.');
+    if (exists(to)) return fail('There is already a profile called ' + to + '.');
+    if (Object.keys(config.profiles).length >= 30) return fail('That\'s the most profiles (30).');
+    const from = action === 'create' || name === active ? snapshot() : { ...config.profiles[name] };
+    config.profiles[active] = snapshot();
+    delete config.profiles[to];
+    config.profiles[to] = from;
+    config.activeProfile = to;
+    res = applyValues(from);
+    delete config.profiles[to];
+  } else if (action === 'switch') {
+    if (!exists(name)) return fail('No profile called ' + name + '.');
+    if (name !== active) {
+      config.profiles[active] = snapshot();
+      const vals = config.profiles[name] || {};
+      config.activeProfile = name;
+      delete config.profiles[name];
+      res = applyValues(vals);
+    }
+  } else if (action === 'rename') {
+    const to = cleanName(b);
+    if (!exists(name)) return fail('No profile called ' + name + '.');
+    if (!PROFILE_NAME.test(to)) return fail('Use 1-24 letters for the name.');
+    if (to !== name && exists(to)) return fail('There is already a profile called ' + to + '.');
+    if (name === active) config.activeProfile = to;
+    else { config.profiles[to] = config.profiles[name]; if (to !== name) delete config.profiles[name]; }
+  } else if (action === 'delete') {
+    if (!exists(name)) return fail('No profile called ' + name + '.');
+    const others = Object.keys(config.profiles).filter((n) => n !== active);
+    if (name === active) {
+      if (!others.length) return fail('This is your only profile.');
+      const next = others.sort((x, y) => x.localeCompare(y))[0];
+      const vals = config.profiles[next] || {};
+      config.activeProfile = next;
+      delete config.profiles[next];
+      res = applyValues(vals);
+    } else delete config.profiles[name];
+  } else if (action === 'preset') {
+    const p = PRESETS[a];
+    if (!p) return fail('No preset called ' + a + '.');
+    res = applyValues(p.values());
+  } else return fail('Unknown action.');
+  saveConfig();
+  logLine(`profile ${action} ${name || a || ''} -> active ${config.activeProfile}${res.changed ? ' (' + res.changed.length + ' changed)' : ''}`);
+  e.returnValue = profileInfo({ needs: res.needs || null, changed: res.changed || [] });
+});
+
+ipcMain.on('mmc:set', (_e, key, value) => {
+  if (!applySetting(key, value)) return;
   pushCap(); // also rebuilds the menu
 });
 ipcMain.on('mmc:reload', () => { if (win) win.webContents.reload(); });
@@ -955,12 +1109,14 @@ if (gotLock) app.whenReady().then(async () => {
   logLine(`platform ${process.platform} ${process.arch} os=${require('os').release()}${IS_WIN ? ` winBuild=${WIN_BUILD} win10=${IS_WIN10 ? 1 : 0}` : ''} electron=${process.versions.electron} chrome=${process.versions.chrome}`);
   logLine(`graphics backend=${GPU_BACKEND} highPerf=${!PLAIN_AT_LAUNCH && EARLY.gpuHighPerf !== false ? 1 : 0} zoom=${config.zoom}`);
   buildMenu();
+  installBundlePatch();
   if (adsOn()) await loadBlocker();
   applyAdBlocking();
   // The launcher opens first, unless a server link / test URL starts the game
   // directly or the launcher is switched off.
   if (process.env.MMC_INPUT_TEST) { startGame(); require('../test/input-test')(() => win, app); }
   else if (process.env.MMC_UI_TEST) { startGame(); require('../test/ui-test')(() => win, app, ipcMain); }
+  else if (process.env.MMC_MENU_TEST) { startGame(); require('../test/menu-test')(() => win, app); }
   else if (pendingUrl || process.env.MMC_URL || config.showLauncher === false) startGame();
   else createLauncher();
   app.on('activate', () => { if (!win && !launcher) createLauncher(); });

@@ -33,7 +33,7 @@ module.exports = function statsBox(initial) {
       'background:rgba(10,12,14,.78);color:#e8f0e8;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;cursor:move;user-select:none;' +
       'pointer-events:auto;white-space:pre;box-shadow:0 3px 0 rgba(0,0,0,.25)';
     const head = document.createElement('div');
-    head.textContent = 'STATS  ·  F3';
+    head.textContent = 'STATS  ·  ' + (/Mac/.test(navigator.platform) ? '\u2318I' : 'Ctrl+I') + ' / F3';
     head.style.cssText = 'font-weight:700;color:#8fe08f;margin-bottom:3px;letter-spacing:.04em';
     box.appendChild(head);
     rows = {};
@@ -78,7 +78,12 @@ module.exports = function statsBox(initial) {
   }
 
   window.addEventListener('keydown', (e) => {
-    if (e.key !== 'F3' && e.code !== 'F3') return;
+    // F3, or Cmd+I / Ctrl+I: on a Mac, F3 is Mission Control unless fn is held,
+    // so the key never reaches the client.
+    const f3 = e.key === 'F3' || e.code === 'F3';
+    const modI = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyI' || (e.key || '').toLowerCase() === 'i');
+    if (!f3 && !modI) return;
+    if (e.repeat) return;
     if (e.target && e.target.closest && e.target.closest('input,textarea,[contenteditable="true"]')) return;
     e.preventDefault();
     cfg.statsBox = !cfg.statsBox;

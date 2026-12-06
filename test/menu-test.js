@@ -1,0 +1,45 @@
+'use strict';
+// Dev-only mod-menu test: HIDDEN window, its own data folder (MMC_USER_DATA).
+// MMC_MENU_TEST=<steps.json> runs a list of steps against the game page, then
+// quits. Steps: {shot:name} {click:[x,y], button?} {key:code, mods?} {type:text}
+// {clickSel:selector} {wait:ms} {js:code, as?:name} {send:channel, args?} {move:[x,y]}
+// Screenshots go to MMC_MENU_SHOTS (default test/shots), results to results.json there.
+const fs = require('fs');
+const path = require('path');
+
+module.exports = function menuTest(getWin, app) {
+  const steps = JSON.parse(fs.readFileSync(process.env.MMC_MENU_TEST, 'utf8'));
+  const dir = process.env.MMC_MENU_SHOTS || path.join(__dirname, 'shots');
+  fs.mkdirSync(dir, { recursive: true });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const res = {};
+  (async () => {
+    await wait(Number(process.env.MMC_MENU_WAIT) || 9000);
+    const win = getWin(), wc = win.webContents;
+    for (const st of steps) {
+      try {
+        if (st.wait) await wait(st.wait);
+        if (st.js) { const v = await wc.executeJavaScript(st.js); if (st.as) res[st.as] = v; }
+        if (st.send) wc.send(st.send, ...(st.args || []));
+        if (st.move) wc.sendInputEvent({ type: 'mouseMove', x: st.move[0], y: st.move[1] });
+        if (st.clickSel) {   // click the middle of the first element matching a selector
+          const r = await wc.executeJavaScript(`(() => { const n = document.querySelector(${JSON.stringify(st.clickSel)}); if (!n) return null; const b = n.getBoundingClientRect(); return [Math.round(b.left + b.width / 2), Math.round(b.top + b.height / 2)]; })()`);
+          if (!r) throw new Error('no element ' + st.clickSel);
+          st.click = r;
+        }
+        if (st.click) {
+          const [x, y] = st.click, button = st.button || 'left';
+          wc.sendInputEvent({ type: 'mouseMove', x, y }); await wait(30);
+          wc.sendInputEvent({ type: 'mouseDown', x, y, button, clickCount: 1 }); await wait(40);
+          wc.sendInputEvent({ type: 'mouseUp', x, y, button, clickCount: 1 }); await wait(250);
+        }
+        if (st.key) { wc.sendInputEvent({ type: 'keyDown', keyCode: st.key, modifiers: st.mods || [] }); await wait(30); wc.sendInputEvent({ type: 'keyUp', keyCode: st.key, modifiers: st.mods || [] }); await wait(250); }
+        if (st.type) { for (const ch of st.type) { wc.sendInputEvent({ type: 'char', keyCode: ch }); await wait(30); } await wait(200); }
+        if (st.shot) { await wait(250); fs.writeFileSync(path.join(dir, st.shot + '.png'), (await wc.capturePage()).toPNG()); }
+      } catch (e) { res['error_' + Object.keys(st)[0]] = String(e && e.message || e); }
+    }
+    res.size = win.getContentSize();
+    fs.writeFileSync(path.join(dir, 'results.json'), JSON.stringify(res, null, 2));
+    app.exit(0);
+  })();
+};

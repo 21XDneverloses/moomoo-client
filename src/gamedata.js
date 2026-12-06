@@ -38,6 +38,7 @@ module.exports = function gameDataPage(initial) {
     const players = new Map(), animals = new Map(), animalKinds = new Map();
     const classifications = new WeakMap();
     const floating = [];
+    window.__mmcFloating = floating;   // read by the in-canvas damage numbers (bundle-patch.js)
     const speeds = [300, 400, 400, 300, 300, 700, 300, 100, 400, 600, 400, 700, 700, 230, 700, 1500];
     let stopped = false, player = null, camera = null;
     let lastFrame = performance.now(), frameId, packets = 0, errors = 0;
@@ -98,7 +99,7 @@ module.exports = function gameDataPage(initial) {
         const entity = { id: a[0], sid: a[1], name: a[2], x: a[3], y: a[4], health: a[6], maxHealth: a[7], scale: a[8],
           visible: false, alive: true, isPlayer: true, buildIndex: -1, weapons: [], reloads: {}, reloadAt: now };
         players.set(entity.sid, entity);
-        if (b) { player = entity; camera = { x: entity.x, y: entity.y }; }
+        if (b) { player = entity; camera = { x: entity.x, y: entity.y }; window.__mmcSelfSid = entity.sid; window.__mmcSelf = entity; }
       } else if (kind === 'move' && Array.isArray(a) && Array.isArray(b)) {
         for (let i = 0; i + 3 < a.length; i += 4) {
           const entity = players.get(a[i]);
@@ -157,55 +158,145 @@ module.exports = function gameDataPage(initial) {
     function updateViewport() {
       const width = innerWidth, height = innerHeight;
       const scale = Math.max(width / 1920, height / (1080 * 1.15), Math.sqrt(width * height / (1920 * 1080)));
-      viewport = { width, height, scale };
+      if (!viewport) viewport = {};
+      viewport.width = width; viewport.height = height; viewport.scale = scale;
       const dpr = devicePixelRatio || 1;
       if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
         canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
+        lastSig = NaN;   // resizing clears the layer: repaint
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
+    // Text is drawn through small cached pictures (one per text / size /
+    // colour), not stroked and filled again for every label on every frame:
+    // the labels follow the players and animals, so the layer is repainted
+    // when something moved, but each label is one drawImage.
+    const sprites = new Map();
+    const spriteFor = (text, size, color, border) => {
+      size = Math.max(6, Math.round(size));
+      const dpr = devicePixelRatio || 1;
+      const key = text + '|' + size + '|' + color + '|' + border + '|' + dpr;
+      let sp = sprites.get(key);
+      if (sp) return sp;
+      const pad = Math.ceil(border / 2) + 2, font = size + "px 'Hammersmith One', sans-serif";
+      const c = document.createElement('canvas'), x = c.getContext('2d');
+      x.font = font;
+      const w = Math.ceil(x.measureText(String(text)).width) + pad * 2, h = Math.ceil(size * 1.4) + pad * 2;
+      c.width = Math.ceil(w * dpr); c.height = Math.ceil(h * dpr);
+      x.setTransform(dpr, 0, 0, dpr, 0, 0);
+      x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle';
+      if (border) { x.strokeStyle = outline; x.lineWidth = border; x.lineJoin = 'round'; x.strokeText(String(text), w / 2, h / 2); }
+      x.fillStyle = color; x.fillText(String(text), w / 2, h / 2);
+      sp = { c, w, h };
+      if (sprites.size > 400) sprites.clear();
+      sprites.set(key, sp);
+      return sp;
+    };
+    // pictures made before the game's font finished loading use the fallback font
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => sprites.clear());
     function drawText(text, x, y, size, color, border = 0) {
-      ctx.font = size + "px 'Hammersmith One', sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const sp = spriteFor(text, size, color, Math.round(border));
+      ctx.drawImage(sp.c, x - sp.w / 2, y - sp.h / 2, sp.w, sp.h);
       drawn = true;
-      if (border) { ctx.strokeStyle = outline; ctx.lineWidth = border; ctx.lineJoin = 'round'; ctx.strokeText(String(text), x, y); }
-      ctx.fillStyle = color; ctx.fillText(String(text), x, y);
+    }
+    // HP labels are small page elements (one per player / animal) that the
+    // browser moves with a transform, not canvas drawing: only a label whose
+    // position or text actually changed is touched.
+    const labelBox = document.createElement('div');
+    labelBox.id = 'mmGameDataLabels';
+    labelBox.style.cssText = 'position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:100;contain:layout paint style;';
+    const attachLabels = () => { if (!labelBox.isConnected && document.body) document.body.appendChild(labelBox); };
+    const labels = new Map();   // entity -> { el, text, tf, size, shown, used }
+    function label(entity, text, x, y, size) {
+      let l = labels.get(entity);
+      if (!l) {
+        const el = document.createElement('div');
+        el.style.cssText = "position:absolute;left:0;top:0;color:#fff;white-space:nowrap;font-family:'Hammersmith One',sans-serif;will-change:transform;line-height:1;";
+        labelBox.appendChild(el);
+        labels.set(entity, l = { el, text: '', tf: '', size: 0, shown: true, used: true });
+      }
+      l.used = true;
+      if (!l.shown) { l.el.style.display = ''; l.shown = true; }
+      if (l.text !== text) { l.el.textContent = text; l.text = text; }
+      const px = Math.round(size);
+      if (l.size !== px) { l.el.style.fontSize = px + 'px'; l.size = px; }
+      const tf = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%,-50%)';
+      if (l.tf !== tf) { l.el.style.transform = tf; l.tf = tf; }
+    }
+    function labelsBegin() { for (const l of labels.values()) l.used = false; }
+    function labelsEnd() {
+      for (const [entity, l] of labels) {
+        if (l.used) continue;
+        if (l.shown) { l.el.style.display = 'none'; l.shown = false; }
+        if (labels.size > 80 && !players.has(entity.sid) && !animals.has(entity.sid)) { l.el.remove(); labels.delete(entity); }
+      }
     }
     let drawn = true;   // something is on the layer (so it needs clearing)
+    let lastSig = NaN, cfgRev = 0;
+    const visible = [];   // reused every frame (no per-frame arrays)
+    window.addEventListener('message', (e) => { if (e.source === window && e.data && e.data.__mmc === 'cfg') cfgRev++; });
     function draw(now) {
       if (stopped) return;
       const dt = Math.min(100, Math.max(0, now - lastFrame)); lastFrame = now;
-      attachCanvas();
+      attachCanvas(); attachLabels();
       updateViewport();
-      if (drawn) { ctx.clearRect(0, 0, viewport.width, viewport.height); drawn = false; }
-      for (const entity of players.values()) { sample(entity, now); tickReload(entity, now); }
-      for (const entity of animals.values()) sample(entity, now);
       if (player && camera) {
         const blend = Math.min(1, 0.01 * dt); camera.x += (player.x - camera.x) * blend; camera.y += (player.y - camera.y) * blend;
         if (player.alive && cameraLocked()) { camera.x = player.x; camera.y = player.y; }
       }
+      // With every label switched off there is nothing to draw or follow.
+      // (HP labels drawn by the game itself, see bundle-patch.js, are not drawn here)
+      const hp = !(cfg.hpInCanvas && window.__mmcHpHooked) && (cfg.hpMode === 'percent' || cfg.hpMode === 'numbers');
+      const fx = !!(cfg.fxInCanvas && window.__mmcFxHooked);   // dots + damage numbers drawn by the game itself
+      const need = hp || (cfg.reloadDots && !fx) || (cfg.damageNumbers && !fx);
+      const ready = need && player && camera && document.body && document.body.classList.contains('hud');
+      if (!ready) {
+        if (drawn) { ctx.clearRect(0, 0, viewport.width, viewport.height); drawn = false; }
+        if (lastSig === lastSig) { labelsBegin(); labelsEnd(); lastSig = NaN; }
+        while (floating.length && now - floating[0].at > 500) floating.shift();
+        return;
+      }
+      // One pass: move everything to where the game draws it now, and note
+      // what is on screen. If nothing moved, changed or is animating since
+      // the last picture, that picture is still right: nothing is redrawn.
+      let sig = camera.x * 3 + camera.y * 7 + viewport.width * 0.37 + viewport.height * 0.11 + cfgRev * 101;
+      let animating = floating.length > 0;
+      visible.length = 0;
+      const scan = (entity, isPlayer) => {
+        if (isPlayer) { sample(entity, now); tickReload(entity, now); } else sample(entity, now);
+        if (!entity.visible || entity.health <= 0 || entity.isBoss || (entity.diver && entity.state) || (entity.skinIndex === 10 && entity !== player && !(entity.team && entity.team === player.team))) return;
+        visible.push(entity);
+        sig += entity.x * 1.31 + entity.y * 1.73 + entity.health * 0.97 + entity.maxHealth * 0.13;
+        if (!fx && cfg.reloadDots && entity === player && player.alive && (entity.reloads[entity.weapons[0]] > 0 || entity.reloads[entity.weapons[1]] > 0)) animating = true;
+      };
+      for (const entity of players.values()) scan(entity, true);
+      for (const entity of animals.values()) scan(entity, false);
+      if (!animating && sig === lastSig) return;
+      lastSig = sig;
+      if (drawn) { ctx.clearRect(0, 0, viewport.width, viewport.height); drawn = false; }
       // Each part follows its own setting, live.
-      if (player && camera && document.body && document.body.classList.contains('hud')) {
-        const scale = viewport.scale;
-        for (const entity of [...players.values(), ...animals.values()]) {
-          if (!entity.visible || entity.health <= 0 || entity.isBoss || (entity.diver && entity.state) || (entity.skinIndex === 10 && entity !== player && !(entity.team && entity.team === player.team))) continue;
-          const pos = project(entity.x, entity.y), barY = pos.y + (entity.scale + 34) * scale;
-          if (cfg.hpMode === 'percent' && entity.maxHealth > 0) drawText(Math.round(entity.health / entity.maxHealth * 100) + '%', pos.x, barY + 11.5 * scale, 20 * scale, '#fff');
-          else if (cfg.hpMode === 'numbers') drawText(Math.round(entity.health), pos.x, barY + 11.5 * scale, 20 * scale, '#fff');
-          if (cfg.reloadDots && entity === player && player.alive) {
-            for (let slot = 0; slot < 2; slot++) {
-              const weapon = entity.weapons[slot]; if (weapon == null) continue;
-              ctx.strokeStyle = outline; ctx.lineWidth = 2 * scale;
-              ctx.fillStyle = entity.reloads[weapon] > 0 ? outline : slot === 0 ? '#3399ff' : '#ff69b4';
-              drawn = true;
-              ctx.beginPath(); ctx.arc(pos.x + (slot === 0 ? -12 : 12) * scale, barY - 10 * scale, 5 * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-            }
+      const scale = viewport.scale;
+      labelsBegin();
+      for (const entity of visible) {
+        const pos = project(entity.x, entity.y), barY = pos.y + (entity.scale + 34) * scale;
+        if (!hp) { /* HP labels off, or drawn inside the game */ }
+        else if (cfg.hpMode === 'percent' && entity.maxHealth > 0) label(entity, Math.round(entity.health / entity.maxHealth * 100) + '%', pos.x, barY + 11.5 * scale, 20 * scale);
+        else if (cfg.hpMode === 'numbers') label(entity, String(Math.round(entity.health)), pos.x, barY + 11.5 * scale, 20 * scale);
+        if (!fx && cfg.reloadDots && entity === player && player.alive) {
+          for (let slot = 0; slot < 2; slot++) {
+            const weapon = entity.weapons[slot]; if (weapon == null) continue;
+            ctx.strokeStyle = outline; ctx.lineWidth = 2 * scale;
+            ctx.fillStyle = entity.reloads[weapon] > 0 ? outline : slot === 0 ? '#3399ff' : '#ff69b4';
+            drawn = true;
+            ctx.beginPath(); ctx.arc(pos.x + (slot === 0 ? -12 : 12) * scale, barY - 10 * scale, 5 * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
           }
         }
-        if (cfg.damageNumbers) for (const text of floating) {
-          const age = now - text.at; if (age > 500) continue;
-          const pos = project(text.x, text.y - 0.18 * age), size = age < 25 / 0.7 ? 50 + 0.7 * age : Math.max(50, 100 - 0.7 * age);
-          drawText(text.value, pos.x, pos.y, size * scale, text.color, 10 * scale);
-        }
+      }
+      labelsEnd();
+      if (!fx && cfg.damageNumbers) for (const text of floating) {
+        const age = now - text.at; if (age > 500) continue;
+        const pos = project(text.x, text.y - 0.18 * age), size = age < 25 / 0.7 ? 50 + 0.7 * age : Math.max(50, 100 - 0.7 * age);
+        drawText(text.value, pos.x, pos.y, size * scale, text.color, 10 * scale);
       }
       while (floating.length && now - floating[0].at > 500) floating.shift();
     }
@@ -224,7 +315,7 @@ module.exports = function gameDataPage(initial) {
       dispose() {
         if (stopped) return; stopped = true; clearInterval(frameId);
         for (const cleanup of cleanups.reverse()) cleanup();
-        canvas.remove(); delete root[key];
+        canvas.remove(); labelBox.remove(); delete root[key];
       },
     };
     root[key] = controller;

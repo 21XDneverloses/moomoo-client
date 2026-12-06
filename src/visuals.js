@@ -318,7 +318,7 @@ module.exports = function visualsPage(initial) {
       // % comes from the game data (exact HP / max HP, drawn by gamedata.js);
       // this screen reader is only the fallback when that data isn't there.
       const gd = window[Symbol.for('moomoo.standalone.visuals.v1')];
-      const wantHp = cfg.hpMode === 'percent' && !(gd && gd.status && gd.status.hasPlayer);
+      const wantHp = cfg.hpMode === 'percent' && !(cfg.hpInCanvas && window.__mmcHpHooked) && !(gd && gd.status && gd.status.hasPlayer);
       if (refl) refl.style.display = wantRefl ? '' : 'none';
       if (hpLayer) hpLayer.style.display = wantHp ? '' : 'none';
       if ((!wantRefl && !wantHp) || document.hidden || !game.width) return;
@@ -524,14 +524,15 @@ module.exports = function visualsPage(initial) {
         const label = Array.from(row.children).find((n) => n.tagName === 'SPAN' && !n.classList.contains('itemPrice'));
         if (label && m) {
           const old = keep(label), id = Number(m[1]);
-          const text = cfg.hatNames ? names[id] || old.text : old.text;
-          const color = cfg.hatNames ? colors[id] || old.color : old.color;
+          const hn = cfg.hatNames && cfg.shopMods !== false;   // Shop card's master switch
+          const text = hn ? names[id] || old.text : old.text;
+          const color = hn ? colors[id] || old.color : old.color;
           if (label.textContent !== text) label.textContent = text;
           if (label.style.color !== color) label.style.color = color;
         }
         for (const b of row.querySelectorAll('.joinAlBtn')) {
           if (!/^(?:Equip|Unequip)$/.test(b.textContent.trim())) continue;
-          const old = keep(b), size = cfg.hatNames ? '24px' : old.font;
+          const old = keep(b), size = cfg.hatNames && cfg.shopMods !== false ? '24px' : old.font;
           if (b.style.fontSize !== size) b.style.fontSize = size;
         }
       }
@@ -548,6 +549,6 @@ module.exports = function visualsPage(initial) {
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
     else start();
-    onCfg((k) => { if (k === 'hatNames' || k === 'titleRename') { try { update(); } catch (e) { /* ignore */ } } });
+    onCfg((k) => { if (k === 'hatNames' || k === 'shopMods' || k === 'titleRename') { try { update(); } catch (e) { /* ignore */ } } });
   }
 };

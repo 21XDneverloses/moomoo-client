@@ -4,11 +4,14 @@
 //   shopClear         transparent shop (no background / borders)
 //   shopNoNames       hide hat names (images, prices and buttons stay)
 //   shopPages         4 hats per page, one page per mouse-wheel notch
-//   shopClickThrough  the shop's empty space (and the equipped hat) let clicks through to the game
+//   shopClickThrough  the shop's empty space (and the equipped hat's picture) let clicks through to the game;
+//                     the buttons stay clickable, so a left-click on Unequip works at once
 //   shopAimLock       while the mouse is over the shop list, the game keeps aiming where it was
-//   shopMiddleUnequip middle-click the equipped hat to unequip it (presses the game's own Unequip button)
+//   shopMiddleUnequip middle-click the equipped hat / accessory (anywhere on its card) to unequip it
+//   shopMods          master switch (the Shop card in the mod menu): off = none of the above, sub-settings kept
 // CSS / DOM only. The only thing that can reach the server is what the game's
-// own Unequip button sends when it is pressed.
+// own Unequip button sends (window.storeEquip(0, isAccessory), the function
+// that button calls).
 module.exports = function shopModules(initial) {
   'use strict';
   const KEY = Symbol.for('mmc.shop');
@@ -31,10 +34,12 @@ module.exports = function shopModules(initial) {
     shopClickThrough: `#storeMenu,#storeHolder{pointer-events:none!important}
       #storeHolder .storeItem{pointer-events:auto!important}
       #storeHolder .storeItem.mm-equipped-hat{pointer-events:none!important}
+      #storeHolder .storeItem.mm-equipped-hat .joinAlBtn,#storeHolder .storeItem.mm-equipped-hat button,#storeHolder .storeItem.mm-equipped-hat [role="button"]{pointer-events:auto!important}
       #storeHolder .storeItem.mm-other-page{pointer-events:none!important}`,
   };
+  const on = (k) => cfg.shopMods !== false && !!cfg[k];
   function paintCss() {
-    style.textContent = Object.keys(CSS).filter((k) => cfg[k]).map((k) => CSS[k]).join('\n');
+    style.textContent = Object.keys(CSS).filter(on).map((k) => CSS[k]).join('\n');
     if (!style.isConnected && (document.head || document.documentElement)) (document.head || document.documentElement).appendChild(style);
   }
 
@@ -69,7 +74,7 @@ module.exports = function shopModules(initial) {
   function update() {
     if (!holder) return;
     equipped();
-    if (!cfg.shopPages) { if (paged) unpage(); return; }
+    if (!on('shopPages')) { if (paged) unpage(); return; }
     const list = items();
     if (!list.length) return;
     // Size the list to exactly 4 hats (measured with nothing forced first).
@@ -106,7 +111,7 @@ module.exports = function shopModules(initial) {
 
   // ---- input (only while the mouse is over the visible shop list) ----
   window.addEventListener('wheel', (e) => {
-    if (!cfg.shopPages || !positions.length || !inShop(e.clientX, e.clientY)) return;
+    if (!on('shopPages') || !positions.length || !inShop(e.clientX, e.clientY)) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (!e.deltaY) return;
     const now = performance.now();
@@ -114,37 +119,58 @@ module.exports = function shopModules(initial) {
     lastWheel = now;
     goToPage(page + Math.sign(e.deltaY));
   }, { capture: true, passive: false });
-  const aimLock = (e) => { if (cfg.shopAimLock && inShop(e.clientX, e.clientY)) e.stopImmediatePropagation(); };
+  const aimLock = (e) => { if (on('shopAimLock') && inShop(e.clientX, e.clientY)) e.stopImmediatePropagation(); };
   document.addEventListener('mousemove', aimLock, true);
   document.addEventListener('pointermove', aimLock, true);
 
   function unequipButton(item) {
     return [...item.querySelectorAll('.joinAlBtn, button, [role="button"]')].find((b) => /^unequip$/i.test(b.textContent.trim())) || null;
   }
-  // The equipped hat may be click-through, so find its Unequip button by
-  // position and press it (the game's own handler).
-  function unequipAt(x, y) {
+  // Hat (0) or accessory (1): the game builds accessory cards from
+  // accessories/access_*.png and hats from hats/hat_*.png.
+  const flagOf = (item) => { const img = item.querySelector('img'); return img && /access/i.test(img.getAttribute('src') || '') ? 1 : 0; };
+  const within = (r, x, y, vis) => x >= Math.max(r.left, vis.left) && x <= Math.min(r.right, vis.right) && y >= Math.max(r.top, vis.top) && y <= Math.min(r.bottom, vis.bottom);
+  // The equipped card under (x, y), with its Unequip button. Found by position,
+  // because with Click-Through the card itself takes no clicks.
+  function equippedAt(x, y) {
     if (!holder || !inShop(x, y)) return null;
     const vis = holder.getBoundingClientRect();
     for (const it of holder.querySelectorAll('.storeItem')) {
+      if (it.classList.contains('mm-other-page')) continue;
       const b = unequipButton(it);
-      if (!b) continue;
-      const r = b.getBoundingClientRect();
-      if (x >= Math.max(r.left, vis.left) && x <= Math.min(r.right, vis.right) && y >= Math.max(r.top, vis.top) && y <= Math.min(r.bottom, vis.bottom)) return b;
+      if (b && within(it.getBoundingClientRect(), x, y, vis)) return { item: it, button: b, flag: flagOf(it), onButton: within(b.getBoundingClientRect(), x, y, vis) };
     }
     return null;
   }
-  document.addEventListener('mousedown', (e) => {
-    if (e.button !== 1 || !cfg.shopMiddleUnequip) return;
-    const b = unequipAt(e.clientX, e.clientY);
-    if (!b) return;
-    e.preventDefault(); e.stopImmediatePropagation();
-    if (typeof b.onclick === 'function') b.onclick.call(b, e);
-    else b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, button: 0, view: window }));
+  // What the game's Unequip button runs: storeEquip(0, isAccessory).
+  function unequip(hit) {
+    if (typeof window.storeEquip === 'function') window.storeEquip(0, hit.flag);
+    else if (typeof hit.button.onclick === 'function') hit.button.onclick.call(hit.button, new MouseEvent('click'));
     schedule();
+  }
+  let swallowAux = false;
+  window.addEventListener('mousedown', (e) => {
+    if (!e.isTrusted || cfg.shopMods === false) return;
+    // middle-click anywhere on the equipped card
+    if (e.button === 1 && cfg.shopMiddleUnequip) {
+      const hit = equippedAt(e.clientX, e.clientY);
+      if (!hit) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      swallowAux = true;
+      unequip(hit);
+      return;
+    }
+    // Click-Through: a left click on the Unequip button that fell through to
+    // the game (the button did not get it) still unequips.
+    if (e.button === 0 && cfg.shopClickThrough) {
+      const hit = equippedAt(e.clientX, e.clientY);
+      if (!hit || !hit.onButton || hit.button.contains(e.target)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      unequip(hit);
+    }
   }, true);
-  document.addEventListener('auxclick', (e) => {
-    if (e.button === 1 && cfg.shopMiddleUnequip && unequipAt(e.clientX, e.clientY)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  window.addEventListener('auxclick', (e) => {
+    if (e.button === 1 && swallowAux) { swallowAux = false; e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
 
   window.addEventListener('message', (e) => {

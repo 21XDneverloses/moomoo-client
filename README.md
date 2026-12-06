@@ -23,7 +23,7 @@ loads: those show a small **Reload** button after you change them.
 | Setting | Default | Notes |
 |---|---|---|
 | Render Scaling | 100 | % of your screen's resolution. Lower = blurrier but faster. Applies after reload |
-| Match FPS Cap | No Limit | while playing. No Limit finds your computer's smooth maximum and stays under it |
+| Match FPS Cap | 120 | while playing. 120 is a healthy middle (an exact multiple of a 60 Hz screen); No Limit finds your computer's smooth maximum and stays under it |
 | Lobby FPS Cap | 60 | main menu and death screen |
 | F8 FPS Cap | 60 | F8 switches to it and back |
 | Grid | hidden | applies after reload |

@@ -22,13 +22,14 @@ module.exports = function hudLayout(initial) {
   const cfg = { hudLayout: Object.assign({}, initial.hudLayout || {}), hudSnap: initial.hudSnap !== false };
   const mods = new Map();
   let editing = false;
-  const MARGIN = 6, SNAP = 8;
+  const MARGIN = 6, SNAP = 10, GAP = 6;
 
   window.addEventListener('message', (e) => {
     if (e.source !== window || !e.data) return;
     if (e.data.__mmc === 'cfg') {
       if (e.data.key === 'hudLayout') { cfg.hudLayout = Object.assign({}, e.data.value || {}); applyAll(); }
       else if (e.data.key === 'hudSnap') { cfg.hudSnap = !!e.data.value; paintBar(); }
+      else applySoon();   // a part switched on / off changes its size
     } else if (e.data.__mmc === 'hud-edit') setEdit(e.data.on !== false);
   });
 
@@ -84,9 +85,12 @@ module.exports = function hudLayout(initial) {
   }
   function applyAll() { for (const m of mods.values()) place(m); }
   // Sizes change when parts are switched on / off and with the window, so the
-  // places are re-applied 4 times a second (a few small elements only).
-  setInterval(applyAll, 250);
-  window.addEventListener('resize', applyAll);
+  // places are re-applied after a setting changes and on resize, plus once a
+  // second as a safety net (each pass reads sizes, so it is not run more).
+  let applyTimer = 0;
+  const applySoon = () => { if (!applyTimer) applyTimer = setTimeout(() => { applyTimer = 0; applyAll(); }, 60); };
+  setInterval(applyAll, 1000);
+  window.addEventListener('resize', applySoon);
 
   // ---- dragging (editor frames, or the module itself for dragAnytime) ----
   let guides = null;
@@ -105,30 +109,60 @@ module.exports = function hudLayout(initial) {
     pos(start.l, start.t, start.s);
     try { handleEl.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     const others = [...mods.values()].filter((o) => o !== m && shown(o.el)).map((o) => o.el.getBoundingClientRect());
+    // Snap targets (screen pixels). Flush: the screen edges and centre lines,
+    // and the edges and centres of the other modules. Spaced: a small gap
+    // beside another module (my right edge GAP left of its left edge, my left
+    // edge GAP right of its right edge), so modules line up with an even gap.
+    const xs = [{ p: MARGIN }, { p: innerWidth / 2 }, { p: innerWidth - MARGIN }];
+    const ys = [{ p: MARGIN }, { p: innerHeight / 2 }, { p: innerHeight - MARGIN }];
+    for (const o of others) {
+      xs.push({ p: o.left }, { p: o.left + o.width / 2 }, { p: o.right }, { p: o.right + GAP, k: 'a' }, { p: o.left - GAP, k: 'b' });
+      ys.push({ p: o.top }, { p: o.top + o.height / 2 }, { p: o.bottom }, { p: o.bottom + GAP, k: 'a' }, { p: o.top - GAP, k: 'b' });
+    }
+    // The nearest target for the module's near edge, centre or far edge. Once
+    // snapped to a line it holds that line until the pointer is clearly away.
+    const snapAxis = (v, size, targets, held) => {
+      let best = null;
+      for (const [edge, off, kind] of [[v, 0, 'a'], [v + size / 2, size / 2, 'c'], [v + size, size, 'b']]) {
+        for (const t of targets) {
+          if (t.k && t.k !== kind) continue;
+          const d = Math.abs(edge - t.p), lim = held === t.p ? SNAP * 2 : SNAP;
+          if (d < lim && (!best || d < best.d)) best = { d, v: t.p - off, line: t.p };
+        }
+      }
+      return best;
+    };
+    const stick = { x: null, y: null };
     const mv = (ev) => {
       ev.stopPropagation();
+      const free = cfg.hudSnap && !ev.altKey;
       if (resize) {
-        const k = Math.max((start.w + ev.clientX - start.x) / start.w, (start.h + ev.clientY - start.y) / start.h);
+        let k = Math.max((start.w + ev.clientX - start.x) / start.w, (start.h + ev.clientY - start.y) / start.h);
+        const lines = [];
+        if (free) {
+          // the far edges snap too (right / bottom edge to a target line)
+          const right = start.l + start.w * k, bottom = start.t + start.h * k;
+          const fx = snapAxis(right, 0, xs.filter((t) => !t.k || t.k === 'b'), stick.x), fy = snapAxis(bottom, 0, ys.filter((t) => !t.k || t.k === 'b'), stick.y);
+          const kx = fx ? (fx.line - start.l) / start.w : null, ky = fy ? (fy.line - start.t) / start.h : null;
+          if (fx && (!fy || fx.d <= fy.d) && kx > 0) { k = kx; lines.push(['x', fx.line]); stick.x = fx.line; stick.y = null; }
+          else if (fy && ky > 0) { k = ky; lines.push(['y', fy.line]); stick.y = fy.line; stick.x = null; }
+          else { stick.x = stick.y = null; }
+        }
         pos(start.l, start.t, Math.max(0.4, Math.min(3, start.s * k)));
+        showGuides(lines);
         return;
       }
       let l = start.l + ev.clientX - start.x, t = start.t + ev.clientY - start.y;
       const lines = [];
-      if (cfg.hudSnap && !ev.altKey) {
-        const xs = [MARGIN, innerWidth / 2, innerWidth - MARGIN], ys = [MARGIN, innerHeight / 2, innerHeight - MARGIN];
-        for (const o of others) { xs.push(o.left, o.left + o.width / 2, o.right); ys.push(o.top, o.top + o.height / 2, o.bottom); }
-        const snap = (v, size, targets) => {
-          let best = null;
-          for (const [edge, off] of [[v, 0], [v + size / 2, size / 2], [v + size, size]]) {
-            for (const tg of targets) { const d = Math.abs(edge - tg); if (d < SNAP && (!best || d < best.d)) best = { d, v: tg - off, line: tg }; }
-          }
-          return best;
-        };
-        const bx = snap(l, start.w, xs), by = snap(t, start.h, ys);
+      // keep it on screen first, so a snap never pulls it off the edge
+      l = Math.max(0, Math.min(innerWidth - start.w, l)); t = Math.max(0, Math.min(innerHeight - start.h, t));
+      if (free) {
+        const bx = snapAxis(l, start.w, xs, stick.x), by = snapAxis(t, start.h, ys, stick.y);
+        stick.x = bx ? bx.line : null; stick.y = by ? by.line : null;
         if (bx) { l = bx.v; lines.push(['x', bx.line]); }
         if (by) { t = by.v; lines.push(['y', by.line]); }
+        l = Math.max(0, Math.min(innerWidth - start.w, l)); t = Math.max(0, Math.min(innerHeight - start.h, t));
       }
-      l = Math.max(0, Math.min(innerWidth - start.w, l)); t = Math.max(0, Math.min(innerHeight - start.h, t));
       pos(l, t, start.s);
       showGuides(lines);
     };

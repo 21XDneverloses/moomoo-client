@@ -2,8 +2,10 @@
 
 // Keystrokes overlay, from the user's "MooMoo.io Keystrokes" userscript.
 // Only passive input listeners and its own DOM: no game data, no hooks,
-// nothing sent. Every part is its own client setting (KEYSTROKES section),
-// applied live:
+// nothing sent. The whole overlay has one master switch (keystrokes) and every
+// part is its own client setting (KEYSTROKES section), applied live. With the
+// master switch off (or every part off) nothing is built, drawn or updated:
+//   keystrokes master switch
 //   ksKeys     number + letter rows      ksMods    Tab / Shift / Alt / Space
 //   ksMouse    mouse buttons             ksStats   FPS / CPS counter
 //   ksScroll   scroll counter            ksDial    aim dial
@@ -157,20 +159,44 @@ module.exports = function keystrokesPage(initial) {
   }
   function release(code) { held.delete(code); const k = keyEls.get(code); if (k) k.classList.remove('on'); }
   function releaseAll() { for (const c of [...held]) release(c); }
+  // Mouse buttons still reported held by the browser (bit per button).
+  const BUTTON_BIT = { M0: 1, M1: 4, M2: 2, M3: 8, M4: 16 };
 
   const opts = { capture: true, passive: true };
+  const editing = () => !!window[Symbol.for('mmc.hudEdit')];
+  const typing = (t) => !!(t && t.closest && t.closest('input,textarea,[contenteditable=true]'));
+  // The browser can lose a key release (Cmd+key on a Mac never sends the
+  // letter's keyup; Alt-Tab, menus and the context menu swallow others), which
+  // left keys lit forever. Every event carries the real modifier state, so a
+  // modifier that is not down is released here; Meta releases the other keys.
+  function syncMods(e) {
+    if (!e.shiftKey) release('Shift');
+    if (!e.altKey) release('Alt');
+  }
   addEventListener('keydown', (e) => {
-    if (e.repeat || (e.target && e.target.closest && e.target.closest('input,textarea,[contenteditable=true]'))) return;
-    if (e.code === 'F2') { setSelf(!selfEnabled); return; }
+    // F2 is brightness on a Mac laptop (needs Fn), so Cmd/Ctrl+Shift+K works too.
+    if ((e.code === 'F2' || (e.code === 'KeyK' && e.shiftKey && (e.metaKey || e.ctrlKey))) && !e.repeat && !typing(e.target)) { setSelf(!selfEnabled); return; }
+    syncMods(e);
+    if (e.repeat || typing(e.target) || editing()) return;
     press(normalize(e.code), performance.now());
   }, opts);
-  addEventListener('keyup', (e) => release(normalize(e.code)), opts);
+  addEventListener('keyup', (e) => {
+    release(normalize(e.code));
+    syncMods(e);
+    if (e.key === 'Meta' || e.code === 'MetaLeft' || e.code === 'MetaRight') { for (const c of [...held]) if (c[0] !== 'M' || c.length > 2) release(c); }
+  }, opts);
+  // Mouse buttons: count a click only on the game itself (not on menus, the
+  // settings panel or the HUD editor).
+  const onGame = (t) => !!t && (t.id === 'gameCanvas' || t.id === 'touch-controls-fullscreen');
   addEventListener('mousedown', (e) => {
+    if (editing()) return;
     const now = performance.now();
     press('M' + e.button, now);
-    clicks.push(now);
+    if ((e.button === 0 || e.button === 2) && onGame(e.target)) clicks.push(now);
   }, opts);
   addEventListener('mouseup', (e) => release('M' + e.button), opts);
+  addEventListener('contextmenu', () => release('M2'), opts);
+  addEventListener('dragend', () => { release('M0'); release('M2'); }, opts);
   addEventListener('wheel', (e) => {
     if (!e.deltaY) return;
     const w = e.deltaY < 0 ? wheel.up : wheel.down, now = performance.now();
@@ -193,16 +219,20 @@ module.exports = function keystrokesPage(initial) {
   const set = (el, prop, v) => { if (el[prop] !== v) el[prop] = v; };
   const gone = (el, off) => el.classList.toggle('gone', off);
   let lastHist = '';
-  // Updated ~60 times a second on a timer: a requestAnimationFrame loop runs
-  // thousands of times a second with FPS unlock (that was the 3k "FPS" and
-  // the lag), and the readout shows the game's real FPS from the client.
+  // Updated once per real game frame, at most 60 times a second (a
+  // requestAnimationFrame loop of its own runs thousands of times a second
+  // with FPS unlock: that was the 3k "FPS" and the lag). The readout shows the
+  // game's real FPS from the client.
   function frame() {
     const now = performance.now();
     fps = gameFps != null ? gameFps : fps;
-    const any = cfg.ksKeys || cfg.ksMods || cfg.ksMouse || cfg.ksStats || cfg.ksScroll || cfg.ksDial || cfg.ksHistory;
+    const master = cfg.keystrokes !== false;
+    const any = master && (cfg.ksKeys || cfg.ksMods || cfg.ksMouse || cfg.ksStats || cfg.ksScroll || cfg.ksDial || cfg.ksHistory);
     if (!any && !root) return;
-    build();
+    if (any) build();
     if (!root) return;
+    // a mouse button the browser no longer reports as held is released
+    if (INPUT && typeof INPUT.buttons === 'number') for (const code of ['M0', 'M1', 'M2', 'M3', 'M4']) if (held.has(code) && !(INPUT.buttons & BUTTON_BIT[code])) release(code);
 
     // visibility: any part on + F2 + the client's F1 + only while in game
     // (the HUD editor shows every part that is switched on)
@@ -257,7 +287,13 @@ module.exports = function keystrokesPage(initial) {
       if (el) set(el.style, 'opacity', String(o));
     });
   }
-  setInterval(frame, 16);
+  const FRAME_HOOKS = Symbol.for('mmc.frameHooks');
+  let lastRun = 0, lastHook = 0;
+  const run = () => { const n = performance.now(); if (n - lastRun < 16) return; lastRun = n; frame(); };
+  const hooks = window[FRAME_HOOKS] || (window[FRAME_HOOKS] = new Set());
+  hooks.add(() => { lastHook = performance.now(); run(); });
+  // fallback while the game loop is not running (e.g. a hidden window)
+  setInterval(() => { if (performance.now() - lastHook > 250) run(); }, 100);
 
   globalThis[KEY] = {
     get enabled() { return selfEnabled; },
