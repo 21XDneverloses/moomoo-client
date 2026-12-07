@@ -54,9 +54,12 @@ function preamble(o, applied) {
       'var left=(s.reloads[w]||0)-((w===s.weaponIndex&&s.buildIndex<0)?Math.max(0,n-s.reloadAt):0);' +
       "A.strokeStyle='#3d3f42';A.lineWidth=2;A.fillStyle=left>0?'#3d3f42':(i===0?'#3399ff':'#ff69b4');ue(x+(i===0?-12:12),y-10,5);}};" +
       // floating damage / heal numbers (the client keeps the list)
-      'window.__mmcFloatDraw=function(r,c,l){if(!window.__mmcDmg)return;var f=window.__mmcFloating;if(!f||!f.length)return;var n=performance.now();' +
-      'for(var i=0;i<f.length;i++){var t=f[i],a=n-t.at;if(a>500||a<0)continue;var sz=a<25/.7?50+.7*a:Math.max(50,100-.7*a);' +
-      "r.text(t.value,t.x-c,t.y-.18*a-l,sz,{color:t.color,outline:'#3d3f42',outlineWidth:10});}};";
+      // (size, colour, rise, outline and bold come from the Damage Numbers
+      // card's settings, through gamedata.js; its font has no bold, so bold
+      // draws the number twice, 1.5 px apart)
+      'window.__mmcMute={text:function(){}};window.__mmcFloatDraw=function(r,c,l){if(!window.__mmcDmg)return;var f=window.__mmcFloating,ds=window.__mmcDmgStyle;if(!f||!f.length||!ds)return;var n=performance.now();' +
+      'for(var i=0;i<f.length;i++){var t=f[i],s=ds(t,n);if(!s)continue;var x=t.x-c,y=t.y-s.rise-l,o=s.outline?{color:s.color,outline:\'#3d3f42\',outlineWidth:10}:{color:s.color};' +
+      'if(s.bold){r.text(t.value,x-.75,y,s.size,o);r.text(t.value,x+.75,y,s.size,{color:s.color});}else r.text(t.value,x,y,s.size,o);}};';
   }
   if (applied.skip) {
     // anything the player does, or the server sends, counts as activity
@@ -104,6 +107,11 @@ function patchBundle(text, o) {
       edits.push([m[0].index + full.length, 0, ',window.__mmcDotsDraw(' + A + ',' + u[1] + ',' + p + ',' + p + '.x-' + c + ',' + p + '.y-' + l + '+' + p + '.scale+' + E + '.nameY)']);
       // 2) the damage numbers, right before the game updates its own floating text
       edits.push([f.index, 0, 'window.__mmcFloatDraw&&window.__mmcFloatDraw(' + t[1] + ',' + f[4] + ',' + f[5] + '),']);
+      // 3) while Damage Numbers is on, the game's own floating text (the same
+      //    numbers, drawn on top in its fixed white / green) still ages but is
+      //    drawn with a renderer that draws nothing, so only the client's show
+      const at = f.index + (f[1] + '.update(' + f[2] + ',').length;
+      edits.push([at, f[3].length, '(window.__mmcDmg?window.__mmcMute:' + f[3] + ')']);
       applied.fx = true;
     }
   }

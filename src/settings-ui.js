@@ -170,6 +170,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     input[type=range] { -webkit-appearance: none; width: 118px; height: 8px; border-radius: 4px; background: rgba(0,0,0,.35); outline: none; }
     input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 24px; border-radius: 6px; background: #7ee559;
       box-shadow: inset 0 -4px 0 #5fbd44; cursor: pointer; }
+    .mmc-color { -webkit-appearance: none; width: 100%; height: 38px; padding: 4px; border: 0; border-radius: 8px; background: rgba(255,255,255,.12);
+      box-shadow: inset 0 -4px 0 rgba(0,0,0,.25); cursor: pointer; }
+    .mmc-color::-webkit-color-swatch-wrapper { padding: 0; }
+    .mmc-color::-webkit-color-swatch { border: 0; border-radius: 5px; }
     .tog { width: 100%; height: 38px; border: 0; border-radius: 8px; background: #d36060; color: #fff; font-size: 13px; letter-spacing: .16em; cursor: pointer;
       box-shadow: inset 0 -4px 0 #b04848; text-shadow: 0 2px 0 rgba(0,0,0,.15); }
     .tog.on { background: #7ee559; box-shadow: inset 0 -4px 0 #5fbd44; }
@@ -341,6 +345,13 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     b.addEventListener('click', () => { set(key, !state[key]); paint(); if (apply) needs(apply); if (after) after(); });
     paint();
     return b;
+  }
+
+  // Colour swatch (#rrggbb), applied live.
+  function colorPick(key) {
+    const c = el('input', { type: 'color', class: 'mmc-color', value: /^#[0-9a-f]{6}$/i.test(state[key] || '') ? state[key] : '#ffffff' });
+    c.addEventListener('input', () => set(key, c.value.toLowerCase()));
+    return c;
   }
 
   // Number slider with ◀ / ▶ steps; sends the value live while dragging.
@@ -548,7 +559,21 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     { id: 'reload', name: 'Reload Dots', icon: 'dots', cats: ['combat'], desc: 'Two dots above your bar, dark while that weapon reloads.',
       key: 'reloadDots' },
     { id: 'damage', name: 'Damage Numbers', icon: 'burst', cats: ['combat'], desc: 'Big floating damage and heal numbers.',
-      key: 'damageNumbers' },
+      key: 'damageNumbers',
+      options: () => [
+        el('div', { class: 'info' }, 'Everything here applies live and only changes what you see.'),
+        row('Size', '100% = the normal size.', slider('dmgSize', 50, 200, 10, (v) => v + '%')),
+        row('Duration', 'How long each number stays on screen.', slider('dmgDuration', 0.3, 2, 0.1, (v) => v.toFixed(1) + ' s')),
+        row('Float Height', 'How high numbers rise while they show. 0 = they stay put.', slider('dmgRise', 0, 3, 0.25, (v) => v.toFixed(2) + '×')),
+        row('Colour', 'One colour, or by hit size: 20+ yellow, 40+ orange, 70+ red (smaller hits use Damage Colour).', choice('dmgColorMode', [['fixed', 'One colour'], ['size', 'By hit size']])),
+        row('Damage Colour', '', colorPick('dmgColor')),
+        row('Show Heals', 'Green numbers when you heal.', toggle('dmgHeals')),
+        row('Heal Colour', '', colorPick('dmgHealColor')),
+        row('Stack Hits', 'Quick hits on the same target add up in one number that pops again, instead of a new number each hit.', toggle('dmgStack')),
+        row('Damage I Take', 'A number over you when your health drops. The game only sends numbers for hits you deal, so other players\' hits on others never show.', toggle('dmgTaken')),
+        row('Damage Taken Colour', '', colorPick('dmgTakenColor')),
+        row('Outline', 'Dark outline around each number.', toggle('dmgOutline')),
+        row('Bold', 'Thicker numbers.', toggle('dmgBold'))] },
     { id: 'aim', name: 'Aim Line', icon: 'aim', cats: ['combat', 'visual'], desc: 'Short line from your player towards the mouse.',
       key: 'aimLine' },
     { id: 'autohit', name: 'Autohit Label', icon: 'sword', cats: ['combat'], desc: '"Autohit" under you, red while auto-gather (E) is on.',

@@ -168,6 +168,19 @@ const DEFAULTS = {
   showLauncher: true,    // open the launcher first (off = straight into the game)
   customMenu: true,      // restyled main menu (CSS only)
   damageNumbers: false,  // floating damage numbers (game data)
+  // Damage Numbers card options (all live)
+  dmgSize: 100,           // % of the normal size
+  dmgDuration: 0.5,       // seconds a number stays
+  dmgRise: 1,             // how high numbers float (x normal)
+  dmgColorMode: 'fixed',  // 'fixed' = Damage Colour | 'size' = colour by hit size
+  dmgColor: '#ffffff',
+  dmgHealColor: '#8ecc51',
+  dmgHeals: true,         // show heal numbers
+  dmgStack: false,        // quick hits on one target add up in one number
+  dmgTaken: false,        // numbers for damage you take (from your own health)
+  dmgTakenColor: '#ff5252',
+  dmgOutline: true,
+  dmgBold: false,
   // KEYSTROKES overlay: master switch (live), then each part
   keystrokes: true,
   ksKeys: true, ksMods: true, ksMouse: true, ksStats: true, ksScroll: true, ksDial: true, ksHistory: true,
@@ -851,6 +864,18 @@ const PANEL_KEYS = {
   showLauncher: { type: 'boolean' },
   customMenu: { type: 'boolean' },
   damageNumbers: { type: 'boolean' },
+  dmgSize: { type: 'number', min: 50, max: 200, int: true },
+  dmgDuration: { type: 'number', min: 0.3, max: 2 },
+  dmgRise: { type: 'number', min: 0, max: 3 },
+  dmgColorMode: { type: 'string', values: ['fixed', 'size'] },
+  dmgColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  dmgHealColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  dmgHeals: { type: 'boolean' },
+  dmgStack: { type: 'boolean' },
+  dmgTaken: { type: 'boolean' },
+  dmgTakenColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  dmgOutline: { type: 'boolean' },
+  dmgBold: { type: 'boolean' },
   keystrokes: { type: 'boolean' },
   ksKeys: { type: 'boolean' },
   ksMods: { type: 'boolean' },

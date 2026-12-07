@@ -39,6 +39,47 @@ module.exports = function gameDataPage(initial) {
     const classifications = new WeakMap();
     const floating = [];
     window.__mmcFloating = floating;   // read by the in-canvas damage numbers (bundle-patch.js)
+    // Damage Numbers settings (the card's options). Both drawing paths, the
+    // game's own frame (bundle-patch.js) and this file's overlay, ask
+    // dmgStyle() how a number looks now, so the settings apply the same way.
+    const dmgDur = () => { const d = Number(cfg.dmgDuration); return (Number.isFinite(d) ? Math.max(0.3, Math.min(2, d)) : 0.5) * 1000; };
+    const DMG_TIERS = [[70, '#ff4a4a'], [40, '#ff9a3c'], [20, '#ffd84a']];
+    const dmgStyleOut = { size: 0, rise: 0, color: '', outline: true, bold: false };
+    function dmgStyle(t, now) {
+      const dur = dmgDur(), age = now - t.at;
+      if (age < 0 || age > dur) return null;
+      if (t.heal && cfg.dmgHeals === false) return null;
+      if (t.taken && !cfg.dmgTaken) return null;
+      const k = Math.max(0.5, Math.min(2, (Number(cfg.dmgSize) || 100) / 100));
+      const rise = Number.isFinite(Number(cfg.dmgRise)) ? Number(cfg.dmgRise) : 1;
+      const o = dmgStyleOut;
+      o.size = (age < 25 / 0.7 ? 50 + 0.7 * age : Math.max(50, 100 - 0.7 * age)) * k;
+      o.rise = 0.18 * age * (500 / dur) * rise;   // the same total height whatever the duration
+      if (t.taken) o.color = cfg.dmgTakenColor || '#ff5252';
+      else if (t.heal) o.color = cfg.dmgHealColor || '#8ecc51';
+      else if (cfg.dmgColorMode === 'size') { o.color = cfg.dmgColor || '#ffffff'; for (const [min, c] of DMG_TIERS) if (t.value >= min) { o.color = c; break; } }
+      else o.color = cfg.dmgColor || '#ffffff';
+      o.outline = cfg.dmgOutline !== false;
+      o.bold = !!cfg.dmgBold;
+      return o;
+    }
+    window.__mmcDmgStyle = dmgStyle;
+    // A new number. Stack Hits: a hit on the same target soon after the last
+    // one adds to that number (which pops again) instead of starting another.
+    function addFloat(x, y, value, heal, taken, now) {
+      if (cfg.dmgStack && !heal) {
+        for (let i = floating.length - 1; i >= 0; i--) {
+          const t = floating[i];
+          if (now - t.at > 450) break;
+          if (t.heal || t.taken !== taken || Math.hypot(t.x - x, t.y - y) > 140) continue;
+          floating.splice(i, 1);
+          t.value += value; t.x = x; t.y = y; t.at = now;
+          floating.push(t);   // keep the list oldest first
+          return;
+        }
+      }
+      floating.push({ x, y, value, heal, taken, at: now });
+    }
     const speeds = [300, 400, 400, 300, 300, 700, 300, 100, 400, 600, 400, 700, 700, 230, 700, 1500];
     let stopped = false, player = null, camera = null;
     let lastFrame = performance.now(), frameId, packets = 0, errors = 0;
@@ -114,7 +155,13 @@ module.exports = function gameDataPage(initial) {
         for (const sid of args[2] || []) { const entity = players.get(sid); if (entity) entity.visible = false; }
       } else if (kind === 'health') {
         const entity = players.get(a);
-        if (entity && Number.isFinite(b)) entity.health = b;
+        if (entity && Number.isFinite(b)) {
+          // Damage I Take: the game shows no number for hits you take, so
+          // your own health going down makes one over you.
+          if (entity === player && cfg.damageNumbers && cfg.dmgTaken && player.alive && Number.isFinite(entity.health) && b < entity.health && b > 0)
+            addFloat(entity.x, entity.y, Math.round(entity.health - b), false, true, now);
+          entity.health = b;
+        }
       } else if (kind === 'attack' && Number.isInteger(args[2])) {
         const entity = players.get(a), weapon = args[2];
         if (entity && speeds[weapon]) {
@@ -136,7 +183,7 @@ module.exports = function gameDataPage(initial) {
         for (const sid of b || []) { const entity = animals.get(sid); if (entity) entity.visible = false; }
       } else if (kind === 'removePlayer') { for (const [sid, entity] of players) if (entity.id === a) players.delete(sid); }
       else if (kind === 'death' && player) { player.alive = false; }
-      else if (kind === 'text' && args.slice(0, 3).every(Number.isFinite)) floating.push({ x: a, y: b, value: Math.abs(args[2]), color: args[2] >= 0 ? '#fff' : '#8ecc51', at: now });
+      else if (kind === 'text' && args.slice(0, 3).every(Number.isFinite)) addFloat(a, b, Math.abs(args[2]), args[2] < 0, false, now);
     }
     function dispatchApply(thisArg, args) {
       // The network dispatcher calls decoded handlers with an undefined receiver.
@@ -172,13 +219,13 @@ module.exports = function gameDataPage(initial) {
     // the labels follow the players and animals, so the layer is repainted
     // when something moved, but each label is one drawImage.
     const sprites = new Map();
-    const spriteFor = (text, size, color, border) => {
+    const spriteFor = (text, size, color, border, bold) => {
       size = Math.max(6, Math.round(size));
       const dpr = devicePixelRatio || 1;
-      const key = text + '|' + size + '|' + color + '|' + border + '|' + dpr;
+      const key = text + '|' + size + '|' + color + '|' + border + '|' + dpr + (bold ? '|b' : '');
       let sp = sprites.get(key);
       if (sp) return sp;
-      const pad = Math.ceil(border / 2) + 2, font = size + "px 'Hammersmith One', sans-serif";
+      const pad = Math.ceil(border / 2) + 2, font = (bold ? 'bold ' : '') + size + "px 'Hammersmith One', sans-serif";
       const c = document.createElement('canvas'), x = c.getContext('2d');
       x.font = font;
       const w = Math.ceil(x.measureText(String(text)).width) + pad * 2, h = Math.ceil(size * 1.4) + pad * 2;
@@ -194,8 +241,8 @@ module.exports = function gameDataPage(initial) {
     };
     // pictures made before the game's font finished loading use the fallback font
     if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => sprites.clear());
-    function drawText(text, x, y, size, color, border = 0) {
-      const sp = spriteFor(text, size, color, Math.round(border));
+    function drawText(text, x, y, size, color, border = 0, bold = false) {
+      const sp = spriteFor(text, size, color, Math.round(border), bold);
       ctx.drawImage(sp.c, x - sp.w / 2, y - sp.h / 2, sp.w, sp.h);
       drawn = true;
     }
@@ -253,7 +300,7 @@ module.exports = function gameDataPage(initial) {
       if (!ready) {
         if (drawn) { ctx.clearRect(0, 0, viewport.width, viewport.height); drawn = false; }
         if (lastSig === lastSig) { labelsBegin(); labelsEnd(); lastSig = NaN; }
-        while (floating.length && now - floating[0].at > 500) floating.shift();
+        while (floating.length && now - floating[0].at > dmgDur()) floating.shift();
         return;
       }
       // One pass: move everything to where the game draws it now, and note
@@ -294,11 +341,11 @@ module.exports = function gameDataPage(initial) {
       }
       labelsEnd();
       if (!fx && cfg.damageNumbers) for (const text of floating) {
-        const age = now - text.at; if (age > 500) continue;
-        const pos = project(text.x, text.y - 0.18 * age), size = age < 25 / 0.7 ? 50 + 0.7 * age : Math.max(50, 100 - 0.7 * age);
-        drawText(text.value, pos.x, pos.y, size * scale, text.color, 10 * scale);
+        const st = dmgStyle(text, now); if (!st) continue;
+        const pos = project(text.x, text.y - st.rise);
+        drawText(text.value, pos.x, pos.y, st.size * scale, st.color, st.outline ? 10 * scale : 0, st.bold);
       }
-      while (floating.length && now - floating[0].at > 500) floating.shift();
+      while (floating.length && now - floating[0].at > dmgDur()) floating.shift();
     }
     // Draw once per game frame, from the client's frame loop. (A loop of its
     // own on requestAnimationFrame ran thousands of times a second with FPS
