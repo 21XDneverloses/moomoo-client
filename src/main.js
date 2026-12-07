@@ -206,7 +206,9 @@ const DEFAULTS = {
   // settings above; the others are kept here as { name: { key: value } }.
   activeProfile: 'Default',
   profiles: {},
-  shopClear: false, shopNoNames: false, shopPages: false, shopClickThrough: false, shopAimLock: false, shopMiddleUnequip: false,
+  shopClear: false, shopNoNames: false, shopPages: false, shopClickThrough: false, shopMiddleUnequip: false,
+  shopAimLock: false,     // no longer read: Lock Aim Over Shop is now simply Click-Through Shop off
+  shopRightThrough: true, // right-clicks go through the shop to the game, as if it were closed
   startRes: true,         // "Start with 100 resources": the game's own follow-unlock flag (localStorage moofoll)
   zoom: 100,              // page zoom, % (25-300), like the browser's Ctrl +/-
 };
@@ -895,6 +897,7 @@ const PANEL_KEYS = {
   shopClickThrough: { type: 'boolean' },
   shopAimLock: { type: 'boolean' },
   shopMiddleUnequip: { type: 'boolean' },
+  shopRightThrough: { type: 'boolean' },
 };
 // HUD editor positions: only known shapes of plain numbers are kept.
 function cleanLayout(v) {
@@ -945,7 +948,7 @@ const PRESETS = {
   Default: { label: 'Client Defaults', desc: 'Every setting back to how the client starts.', values: () => Object.fromEntries(PROFILE_KEYS().map((k) => [k, DEFAULTS[k]])) },
   PvP: { label: 'PvP', desc: 'Exact HP numbers, reload dots, damage numbers, aim line, keystrokes, the fast shop tweaks and smoothing.',
     values: () => ({ hpMode: 'numbers', reloadDots: true, damageNumbers: true, aimLine: true, autohitLabel: true, keystrokes: true, netHud: true,
-      shopMods: true, shopClickThrough: true, shopMiddleUnequip: true, shopPages: true, shopAimLock: true, smoothNet: true }) },
+      shopMods: true, shopClickThrough: true, shopMiddleUnequip: true, shopRightThrough: true, shopPages: true, smoothNet: true }) },
   Performance: { label: 'Performance', desc: 'Lighter menus, no reflections or vignette, fewer overlays, ads blocked.',
     values: () => ({ lightUI: true, blockAds: true, riverReflections: false, vignette: 0, motionBlur: false, keystrokes: false, statsBox: false, hatNames: false, customMenu: false }) },
   Clean: { label: 'Clean', desc: 'Only the game and HP %: no stats, ping, keystrokes, aim line or labels.',

@@ -236,7 +236,16 @@ function pageTweaks(cfg) {
   // the frames above it.
   const REFRESH = Number(cfg.refreshHz) || 60;
   const AUTO_MIN = Math.max(120, REFRESH);
-  const START_FPS = Math.max(AUTO_MIN, 2 * REFRESH);
+  // No Limit range (2026-12-07): never below 200 FPS and never above 600-700
+  // FPS, the top scaled by the screen: 60 Hz -> 600, 165 Hz and faster -> 700
+  // (in 10s between). Lower if the platform's own maximum (autoMax) is lower.
+  // Probing, learned limits and the GPU Budget all stay inside it.
+  const UNL_MAX = Math.min(AUTO_MAX,
+    Math.round((600 + Math.min(100, Math.max(0, REFRESH - 60) * 100 / 105)) / 10) * 10);
+  const UNL_MIN = Math.min(200, UNL_MAX);
+  const unlClamp = (v) => Math.min(UNL_MAX, Math.max(UNL_MIN, Math.round(v)));
+  const START_FPS = unlClamp(2 * REFRESH);
+  try { localStorage.setItem('mmc_unlrange', JSON.stringify({ min: UNL_MIN, max: UNL_MAX, start: START_FPS })); } catch (e) { /* ignore */ }
   // GPU Budget setting: the share of the measured limit Unlimited runs at.
   const budget = () => Math.min(0.95, Math.max(0.5, (Number(cfg.gpuBudget) || 85) / 100));
   const STALL_MS = 40;
@@ -256,9 +265,22 @@ function pageTweaks(cfg) {
   try {
     for (const k of ['mmc_auto3', 'mmc_auto4', 'mmc_auto5']) localStorage.removeItem(k);
     const s = JSON.parse(localStorage.getItem(LEARN_KEY) || 'null');
-    if (s && s.tag === TAG && s.limit >= AUTO_MIN && s.limit <= AUTO_MAX) learned = s;
+    if (s && s.tag === TAG && s.limit >= AUTO_MIN) {
+      // Older versions tested up to 2000; anything above the top just means
+      // the GPU had room to spare at the top.
+      if (s.limit > UNL_MAX) s.limit = UNL_MAX;
+      if (s.matchLimit > UNL_MAX) s.matchLimit = UNL_MAX;
+      learned = s;
+    }
   } catch (e) { learned = null; }
-  const safeCeiling = () => (learned ? Math.max(AUTO_MIN, Math.round(learned.limit * budget())) : START_FPS);
+  // Where No Limit may run right now. If the lobby test reached the top of
+  // the range without trouble (and no match ever stalled), run at the top;
+  // otherwise GPU Budget % of the measured limit, kept inside 200..top.
+  const safeCeiling = () => {
+    if (!learned) return START_FPS;
+    if (learned.limit >= UNL_MAX && !learned.matchLimit) return UNL_MAX;
+    return unlClamp(learned.limit * budget());
+  };
   function saveLearned() { try { localStorage.setItem(LEARN_KEY, JSON.stringify(learned)); } catch (e) { /* ignore */ } }
 
   let pacerMode = '';
@@ -283,8 +305,8 @@ function pageTweaks(cfg) {
     probing = true; pacerMode = 'probe';
     probeStart = t; probeBest = 0; probeSlow = 0;
     pendingStall = null; lastTick = 0; lastStall = 0; recentFrames = [];
-    autoFps = learned ? Math.max(START_FPS, Math.round(learned.limit * budget())) : START_FPS;
-    ceiling = AUTO_MAX; calmSince = t;
+    autoFps = learned ? Math.max(START_FPS, safeCeiling()) : START_FPS;
+    ceiling = UNL_MAX; calmSince = t;
   }
   // partial: the test was cut short (Play pressed); the rate it reached
   // without trouble is still kept as a lower bound, and the next lobby
@@ -297,7 +319,7 @@ function pageTweaks(cfg) {
       probeNote = why;
       return;
     }
-    let limit = Math.min(AUTO_MAX, Math.round(rate));
+    let limit = Math.min(UNL_MAX, Math.round(rate));
     let matchLimit = learned && learned.matchLimit;
     // A match already showed a lower limit: raise it by at most 5% per test.
     if (matchLimit) { limit = Math.min(limit, Math.round(matchLimit * 1.05)); matchLimit = limit; }
@@ -310,7 +332,7 @@ function pageTweaks(cfg) {
   function onGpuStall(rate, t) {
     if (probing) { endProbe(rate, 'stall'); return; }
     if (pacerMode === 'auto') {
-      const limit = Math.max(AUTO_MIN, Math.round(rate));
+      const limit = Math.min(UNL_MAX, Math.max(AUTO_MIN, Math.round(rate)));
       learned = { limit: learned ? Math.min(learned.limit, limit) : limit, matchLimit: limit,
         probedAt: learned && learned.probedAt, tag: TAG };
       saveLearned();
@@ -373,8 +395,8 @@ function pageTweaks(cfg) {
       // (whole-ms frame skipping and tick jitter, measured), so 80% counts.
       if (reachedRate >= autoFps * 0.8) {
         probeSlow = 0;
-        if (autoFps >= AUTO_MAX) { endProbe(AUTO_MAX, 'max'); return; }
-        autoFps = Math.min(AUTO_MAX, Math.round(autoFps * 1.5));
+        if (autoFps >= UNL_MAX) { endProbe(UNL_MAX, 'max'); return; }
+        autoFps = Math.min(UNL_MAX, Math.round(autoFps * 1.5));
       } else if (++probeSlow >= 3) { endProbe(probeBest, 'flat'); return; }   // no faster than this
       if (t - probeStart > PROBE_MAX_MS) endProbe(probeBest, 'time');
       return;

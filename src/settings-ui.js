@@ -557,7 +557,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       key: 'startRes',
       options: () => [el('div', { class: 'info' }, 'Sets the game\'s own follow-unlock flag (the one its "follow us" link sets); the game reports it when you spawn. Off removes it (fully after a reload).')] },
 
-    { id: 'shop', name: 'Shop', icon: 'hat', cats: ['shop'], desc: 'Hat shop tweaks: pages, click-through, unequip, names.',
+    { id: 'shop', name: 'Shop', icon: 'hat', cats: ['shop'], desc: 'Hat shop tweaks: pages, click-through, right-click through, names.',
       key: 'shopMods',
       options: () => [
         el('div', { class: 'info' }, 'The bar at the top switches all of these together; each keeps its own setting.'),
@@ -565,9 +565,9 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Hat Names', 'Short names and colours for hats in the shop.', toggle('hatNames')),
         row('Hide Hat Names', 'Only the pictures, prices and buttons (overrides Hat Names).', toggle('shopNoNames')),
         row('4-Hat Pages', 'The shop shows 4 hats at a time; each mouse-wheel notch turns one page.', toggle('shopPages')),
-        row('Click-Through Shop', 'Clicks on the shop\'s empty space (and on your equipped hat\'s picture) go to the game. Its Unequip button still works.', toggle('shopClickThrough')),
-        row('Lock Aim Over Shop', 'While the mouse is over the shop list, you keep aiming where you were.', toggle('shopAimLock')),
-        row('Middle-Click Unequip', 'Middle-click anywhere on your equipped hat or accessory to take it off.', toggle('shopMiddleUnequip'))] },
+        row('Click-Through Shop', 'Off: Lock Aim Over Shop (while the mouse is over the shop you keep aiming where you were). On: clicks and aim go through the shop to the game; only the Buy / Equip / Unequip buttons still take clicks.', toggle('shopClickThrough')),
+        row('Right-Click Through', 'Right-clicks go to the game as if the shop were closed. Left clicks still use the shop as set above.', toggle('shopRightThrough')),
+        row('Middle-Click Unequip', 'Middle-click anywhere on your equipped hat or accessory to take it off. While this is on, it is the only way: the Unequip button does nothing.', toggle('shopMiddleUnequip'))] },
 
     { id: 'river', name: 'River Reflections', icon: 'river', cats: ['visual'], desc: 'Animated cloud reflections on the water.',
       key: 'riverReflections',
@@ -594,7 +594,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     { id: 'fps', name: 'FPS Cap', icon: 'gauge', cats: ['performance'], desc: 'Match, lobby and F8 frame-rate caps.',
       value: () => capLabel(state.fpsCap) + (state.fpsCap > 0 ? ' FPS' : ''),
       options: () => [
-        row('Match Cap', 'While you are playing. No Limit finds your computer\'s smooth maximum.', capSelect('fpsCap')),
+        row('Match Cap', 'While you are playing. No Limit finds your computer\'s smooth maximum, between 200 and 600-700 FPS (the top depends on your screen).', capSelect('fpsCap')),
         row('Lobby Cap', 'On the main menu and death screen.', capSelect('lobbyCap')),
         row('F8 Cap', 'F8 switches to this cap and back.', capSelect('altCap', false)),
         row('FPS Unlock', 'Lifts the browser engine\'s 60 Hz / screen-refresh limit. Off = normal browser frame rate. Restart to apply.', toggle('fpsUnlock', 'restart'), true),
@@ -605,11 +605,17 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         let learned = null;
         try { learned = JSON.parse(localStorage.getItem('mmc_gpu1') || 'null'); } catch (e) { learned = null; }
         const info = el('div', { class: 'info' });
+        let range = null;
+        try { range = JSON.parse(localStorage.getItem('mmc_unlrange') || 'null'); } catch (e) { range = null; }
+        const lo = (range && range.min) || 200, hi = (range && range.max) || 700;
         const paint = () => {
           const pct = state.gpuBudget || 85;
-          info.textContent = learned && learned.limit
-            ? `Measured limit: about ${learned.limit} FPS. No Limit runs at up to ${Math.round(learned.limit * pct / 100)} FPS (${pct}%).`
-            : 'Not measured yet: it is measured on the main menu a few seconds after the game opens. Until then No Limit stays at 2x your screen\'s refresh rate.';
+          const top = learned && learned.limit >= hi && !learned.matchLimit ? hi
+            : learned && learned.limit ? Math.min(hi, Math.max(lo, Math.round(learned.limit * pct / 100))) : 0;
+          info.textContent = (learned && learned.limit
+            ? `Measured limit: about ${learned.limit} FPS. No Limit runs at up to ${top} FPS${top === hi ? ' (the top of its range)' : ` (${pct}%)`}.`
+            : `Not measured yet: it is measured on the main menu a few seconds after the game opens. Until then No Limit stays at ${(range && range.start) || 200} FPS.`)
+            + ` On this screen No Limit stays between ${lo} and ${hi} FPS.`;
         };
         paint();
         return [
