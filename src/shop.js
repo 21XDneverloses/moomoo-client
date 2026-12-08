@@ -4,14 +4,14 @@
 //   shopClear         transparent shop (no background / borders)
 //   shopNoNames       hide hat names (images, prices and buttons stay)
 //   shopPages         4 hats per page, one page per mouse-wheel notch
-//   shopClickThrough  one switch with two states:
-//                     off (default) = Lock Aim Over Shop: while the mouse is over the shop list the game keeps
-//                                     aiming where it was, and the shop takes clicks as usual;
-//                     on            = the whole shop (cards, pictures, names, gaps) lets clicks AND aim through
-//                                     to the game; only the Buy / Equip / Unequip buttons stay clickable.
-//                     (shopAimLock is no longer read: aim lock is simply "click-through off".)
-//   shopRightThrough  right-clicks go through the shop to the game as if it were closed (left clicks still use
-//                     the shop's buttons, and its cards unless Click-Through is on)
+//   shopClickThrough  off (default): the shop works as in the game.
+//                     on (as in the Invisible Hat Shop script): a left click on a hat you own equips it (no hit),
+//                     Buy still buys (no hit); a left click anywhere on the hat you are wearing (Unequip button
+//                     included), or between hats, goes to the game.
+//                     Aim never turns while the mouse is over the shop (Lock Aim, always on as in the script;
+//                     shopAimLock is not read).
+//   shopRightThrough  while Click-Through is off: right-clicks go through the shop to the game as if it were
+//                     closed (left clicks still use the shop's hats and buttons)
 //   shopMiddleUnequip middle-click the equipped hat / accessory (anywhere on its card) to unequip it; while on,
 //                     this is the only way: a left click on the Unequip button does nothing
 //   shopMods          master switch (the Shop card in the mod menu): off = none of the above, sub-settings kept
@@ -39,27 +39,32 @@ module.exports = function shopModules(initial) {
       overscroll-behavior:contain!important;box-sizing:border-box!important;position:relative!important;contain:paint!important}
       #storeHolder::-webkit-scrollbar{display:none!important}
       #storeHolder .storeItem.mm-other-page{opacity:0!important;pointer-events:none!important}`,
-    // The game's own CSS gives #storeHolder pointer-events:all and each card
-    // fills the list's whole width, so "only the gaps" let almost nothing
-    // through. Now everything in the list is see-through for the mouse except
-    // the Buy / Equip / Unequip buttons (.joinAlBtn).
-    shopClickThrough: `#storeMenu,#storeHolder,#storeHolder .storeItem,#storeHolder .storeItem *{pointer-events:none!important}
-      #storeHolder .storeItem .joinAlBtn{pointer-events:auto!important}
-      #storeHolder .storeItem.mm-other-page .joinAlBtn{pointer-events:none!important}`,
-    // Right-Click Through: the whole list, buttons included, is see-through, so
-    // right-clicks reach the game as if the shop were closed. Left clicks are
-    // handed back to the shop's buttons / cards in the mousedown handler below.
-    shopRightThrough: `#storeMenu,#storeHolder,#storeHolder *{pointer-events:none!important}`,
+    // See-through shop (Click-Through or Right-Click Through): the game's CSS
+    // gives #storeHolder pointer-events:all and the cards fill it, so the
+    // whole list, buttons included, is made see-through and left clicks are
+    // handed to the shop in the mousedown handler below.
+    seeThrough: `#storeMenu,#storeHolder,#storeHolder *{pointer-events:none!important}`,
+    // Click-Through, exactly as in the Invisible Hat Shop script: CSS only.
+    // Hats keep taking clicks (the game's own card / button handlers equip
+    // and buy), while the gaps, the hat you are wearing and other pages let
+    // clicks through to the game.
+    clickThrough: `#storeMenu,#storeHolder{pointer-events:none!important}
+      #storeHolder .storeItem{pointer-events:auto!important}
+      #storeHolder .storeItem.mm-equipped-hat,#storeHolder .storeItem.mm-equipped-hat *,#storeHolder .storeItem.mm-other-page{pointer-events:none!important}`,
   };
   const on = (k) => cfg.shopMods !== false && !!cfg[k];
   function paintCss() {
-    style.textContent = Object.keys(CSS).filter(on).filter((k) => !(k === 'shopClickThrough' && on('shopRightThrough'))).map((k) => CSS[k]).join('\n');
+    const pick = { seeThrough: rightOnly, clickThrough: () => on('shopClickThrough') };
+    style.textContent = Object.keys(CSS).filter((k) => (pick[k] ? pick[k]() : on(k))).map((k) => CSS[k]).join('\n');
     if (!style.isConnected && (document.head || document.documentElement)) (document.head || document.documentElement).appendChild(style);
   }
 
   const shown = (el) => !!el && el.getClientRects().length > 0;
   const items = () => (holder ? [...holder.querySelectorAll('.storeItem')].filter(shown) : []);
   const seeThrough = () => on('shopClickThrough') || on('shopRightThrough');
+  // Right-Click Through applies while Click-Through is off (Click-Through
+  // keeps the script's own rule: hats you can equip still take clicks).
+  function rightOnly() { return on('shopRightThrough') && !on('shopClickThrough'); }
   const inShop = (x, y) => {
     if (!holder || !shown(holder)) return false;
     const r = holder.getBoundingClientRect();
@@ -141,8 +146,10 @@ module.exports = function shopModules(initial) {
     e.preventDefault(); e.stopImmediatePropagation();
     holder.scrollTop += e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
   }, { capture: true, passive: false });
-  // Lock Aim Over Shop is the "off" state of Click-Through Shop.
-  const aimLocked = () => cfg.shopMods !== false && !cfg.shopClickThrough;
+  // Lock Aim Over Shop: while the shop is see-through (Click-Through or
+  // Right-Click Through), mouse moves over it do not turn you, as with the
+  // game's own shop (which blocks them).
+  const aimLocked = () => cfg.shopMods !== false;   // always, as in the script
   const aimLock = (e) => { if (aimLocked() && inShop(e.clientX, e.clientY)) e.stopImmediatePropagation(); };
   document.addEventListener('mousemove', aimLock, true);
   document.addEventListener('pointermove', aimLock, true);
@@ -194,41 +201,33 @@ module.exports = function shopModules(initial) {
       if (hit) { take(e, 1); press(hit, e); }
       return;
     }
-    // Middle-Click Unequip on: it is the only way to unequip, so a left click
-    // on the Unequip button does nothing (and does not reach the game).
-    if (e.button === 0 && cfg.shopMiddleUnequip) {
-      const hit = cardAt(x, y, unequipButton);
-      if (hit && hit.onButton) { take(e, 0); return; }
-    }
     if (e.button !== 0) return;   // right-clicks: Right-Click Through lets them reach the game by itself (CSS)
-    if (on('shopRightThrough')) {
-      // The whole list is see-through, so left clicks are handed to the shop here.
-      if (!inShop(x, y)) return;
-      const hit = cardAt(x, y, anyButton);
-      if (hit && hit.onButton) { take(e, 0); press(hit, e); return; }   // Buy / Equip / Unequip
-      if (on('shopClickThrough')) return;                                // the rest goes to the game
-      take(e, 0);                                                        // as the shop would: no attack
-      // The game equips a hat you own when you click anywhere on its card.
-      if (hit && /^equip$/i.test(hit.button.textContent.trim())) press(hit, e);
+    // Middle-Click Unequip on: it is the only way to unequip, so the Unequip
+    // button does nothing on a left click.
+    const middleOnly = (hit) => !!(cfg.shopMiddleUnequip && hit && hit.onButton && /^unequip$/i.test(hit.button.textContent.trim()));
+    if (!rightOnly()) {
+      // The game's own shop (or Click-Through's CSS) takes the click; only block the Unequip button if needed.
+      // (With Click-Through the worn hat is see-through, so its click goes to the game anyway.)
+      if (!on('shopClickThrough') && middleOnly(cardAt(x, y, unequipButton))) take(e, 0);
       return;
     }
-    // Click-Through: a left click on a button that fell through to the
-    // game (the button did not get it) still works.
-    if (on('shopClickThrough')) {
-      const hit = cardAt(x, y, anyButton);
-      if (!hit || !hit.onButton || hit.button.contains(e.target)) return;
-      take(e, 0);
-      press(hit, e);
+    if (!inShop(x, y)) return;
+    const hit = cardAt(x, y, anyButton);
+    // Right-Click Through only: left clicks stay in the shop, as in the game.
+    take(e, 0);
+    if (hit && !middleOnly(hit)) {
+      if (hit.onButton) press(hit, e);                                              // Buy / Equip / Unequip
+      else if (/^equip$/i.test(hit.button.textContent.trim())) press(hit, e);       // a click on a hat you own equips it
     }
   }, true);
   for (const t of ['mouseup', 'click', 'auxclick', 'contextmenu']) window.addEventListener(t, swallowRest, true);
-  // See-through shop: the cards no longer get mouseover / mouseout, so the
+  // Right-Click Through: the cards no longer get mouseover / mouseout, so the
   // game's item info box is shown from here (same handlers, real event).
   // On window (capture), so it runs before Lock Aim stops the event.
   let hovered = null;
   window.addEventListener('mousemove', (e) => {
     if (!e.isTrusted) return;
-    const hit = seeThrough() ? cardAt(e.clientX, e.clientY, cardOnly) : null;
+    const hit = rightOnly() ? cardAt(e.clientX, e.clientY, cardOnly) : null;
     const card = hit ? hit.item : null;
     if (card === hovered) return;
     try { if (hovered && hovered.isConnected && typeof hovered.onmouseout === 'function') hovered.onmouseout(e); } catch (err) { /* ignore */ }

@@ -590,8 +590,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Hat Names', 'Short names and colours for hats in the shop.', toggle('hatNames')),
         row('Hide Hat Names', 'Only the pictures, prices and buttons (overrides Hat Names).', toggle('shopNoNames')),
         row('4-Hat Pages', 'The shop shows 4 hats at a time; each mouse-wheel notch turns one page.', toggle('shopPages')),
-        row('Click-Through Shop', 'Off: Lock Aim Over Shop (while the mouse is over the shop you keep aiming where you were). On: clicks and aim go through the shop to the game; only the Buy / Equip / Unequip buttons still take clicks.', toggle('shopClickThrough')),
-        row('Right-Click Through', 'Right-clicks go to the game as if the shop were closed. Left clicks still use the shop as set above.', toggle('shopRightThrough')),
+        row('Click-Through Shop', 'On: clicking a hat you own equips it and Buy still buys, without hitting. Clicking anywhere on the hat you wear, or between hats, hits in the game. Your aim never turns while the mouse is over the shop.', toggle('shopClickThrough')),
+        row('Right-Click Through', 'While Click-Through is off: right-clicks go to the game as if the shop were closed. Left clicks still use the shop.', toggle('shopRightThrough')),
         row('Middle-Click Unequip', 'Middle-click anywhere on your equipped hat or accessory to take it off. While this is on, it is the only way: the Unequip button does nothing.', toggle('shopMiddleUnequip'))] },
 
     { id: 'river', name: 'River Reflections', icon: 'river', cats: ['visual'], desc: 'Animated cloud reflections on the water.',
