@@ -193,6 +193,7 @@ const DEFAULTS = {
   motionBlur: false,      // moving things leave a short trail (Visuals)
   motionBlurStrength: 0.5, // trail length, 0.1-1 (x 80 ms)
   aimLine: true,          // short line from your player towards the mouse
+  keepShots: true,        // show projectiles that arrive while the window is not focused (bundle-patch.js 'shots', live)
   autohitLabel: true,     // "Autohit" under your player, red while auto-gather is on
   hatNames: true,         // short names/colours for hats in the store
   titleRename: true,      // main menu title "MooMoo Client"
@@ -378,7 +379,7 @@ function patchGameScript(url, text) {
   if (!hit) {
     const canvasFx = config.visualsOn !== false;
     const { patchBundle } = require('./bundle-patch');
-    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx });
+    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, shots: canvasFx, keepShots: config.keepShots });
     patchedBundles.set(url, hit);
     logLine(`hp-in-canvas ${new URL(url).pathname} ${hit.patched ? 'patched ' + JSON.stringify(hit.applied) : 'not patched (code not found or not the game script)'}`);
   }
@@ -917,6 +918,7 @@ const PANEL_KEYS = {
   motionBlur: { type: 'boolean' },
   motionBlurStrength: { type: 'number', min: 0.1, max: 1 },
   aimLine: { type: 'boolean' },
+  keepShots: { type: 'boolean' },
   autohitLabel: { type: 'boolean' },
   hatNames: { type: 'boolean' },
   titleRename: { type: 'boolean' },

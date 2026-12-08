@@ -43,6 +43,12 @@ const CIRCLE = /function (\w+)\(\w+,\w+,\w+,(\w+),\w+,\w+\)\{if\(\2=\2\|\|(\w+),
 const FLOAT_UPDATE = /(\w+)\.update\((\w+),(\w+),(\w+),(\w+)\);for\(var \w+=0;\w+<\w+\.length;\+\+\w+\)if\(\w+=\w+\[\w+\],\w+\.visible&&\w+\.chatCountdown>0\)/;
 // const d = ...; if (d.text != "" || (p.name || "") != "") { ...draw name... }  (y = you)
 const NAMES = /(\w+)==(\w+)&&\w+\(\)\?null:\1\.clan\);if\((\w+)\.text!=""\|\|\(\1\.name\|\|""\)!=""\)/g;
+// window.onblur=function(){F=!1} ... function X(...){F&&(list.addProjectile(...
+// The game drops every new projectile the server sends while its window is
+// not focused (another app clicked). `shots` lets them through while
+// window.__mmcKeepShots is true. Nothing is sent; the game's own blur/focus
+// handlers are left exactly as they are.
+const BLUR_FLAG = /window\.onblur=function\(\)\{(\w+)=!1\}/g;
 const CHAT = /(\w+)\.chatCountdown<=0&&\(\1\.chatCountdown=0\);/g;
 const INTERP = /(\w+)\.settle\?1:1\.7,\1\.dt\/170/g;
 
@@ -80,6 +86,10 @@ function preamble(o, applied) {
       "if(ve>=100||n-act<300||!document.body||!document.body.classList.contains('hud')){st.drawn++;return false;}" +
       'st.skipped++;return true;};';
   }
+  if (applied.shots) {
+    s += 'window.__mmcKeepShots=' + (o.keepShots === false ? 'false' : 'true') + ';' +
+      "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='cfg'&&d.key==='keepShots')window.__mmcKeepShots=!!d.value;});";
+  }
   if (applied.smooth) {
     s += 'window.__mmcSelfSid=null;window.__mmcWin=260;window.__mmcExt=1.5;';
   }
@@ -88,7 +98,7 @@ function preamble(o, applied) {
 
 // o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat} }
 function patchBundle(text, o) {
-  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false };
+  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, shots: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -165,6 +175,18 @@ function patchBundle(text, o) {
       const p = c[0][1], me = m[0][2];
       edits.push([c[0].index + c[0][0].length, 0, 'if(window.__mmcHideChat&&window.__mmcHideChat(' + p + ',' + p + '==' + me + '))continue;']);
       applied.chat = true;
+    }
+  }
+  if (o.shots) {
+    const b = [...text.matchAll(BLUR_FLAG)];
+    if (b.length === 1) {
+      const F = b[0][1];
+      const re = new RegExp('(function \\w+\\([^)]*\\)\\{)' + F + '&&\\((\\w+\\.addProjectile\\()', 'g');
+      const m = [...text.matchAll(re)];
+      if (m.length === 1) {
+        edits.push([m[0].index + m[0][1].length, F.length, '(' + F + '||window.__mmcKeepShots)']);
+        applied.shots = true;
+      }
     }
   }
   if (!edits.length) return { text, patched: false, applied };

@@ -33,6 +33,8 @@ app.whenReady().then(async () => {
   if (f) {
     const r = patchBundle(fs.readFileSync(path.join(dir, f), 'utf8'), { hp: true, fx: true, names: true });
     check('name + chat patch applied once', r.applied.names && r.applied.chat && r.text.split('__mmcNameAs(').length === 2 && r.text.split('__mmcHideChat(').length === 2, r.applied);
+    const sh = patchBundle(fs.readFileSync(path.join(dir, f), 'utf8'), { hp: true, fx: true, shots: true });
+    check('shots-while-unfocused patch applied once', sh.applied.shots && sh.text.split('||window.__mmcKeepShots)').length === 2, sh.applied);
     check('anon name drawn without clan tag', r.text.indexOf('window.__mmcNm===void 0&&') > 0 && r.text.indexOf('(window.__mmcNm===void 0?') > 0);
     const off = patchBundle(fs.readFileSync(path.join(dir, f), 'utf8'), { hp: true, fx: true });
     check('no name patch when not asked', !off.applied.names && off.text.indexOf('__mmcNameAs') < 0);
