@@ -232,6 +232,13 @@ const DEFAULTS = {
   themeText: '#ffffff',
   themeAccent: '#7ee559', // highlights, toggles, sliders, XP bar fill
   themeRadius: 8,         // corner radius, px
+  // FOCUS MODE (all live; see focus.js): Cmd/Ctrl+Shift+F hides what is
+  // switched on below. Names need the in-canvas patch (Visuals on).
+  focusOn: false,
+  focusNames: true, focusKeepOwn: false, focusAnimalNames: false,
+  focusClans: true, focusSettings: true, focusChat: true, focusFriends: true, focusAutoGather: true,
+  focusShop: false, focusLeaderboard: true, focusKills: false, focusResources: false, focusMinimap: false,
+  focusAge: false, focusItems: false, focusNetStats: false, focusClientHud: false,
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };
@@ -370,7 +377,7 @@ function patchGameScript(url, text) {
   if (!hit) {
     const canvasFx = config.visualsOn !== false;
     const { patchBundle } = require('./bundle-patch');
-    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet });
+    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx });
     patchedBundles.set(url, hit);
     logLine(`hp-in-canvas ${new URL(url).pathname} ${hit.patched ? 'patched ' + JSON.stringify(hit.applied) : 'not patched (code not found or not the game script)'}`);
   }
@@ -551,6 +558,14 @@ function buildMenu() {
           type: 'checkbox',
           checked: config.showFps,
           click: (item) => { setSetting('showFps', item.checked); updateTitle(); },
+        },
+        { type: 'separator' },
+        {
+          label: 'Focus Mode',
+          type: 'checkbox',
+          checked: !!config.focusOn,
+          accelerator: 'CmdOrCtrl+Shift+F',
+          click: (item) => { applySetting('focusOn', item.checked); buildMenu(); },
         },
       ],
     },
@@ -937,6 +952,24 @@ const PANEL_KEYS = {
   themeText: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   themeAccent: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   themeRadius: { type: 'number', min: 0, max: 16, int: true },
+  focusOn: { type: 'boolean' },
+  focusNames: { type: 'boolean' },
+  focusKeepOwn: { type: 'boolean' },
+  focusAnimalNames: { type: 'boolean' },
+  focusClans: { type: 'boolean' },
+  focusSettings: { type: 'boolean' },
+  focusChat: { type: 'boolean' },
+  focusFriends: { type: 'boolean' },
+  focusAutoGather: { type: 'boolean' },
+  focusShop: { type: 'boolean' },
+  focusLeaderboard: { type: 'boolean' },
+  focusKills: { type: 'boolean' },
+  focusResources: { type: 'boolean' },
+  focusMinimap: { type: 'boolean' },
+  focusAge: { type: 'boolean' },
+  focusItems: { type: 'boolean' },
+  focusNetStats: { type: 'boolean' },
+  focusClientHud: { type: 'boolean' },
 };
 // HUD editor positions: only known shapes of plain numbers are kept.
 function cleanLayout(v) {

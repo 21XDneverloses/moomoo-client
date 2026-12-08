@@ -21,6 +21,10 @@
 //          between server updates over 260 ms instead of 170 ms, and keep
 //          gliding up to 1.5x as long before stopping, so a late server update
 //          is a glide and not a freeze-and-jump. You are not delayed.
+//  names   Focus Mode's name hiding: one check before the game draws a
+//          player's (or animal's) name, clan tag, crown and icon; it asks
+//          window.__mmcNameHidden(player, isMe) (focus.js). Health bars are
+//          not touched. Applied with the canvas labels (hp / fx).
 //
 // These change the game's code. The game checks its own functions and reports
 // changes to its server, which can then stop sending you updates (freeze).
@@ -34,6 +38,8 @@ const BOSS_FILL = /function \w+\((\w+),(\w+),\w+,\w+,\w+,(\w+)\)\{[^]{0,1400}?\1
 const LOOP = /function (\w+)\(\)\{(\w+)=Date\.now\(\),(\w+)=\2-(\w+),\4=\2,(\w+)\(\),(\w+)\(\),requestAnimFrame\(\1\)\}/g;
 const CIRCLE = /function (\w+)\(\w+,\w+,\w+,(\w+),\w+,\w+\)\{if\(\2=\2\|\|(\w+),\2===\3\)\{\3\.circle\(/;
 const FLOAT_UPDATE = /(\w+)\.update\((\w+),(\w+),(\w+),(\w+)\);for\(var \w+=0;\w+<\w+\.length;\+\+\w+\)if\(\w+=\w+\[\w+\],\w+\.visible&&\w+\.chatCountdown>0\)/;
+// const d = ...; if (d.text != "" || (p.name || "") != "") { ...draw name... }  (y = you)
+const NAMES = /(\w+)==(\w+)&&\w+\(\)\?null:\1\.clan\);if\((\w+)\.text!=""\|\|\(\1\.name\|\|""\)!=""\)/g;
 const INTERP = /(\w+)\.settle\?1:1\.7,\1\.dt\/170/g;
 
 function preamble(o, applied) {
@@ -76,9 +82,9 @@ function preamble(o, applied) {
   return s + '})();\n';
 }
 
-// o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth } -> { text, patched, applied: {hp, boss, fx, skip, smooth} }
+// o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names} }
 function patchBundle(text, o) {
-  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false };
+  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -129,6 +135,16 @@ function patchBundle(text, o) {
       const p = m[0][1];
       edits.push([m[0].index, m[0][0].length, p + '.settle?1:(' + p + '.sid===window.__mmcSelfSid?1.7:window.__mmcExt),' + p + '.dt/(' + p + '.sid===window.__mmcSelfSid?170:window.__mmcWin)']);
       applied.smooth = true;
+    }
+  }
+  if (o.names) {
+    const m = [...text.matchAll(NAMES)];
+    if (m.length === 1) {
+      const [full, p, me, d] = m[0];
+      const at = m[0].index + full.indexOf(';if(') + 4;
+      const old = d + '.text!=""||(' + p + '.name||"")!=""';
+      edits.push([at, old.length, '!(window.__mmcNameHidden&&window.__mmcNameHidden(' + p + ',' + p + '==' + me + '))&&(' + old + ')']);
+      applied.names = true;
     }
   }
   if (!edits.length) return { text, patched: false, applied };
