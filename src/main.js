@@ -238,7 +238,7 @@ const DEFAULTS = {
   focusNameMode: 'hide',  // other players' names: 'hide' | 'anon' | 'show'
   focusKeepOwn: false, focusAnimalNames: true, focusChatBubbles: true,
   focusClans: true, focusSettings: true, focusChat: true, focusFriends: true, focusAutoGather: true,
-  focusShop: true, focusLeaderboard: true, focusKills: true, focusResources: false, focusMinimap: true,
+  focusShop: true, focusLeaderboard: false, focusLeaderNames: true, focusKills: true, focusResources: false, focusMinimap: true,
   focusAge: false, focusItems: false, focusNetStats: true, focusClientHud: true, focusNotices: true,
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
@@ -966,6 +966,7 @@ const PANEL_KEYS = {
   focusAutoGather: { type: 'boolean' },
   focusShop: { type: 'boolean' },
   focusLeaderboard: { type: 'boolean' },
+  focusLeaderNames: { type: 'boolean' },
   focusKills: { type: 'boolean' },
   focusResources: { type: 'boolean' },
   focusMinimap: { type: 'boolean' },

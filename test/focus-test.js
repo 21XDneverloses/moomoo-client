@@ -13,7 +13,10 @@ const { patchBundle } = require('../src/bundle-patch.js');
 app.disableHardwareAcceleration();
 
 const HTML = `<!doctype html><html><head></head><body class=hud>
-<div id=gameUI><div id=leaderboard>LB</div><div id=killCounter>3</div>
+<div id=gameUI><div id=leaderboard><div id=leaderboardData>
+<div class=leaderHolder id=row1><div id=me class=leaderboardItem style="color:#fff"><span id=meName class=leaderName>Francis</span></div><div class=leaderScore>10</div></div>
+<div class=leaderHolder><div id=them class=leaderboardItem style="color:rgba(255,255,255,0.6)"><span id=themTag class=leaderTag>[ABC]</span><span id=themName class=leaderName>Bob</span></div><div id=themScore class=leaderScore>5</div></div>
+</div></div><div id=killCounter>3</div>
 <div id=resDisplay><div id=foodDisplay>100</div></div><div id=ageText>AGE 1</div>
 <div id=actionBar></div><canvas id=mapDisplay></canvas>
 <div id=allianceButton></div><div id=storeButton></div><div id=chatButton></div><div id=settingsButton></div><div id=menuButton></div>
@@ -49,21 +52,27 @@ app.whenReady().then(async () => {
   check('off: names + chat drawn', (await named()) === 'u,u,u|false,false', await named());
 
   await send('focusOn', true);
-  check('on: default parts hidden', hidden(await vis()) === 'allianceButton,chatButton,killCounter,leaderboard,mapDisplay,menuButton,mmc-stats,noticationDisplay,pingDisplay,settingsButton,storeButton', hidden(await vis()));
+  check('on: default parts hidden', hidden(await vis()) === 'allianceButton,chatButton,killCounter,mapDisplay,menuButton,mmc-stats,noticationDisplay,pingDisplay,settingsButton,storeButton', hidden(await vis()));
   check('on: every name + chat bubble hidden', (await named()) === '"","",""|true,true', await named());
   check('hidden parts cannot be clicked', (await js(`getComputedStyle(document.getElementById('allianceButton')).pointerEvents`)) === 'none');
 
+  const lb = () => js(`['me','them','themName','themTag','themScore'].map((id) => { const e = document.getElementById(id), s = getComputedStyle(e);
+    return id + ':' + (s.visibility === 'hidden' ? 'H' : s.display === 'none' ? 'N' : 'V') + (getComputedStyle(e, '::before').content.replace(/"/g, '') || '') ; }).join(' ')`);
+  check('leaderboard shown, names hidden, scores kept', (await lb()) === 'me:Hnone them:Hnone themName:Hnone themTag:Hnone themScore:Vnone', await lb());
+  check('leaderboard rows not clickable', (await js(`getComputedStyle(document.getElementById('row1')).pointerEvents`)) === 'none');
   await send('focusNameMode', 'anon');
+  check('leaderboard anon', (await lb()) === 'me:Vanon them:Vanon themName:Nnone themTag:Nnone themScore:Vnone', await lb());
   check('anonymous names', (await named()) === '"anon","anon",""|true,true', await named());
   await send('focusKeepOwn', true); await send('focusAnimalNames', false);
   check('keep my name + animal names shown', (await named()) === '"anon",u,u|true,false', await named());
+  check('leaderboard keeps my name', (await lb()) === 'me:Vnone them:Vanon themName:Nnone themTag:Nnone themScore:Vnone', await lb());
   await send('focusNameMode', 'show'); await send('focusChatBubbles', false);
   check('names Show + chat bubbles off = drawn', (await named()) === 'u,u,u|false,false', await named());
   await send('focusNameMode', 'bogus');
   check('bad name mode falls back to Hide', (await named()).startsWith('""'), await named());
 
   await send('focusClans', false); await send('focusMinimap', false); await send('focusShop', false); await send('focusResources', true); await send('focusItems', true);
-  check('live per-part changes', hidden(await vis()) === 'actionBar,chatButton,foodDisplay,killCounter,leaderboard,menuButton,mmc-stats,noticationDisplay,pingDisplay,settingsButton', hidden(await vis()));
+  check('live per-part changes', hidden(await vis()) === 'actionBar,chatButton,foodDisplay,killCounter,menuButton,mmc-stats,noticationDisplay,pingDisplay,settingsButton', hidden(await vis()));
 
   await js(`document.body.classList.remove('hud'); 1`);
   check('main menu (no body.hud): nothing hidden', hidden(await vis()) === '', hidden(await vis()));

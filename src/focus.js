@@ -46,7 +46,7 @@ module.exports = function focusPage(initial) {
   const DEF = {
     focusOn: false, focusNameMode: 'hide', focusKeepOwn: false, focusAnimalNames: true, focusChatBubbles: true,
     focusClans: true, focusSettings: true, focusChat: true, focusFriends: true, focusAutoGather: true,
-    focusShop: true, focusLeaderboard: true, focusKills: true, focusResources: false, focusMinimap: true,
+    focusShop: true, focusLeaderboard: false, focusLeaderNames: true, focusKills: true, focusResources: false, focusMinimap: true,
     focusAge: false, focusItems: false, focusNetStats: true, focusClientHud: true, focusNotices: true,
   };
   const MODES = ['hide', 'anon', 'show'];
@@ -70,7 +70,21 @@ module.exports = function focusPage(initial) {
   const paint = () => {
     const sel = [];
     for (const [k, list] of Object.entries(PARTS)) if (cfg[k]) for (const s of list) sel.push('html.mmc-focus body.hud ' + s);
-    style.textContent = sel.length ? sel.join(',\n') + ' { visibility: hidden !important; pointer-events: none !important; }' : '';
+    let css = sel.length ? sel.join(',\n') + ' { visibility: hidden !important; pointer-events: none !important; }\n' : '';
+    // Leaderboard names (the game's own rows: clan tag + name spans in
+    // .leaderboardItem, score beside it). Follows Player Names: Hide = blank
+    // name, Anonymous = "anon", no clan tag. Your own row is the one not drawn
+    // at 60% white, so Keep My Name can leave it. Rows can't be clicked
+    // (a click opens that player's profile).
+    if (cfg.focusLeaderNames && cfg.focusNameMode !== 'show') {
+      const L = 'html.mmc-focus body.hud #leaderboard ';
+      const item = L + '.leaderboardItem' + (cfg.focusKeepOwn ? '[style*="0.6"]' : '');
+      css += cfg.focusNameMode === 'anon'
+        ? `${item} > span { display: none !important; }\n${item}::before { content: "anon"; }\n`
+        : `${item} { visibility: hidden !important; }\n`;
+      css += `${L}.leaderHolder { pointer-events: none !important; }\n`;
+    }
+    style.textContent = css;
     style.disabled = !cfg.focusOn;
     if (document.documentElement) document.documentElement.classList.toggle('mmc-focus', !!cfg.focusOn);
   };
