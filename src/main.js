@@ -219,7 +219,7 @@ const DEFAULTS = {
   // settings above; the others are kept here as { name: { key: value } }.
   activeProfile: 'Default',
   profiles: {},
-  shopClear: false, shopHide: false, shopNoNames: false, shopPages: false, shopClickThrough: false, shopMiddleUnequip: false,
+  shopClear: false, shopHide: false, shopScrollAnywhere: true, shopNoNames: false, shopPages: false, shopClickThrough: false, shopMiddleUnequip: false,
   shopAimLock: false,     // no longer read: Lock Aim Over Shop is now simply Click-Through Shop off
   shopRightThrough: true, // right-clicks go through the shop to the game, as if it were closed
   startRes: true,         // "Start with 100 resources": the game's own follow-unlock flag (localStorage moofoll)
@@ -942,6 +942,7 @@ const PANEL_KEYS = {
   menuKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
   shopClear: { type: 'boolean' },
   shopHide: { type: 'boolean' },
+  shopScrollAnywhere: { type: 'boolean' },
   shopNoNames: { type: 'boolean' },
   shopPages: { type: 'boolean' },
   shopClickThrough: { type: 'boolean' },

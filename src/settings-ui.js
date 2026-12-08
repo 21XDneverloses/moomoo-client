@@ -650,6 +650,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Hide Shop Completely', 'The shop is invisible, and so is the item info box (top left) while it is open. It still opens, scrolls and takes clicks as usual.', toggle('shopHide')),
         row('Hat Names', 'Short names and colours for hats in the shop.', toggle('hatNames')),
         row('Hide Hat Names', 'Only the pictures, prices and buttons (overrides Hat Names).', toggle('shopNoNames')),
+        row('Scroll Shop Anywhere', 'While the shop is open, the mouse wheel scrolls it wherever your mouse is. Off: only with the mouse over the shop.', toggle('shopScrollAnywhere')),
         row('4-Hat Pages', 'The shop shows 4 hats at a time; each mouse-wheel notch turns one page.', toggle('shopPages')),
         row('Click-Through Shop', 'On: clicking a hat you own equips it and Buy still buys, without hitting. Clicking anywhere on the hat you wear, or between hats, hits in the game. Your aim never turns while the mouse is over the shop.', toggle('shopClickThrough')),
         row('Right-Click Through', 'While Click-Through is off: right-clicks go to the game as if the shop were closed. Left clicks still use the shop.', toggle('shopRightThrough')),
