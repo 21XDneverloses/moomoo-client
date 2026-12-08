@@ -2,6 +2,8 @@
 // SHOP modules, from the user's "MooMoo.io Invisible Hat Shop v8.4" userscript.
 // Each part is its own live client setting (SHOP section):
 //   shopClear         transparent shop (no background / borders)
+//   shopHide          hide the whole shop: you can't see it (or the item info box, top left, while it is
+//                     open), but it still opens, scrolls, and takes clicks as usual
 //   shopNoNames       hide hat names (images, prices and buttons stay)
 //   shopPages         4 hats per page, one page per mouse-wheel notch
 //   shopClickThrough  off (default): the shop works as in the game.
@@ -14,6 +16,7 @@
 //                     closed (left clicks still use the shop's hats and buttons)
 //   shopMiddleUnequip middle-click the equipped hat / accessory (anywhere on its card) to unequip it; while on,
 //                     this is the only way: a left click on the Unequip button does nothing
+//   (always)          while the shop is open, the mouse wheel scrolls it wherever the mouse is
 //   shopMods          master switch (the Shop card in the mod menu): off = none of the above, sub-settings kept
 // CSS / DOM only. The only thing that can reach the server is what the game's
 // own Buy / Equip / Unequip button sends: we call that button's own onclick with the
@@ -33,6 +36,12 @@ module.exports = function shopModules(initial) {
   const CSS = {
     shopClear: `#storeMenu,#storeHolder{background:transparent!important;background-image:none!important;border:none!important;outline:none!important;box-shadow:none!important}
       #storeHolder .storeItem{background:transparent!important;background-image:none!important;border:none!important;outline:none!important;box-shadow:none!important}`,
+    // Hide Shop Completely: invisible, but it still works (opacity, not
+    // visibility, so its clicks and wheel behave exactly as when it shows).
+    // The item info box (top left) is only hidden while the shop is open:
+    // it is also the one the item bar uses.
+    shopHide: `#storeMenu,#storeMenu *{opacity:0!important}
+      body:has(#storeMenu[style*="block"]) #itemInfoHolder{display:none!important}`,
     shopNoNames: `#storeHolder .storeItem>span:not(.itemPrice){visibility:hidden!important}
       #storeHolder .hatPreview,#storeHolder .storeItem img{visibility:visible!important;opacity:1!important}`,
     shopPages: `#storeHolder{overflow-x:hidden!important;overflow-y:auto!important;scrollbar-width:none!important;scroll-behavior:auto!important;
@@ -129,22 +138,27 @@ module.exports = function shopModules(initial) {
     schedule();
   }
 
-  // ---- input (only while the mouse is over the visible shop list) ----
+  // ---- input ----
+  // Mouse wheel: while the shop is open it always scrolls the shop, wherever
+  // the mouse is (over the shop, or anywhere over the game). Wheels over the
+  // game's other menus (chat, clans) and the client's own panels are left alone.
+  const OTHER_SCROLLERS = '#chatHolder,#allianceMenu,#settingsPopup,#mmc-settings-host,input,textarea,select';
+  const gameSurface = (t) => !(t && t.closest && t.closest(OTHER_SCROLLERS));
   window.addEventListener('wheel', (e) => {
-    if (!on('shopPages') || !positions.length || !inShop(e.clientX, e.clientY)) return;
+    if (cfg.shopMods === false || !holder || !shown(holder) || !gameSurface(e.target)) return;
+    if (on('shopPages') && positions.length) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (!e.deltaY) return;
+      const now = performance.now();
+      if (now - lastWheel < 160) return;
+      lastWheel = now;
+      goToPage(page + Math.sign(e.deltaY));
+      return;
+    }
+    // Over the list itself (and the list takes the mouse) the browser scrolls it already.
+    if (!seeThrough() && holder.contains(e.target)) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    if (!e.deltaY) return;
-    const now = performance.now();
-    if (now - lastWheel < 160) return;
-    lastWheel = now;
-    goToPage(page + Math.sign(e.deltaY));
-  }, { capture: true, passive: false });
-  // See-through shop without 4-Hat Pages: the list no longer gets the wheel
-  // itself, so scroll it by hand (as it would without click-through).
-  window.addEventListener('wheel', (e) => {
-    if (!seeThrough() || on('shopPages') || !holder || !inShop(e.clientX, e.clientY)) return;
-    e.preventDefault(); e.stopImmediatePropagation();
-    holder.scrollTop += e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
+    holder.scrollTop += e.deltaMode === 1 ? e.deltaY * 30 : e.deltaMode === 2 ? e.deltaY * holder.clientHeight : e.deltaY;
   }, { capture: true, passive: false });
   // Lock Aim Over Shop: while the shop is see-through (Click-Through or
   // Right-Click Through), mouse moves over it do not turn you, as with the

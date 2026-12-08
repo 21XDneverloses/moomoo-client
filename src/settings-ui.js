@@ -594,6 +594,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Friends Button', '', toggle('focusFriends')),
         row('Auto-Gather Button', '', toggle('focusAutoGather')),
         row('Shop Button', 'The hat shop button.', toggle('focusShop')),
+        row('Hide Shop Completely', 'The shop itself is invisible, and so is the item info box (top left) while it is open. It still opens, scrolls and takes clicks.', toggle('focusShopHide')),
         row('Leaderboard Names', 'Names and clan tags on the leaderboard follow Player Names (Hide or Anonymous); scores stay.', toggle('focusLeaderNames')),
         row('Whole Leaderboard', 'Hide the leaderboard completely.', toggle('focusLeaderboard')),
         row('Clan Requests', 'The pop-up when someone asks to join your clan (shows their name).', toggle('focusNotices')),
@@ -641,11 +642,12 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       key: 'startRes',
       options: () => [el('div', { class: 'info' }, 'Sets the game\'s own follow-unlock flag (the one its "follow us" link sets); the game reports it when you spawn. Off removes it (fully after a reload).')] },
 
-    { id: 'shop', name: 'Shop', icon: 'hat', cats: ['shop'], desc: 'Hat shop tweaks: pages, click-through, right-click through, names.',
+    { id: 'shop', name: 'Shop', icon: 'hat', cats: ['shop'], desc: 'Hat shop tweaks: hide, pages, click-through, right-click through, names.',
       key: 'shopMods',
       options: () => [
         el('div', { class: 'info' }, 'The bar at the top switches all of these together; each keeps its own setting.'),
         row('Transparent Shop', 'No background or borders on the hat / accessory shop.', toggle('shopClear')),
+        row('Hide Shop Completely', 'The shop is invisible, and so is the item info box (top left) while it is open. It still opens, scrolls and takes clicks as usual.', toggle('shopHide')),
         row('Hat Names', 'Short names and colours for hats in the shop.', toggle('hatNames')),
         row('Hide Hat Names', 'Only the pictures, prices and buttons (overrides Hat Names).', toggle('shopNoNames')),
         row('4-Hat Pages', 'The shop shows 4 hats at a time; each mouse-wheel notch turns one page.', toggle('shopPages')),

@@ -219,7 +219,7 @@ const DEFAULTS = {
   // settings above; the others are kept here as { name: { key: value } }.
   activeProfile: 'Default',
   profiles: {},
-  shopClear: false, shopNoNames: false, shopPages: false, shopClickThrough: false, shopMiddleUnequip: false,
+  shopClear: false, shopHide: false, shopNoNames: false, shopPages: false, shopClickThrough: false, shopMiddleUnequip: false,
   shopAimLock: false,     // no longer read: Lock Aim Over Shop is now simply Click-Through Shop off
   shopRightThrough: true, // right-clicks go through the shop to the game, as if it were closed
   startRes: true,         // "Start with 100 resources": the game's own follow-unlock flag (localStorage moofoll)
@@ -238,7 +238,7 @@ const DEFAULTS = {
   focusNameMode: 'hide',  // other players' names: 'hide' | 'anon' | 'show'
   focusKeepOwn: false, focusAnimalNames: true, focusChatBubbles: true,
   focusClans: true, focusSettings: true, focusChat: true, focusFriends: true, focusAutoGather: true,
-  focusShop: true, focusLeaderboard: false, focusLeaderNames: true, focusKills: true, focusResources: false, focusMinimap: true,
+  focusShop: true, focusShopHide: false, focusLeaderboard: false, focusLeaderNames: true, focusKills: true, focusResources: false, focusMinimap: true,
   focusAge: false, focusItems: false, focusNetStats: true, focusClientHud: true, focusNotices: true,
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
@@ -941,6 +941,7 @@ const PANEL_KEYS = {
   shopMods: { type: 'boolean' },
   menuKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
   shopClear: { type: 'boolean' },
+  shopHide: { type: 'boolean' },
   shopNoNames: { type: 'boolean' },
   shopPages: { type: 'boolean' },
   shopClickThrough: { type: 'boolean' },
@@ -965,6 +966,7 @@ const PANEL_KEYS = {
   focusFriends: { type: 'boolean' },
   focusAutoGather: { type: 'boolean' },
   focusShop: { type: 'boolean' },
+  focusShopHide: { type: 'boolean' },
   focusLeaderboard: { type: 'boolean' },
   focusLeaderNames: { type: 'boolean' },
   focusKills: { type: 'boolean' },

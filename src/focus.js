@@ -46,7 +46,7 @@ module.exports = function focusPage(initial) {
   const DEF = {
     focusOn: false, focusNameMode: 'hide', focusKeepOwn: false, focusAnimalNames: true, focusChatBubbles: true,
     focusClans: true, focusSettings: true, focusChat: true, focusFriends: true, focusAutoGather: true,
-    focusShop: true, focusLeaderboard: false, focusLeaderNames: true, focusKills: true, focusResources: false, focusMinimap: true,
+    focusShop: true, focusShopHide: false, focusLeaderboard: false, focusLeaderNames: true, focusKills: true, focusResources: false, focusMinimap: true,
     focusAge: false, focusItems: false, focusNetStats: true, focusClientHud: true, focusNotices: true,
   };
   const MODES = ['hide', 'anon', 'show'];
@@ -83,6 +83,12 @@ module.exports = function focusPage(initial) {
         ? `${item} > span { display: none !important; }\n${item}::before { content: "anon"; }\n`
         : `${item} { visibility: hidden !important; }\n`;
       css += `${L}.leaderHolder { pointer-events: none !important; }\n`;
+    }
+    // Hide Shop Completely (same as the Shop card's option): the shop is
+    // invisible but still works; the item info box is hidden while it is open.
+    if (cfg.focusShopHide) {
+      css += 'html.mmc-focus body.hud #storeMenu, html.mmc-focus body.hud #storeMenu * { opacity: 0 !important; }\n';
+      css += 'html.mmc-focus body.hud:has(#storeMenu[style*="block"]) #itemInfoHolder { display: none !important; }\n';
     }
     style.textContent = css;
     style.disabled = !cfg.focusOn;
