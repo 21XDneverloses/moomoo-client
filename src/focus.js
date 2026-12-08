@@ -1,7 +1,7 @@
 'use strict';
 
-// Focus Mode (FOCUS MODE section in Client Settings > SETTINGS; Cmd/Ctrl +
-// Shift + F, or Performance > Focus Mode). Runs in the page (serialized into
+// Focus Mode (its card in the mod menu, HUD; Cmd/Ctrl + Shift + F, or
+// Performance > Focus Mode). Runs in the page (serialized into
 // the main world, so it must not use anything from outside its own body).
 //
 // Two parts, both only change what is shown on this screen:
@@ -9,10 +9,12 @@
 //    its own setting. Only applies in a match (body.hud), so the main menu is
 //    never touched. Hidden elements get visibility:hidden (their space and the
 //    game's own code are left alone) and cannot be clicked.
-//  - Names: the game draws names (with clan tags, crown and icons) in its own
-//    canvas. bundle-patch.js adds one check before that drawing; it asks
-//    window.__mmcNameHidden(player, isMe) here. If the patch is not in (Visuals
-//    off, Plain Mode, or the game changed its code) names stay visible.
+//  - Names and chat bubbles: the game draws them in its own canvas.
+//    bundle-patch.js asks window.__mmcNameAs(player, isMe) before drawing a
+//    name ('' = hide it with its clan tag / crown, 'anon' = draw that
+//    instead, without the clan tag, undefined = as usual) and
+//    window.__mmcHideChat(player, isMe) before a chat bubble. If the patch is
+//    not in (Visuals off, Plain Mode, or the game changed its code) both stay.
 //
 // Off: the style element is disabled, the <html> class removed and every name
 // is drawn, so the page is exactly as without it.
@@ -39,21 +41,28 @@ module.exports = function focusPage(initial) {
     focusItems: ['#actionBar'],
     focusNetStats: ['#pingDisplay', '#fpsDisplay', '#cpsDisplay'],
     focusClientHud: ['#mmc-stats', '#mmc-net-hud', '#mmks', '.mmks-w'],
+    focusNotices: ['#noticationDisplay'],
   };
   const DEF = {
-    focusOn: false, focusNames: true, focusKeepOwn: false, focusAnimalNames: false,
+    focusOn: false, focusNameMode: 'hide', focusKeepOwn: false, focusAnimalNames: true, focusChatBubbles: true,
     focusClans: true, focusSettings: true, focusChat: true, focusFriends: true, focusAutoGather: true,
-    focusShop: false, focusLeaderboard: true, focusKills: false, focusResources: false, focusMinimap: false,
-    focusAge: false, focusItems: false, focusNetStats: false, focusClientHud: false,
+    focusShop: true, focusLeaderboard: true, focusKills: true, focusResources: false, focusMinimap: true,
+    focusAge: false, focusItems: false, focusNetStats: true, focusClientHud: true, focusNotices: true,
   };
+  const MODES = ['hide', 'anon', 'show'];
+  const val = (k, v) => (k === 'focusNameMode' ? (MODES.includes(v) ? v : DEF[k]) : !!v);
   const cfg = {};
-  for (const k of Object.keys(DEF)) cfg[k] = initial[k] === undefined ? DEF[k] : !!initial[k];
+  for (const k of Object.keys(DEF)) cfg[k] = initial[k] === undefined ? DEF[k] : val(k, initial[k]);
 
-  // Called by the game's patched name drawing, once per player / animal per frame.
-  window.__mmcNameHidden = function (p, me) {
-    if (!cfg.focusOn || !p) return false;
-    if (!p.isPlayer) return cfg.focusAnimalNames;
-    return cfg.focusNames && !(me && cfg.focusKeepOwn);
+  // Called by the game's patched drawing, once per player / animal per frame.
+  window.__mmcNameAs = function (p, me) {
+    if (!cfg.focusOn || !p) return undefined;
+    if (!p.isPlayer) return cfg.focusAnimalNames ? '' : undefined;
+    if (me && cfg.focusKeepOwn) return undefined;
+    return cfg.focusNameMode === 'hide' ? '' : cfg.focusNameMode === 'anon' ? 'anon' : undefined;
+  };
+  window.__mmcHideChat = function (p, me) {
+    return cfg.focusOn && cfg.focusChatBubbles && !(me && cfg.focusKeepOwn);
   };
 
   const style = document.createElement('style');
@@ -71,7 +80,7 @@ module.exports = function focusPage(initial) {
 
   window.addEventListener('message', (e) => {
     if (e.source !== window || !e.data || e.data.__mmc !== 'cfg' || !(e.data.key in DEF)) return;
-    cfg[e.data.key] = !!e.data.value;
+    cfg[e.data.key] = val(e.data.key, e.data.value);
     paint();
   });
 };

@@ -373,15 +373,6 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
 
   // On / off switch. `apply`: 'reload' or 'restart' when the change only
   // takes effect after one.
-  // Focus Mode's own switch: repainted when the shortcut flips it.
-  let focusPaint = null;
-  function focusTog() {
-    const b = el('button', { class: 'tog' });
-    focusPaint = () => { b.textContent = state.focusOn ? 'ENABLED' : 'DISABLED'; b.classList.toggle('on', !!state.focusOn); };
-    b.addEventListener('click', () => { set('focusOn', !state.focusOn); focusPaint(); });
-    focusPaint();
-    return b;
-  }
   function toggle(key, apply, after) {
     const b = el('button', { class: 'tog' });
     const paint = () => { b.textContent = state[key] ? 'ENABLED' : 'DISABLED'; b.classList.toggle('on', !!state[key]); };
@@ -588,6 +579,30 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Aim Dial', 'Direction and distance of your mouse from your player.', toggle('ksDial')),
         row('Input History', 'Your last keys and clicks, newest on top.', toggle('ksHistory')),
         note('Position', 'Each part can be moved and resized with Edit HUD Layout.')] },
+    { id: 'focus', name: 'Focus Mode', icon: 'eye', cats: ['hud', 'visual'], desc: 'Hides names and the HUD you pick, so only the game is left.',
+      key: 'focusOn',
+      options: () => [
+        note('Shortcut', (isMac ? '⌘⇧F' : 'Ctrl+Shift+F') + ', or Performance > Focus Mode. Only in a match; it only changes what you see.'),
+        row('Player Names', 'Hide = no name, clan tag or crown. Anonymous = "anon" instead of the name, no clan tag. Drawn inside the game\'s own frame, so it needs Visuals on.',
+          choice('focusNameMode', [['hide', 'Hide'], ['anon', 'Anonymous'], ['show', 'Show']])),
+        row('Keep My Name', 'Your own name and chat bubble stay as they are.', toggle('focusKeepOwn')),
+        row('Animal Names', 'Hide the names above cows, wolves and other animals.', toggle('focusAnimalNames')),
+        row('Chat Bubbles', 'Hide the chat messages above players.', toggle('focusChatBubbles')),
+        row('Clans Button', '', toggle('focusClans')),
+        row('Settings Button', 'The game\'s settings button. Escape still opens the client menu.', toggle('focusSettings')),
+        row('Chat Button', 'Enter still opens chat.', toggle('focusChat')),
+        row('Friends Button', '', toggle('focusFriends')),
+        row('Auto-Gather Button', '', toggle('focusAutoGather')),
+        row('Shop Button', 'The hat shop button.', toggle('focusShop')),
+        row('Leaderboard', 'It lists other players\' names.', toggle('focusLeaderboard')),
+        row('Clan Requests', 'The pop-up when someone asks to join your clan (shows their name).', toggle('focusNotices')),
+        row('Kill Counter', '', toggle('focusKills')),
+        row('Minimap', '', toggle('focusMinimap')),
+        row('Game Ping / FPS / CPS', 'The game\'s own readouts.', toggle('focusNetStats')),
+        row('Client Overlays', 'Stats box, Ping / Updates and Keystrokes.', toggle('focusClientHud')),
+        row('Resources', 'Food, wood, stone and gold.', toggle('focusResources')),
+        row('Age Bar', 'Age text and XP bar.', toggle('focusAge')),
+        row('Item Bar', 'Your weapons and buildings at the bottom. Number keys still pick them.', toggle('focusItems'))] },
     { id: 'leaderboard', name: 'Leaderboard', icon: 'board', cats: ['hud'], desc: 'The game\'s leaderboard, top right.',
       on: () => !state.hideLeaderboard, flip: () => set('hideLeaderboard', !state.hideLeaderboard) },
 
@@ -982,27 +997,6 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
             for (const [k, v] of Object.entries(THEME_DEF)) if (state[k] !== v) set(k, v);
             rebuild();
           } }, 'Reset'))),
-        section('FOCUS MODE',
-          el('div', { class: 'info' }, 'Hides names and the HUD parts you pick, so only the game is left. ' + (isMac ? '⌘⇧F' : 'Ctrl+Shift+F') +
-            ' (or Performance > Focus Mode) turns it on and off. Only in a match; nothing changes in the game itself.'),
-          row('Focus Mode', 'Turns hiding on or off. Everything below applies right away.', focusTog()),
-          row('Player Names', 'Names, clan tags and the crown above players. Health bars stay. Needs Visuals on (TROUBLESHOOTING).', toggle('focusNames')),
-          row('Keep My Name', 'Your own name stays while others are hidden.', toggle('focusKeepOwn')),
-          row('Animal Names', 'Names above cows, wolves and other animals.', toggle('focusAnimalNames')),
-          row('Clans Button', '', toggle('focusClans')),
-          row('Settings Button', 'The game\'s settings button. Escape still opens the client menu.', toggle('focusSettings')),
-          row('Chat Button', 'Enter still opens chat.', toggle('focusChat')),
-          row('Friends Button', '', toggle('focusFriends')),
-          row('Auto-Gather Button', '', toggle('focusAutoGather')),
-          row('Shop Button', 'The hat shop button.', toggle('focusShop')),
-          row('Leaderboard', '', toggle('focusLeaderboard')),
-          row('Kill Counter', '', toggle('focusKills')),
-          row('Resources', 'Food, wood, stone and gold.', toggle('focusResources')),
-          row('Minimap', '', toggle('focusMinimap')),
-          row('Age Bar', 'Age text and XP bar.', toggle('focusAge')),
-          row('Item Bar', 'Your weapons and buildings at the bottom.', toggle('focusItems')),
-          row('Game Ping / FPS / CPS', 'The game\'s own readouts.', toggle('focusNetStats')),
-          row('Client Overlays', 'Stats box, Ping / Updates and Keystrokes.', toggle('focusClientHud'))),
         section('HUD',
           row('Edit HUD Layout', 'Move and resize the Stats box, the Ping / Updates readout and every Keystrokes part. Snaps to the edges, the centre and each other.',
             el('button', { class: 'mini', style: 'width:100%', onclick: editHud }, 'Edit HUD Layout')),
@@ -1249,7 +1243,6 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     if (!state) return;
     state[key] = value;
     if (key === 'themeOn') paintTheme();
-    if (key === 'focusOn' && focusPaint) focusPaint();
     if (key === 'zoom' && zoomCtl) zoomCtl.paint();
     repaintCards();
   });

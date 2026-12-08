@@ -232,13 +232,14 @@ const DEFAULTS = {
   themeText: '#ffffff',
   themeAccent: '#7ee559', // highlights, toggles, sliders, XP bar fill
   themeRadius: 8,         // corner radius, px
-  // FOCUS MODE (all live; see focus.js): Cmd/Ctrl+Shift+F hides what is
-  // switched on below. Names need the in-canvas patch (Visuals on).
+  // FOCUS MODE card (all live; see focus.js): Cmd/Ctrl+Shift+F hides what is
+  // switched on below. Names / chat bubbles need the in-canvas patch (Visuals on).
   focusOn: false,
-  focusNames: true, focusKeepOwn: false, focusAnimalNames: false,
+  focusNameMode: 'hide',  // other players' names: 'hide' | 'anon' | 'show'
+  focusKeepOwn: false, focusAnimalNames: true, focusChatBubbles: true,
   focusClans: true, focusSettings: true, focusChat: true, focusFriends: true, focusAutoGather: true,
-  focusShop: false, focusLeaderboard: true, focusKills: false, focusResources: false, focusMinimap: false,
-  focusAge: false, focusItems: false, focusNetStats: false, focusClientHud: false,
+  focusShop: true, focusLeaderboard: true, focusKills: true, focusResources: false, focusMinimap: true,
+  focusAge: false, focusItems: false, focusNetStats: true, focusClientHud: true, focusNotices: true,
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };
@@ -953,7 +954,9 @@ const PANEL_KEYS = {
   themeAccent: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   themeRadius: { type: 'number', min: 0, max: 16, int: true },
   focusOn: { type: 'boolean' },
-  focusNames: { type: 'boolean' },
+  focusNameMode: { type: 'string', values: ['hide', 'anon', 'show'] },
+  focusChatBubbles: { type: 'boolean' },
+  focusNotices: { type: 'boolean' },
   focusKeepOwn: { type: 'boolean' },
   focusAnimalNames: { type: 'boolean' },
   focusClans: { type: 'boolean' },

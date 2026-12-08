@@ -17,8 +17,8 @@ const HTML = `<!doctype html><html><head></head><body class=hud>
 <div id=resDisplay><div id=foodDisplay>100</div></div><div id=ageText>AGE 1</div>
 <div id=actionBar></div><canvas id=mapDisplay></canvas>
 <div id=allianceButton></div><div id=storeButton></div><div id=chatButton></div><div id=settingsButton></div><div id=menuButton></div>
-<div id=pingDisplay>12</div></div><div id=mmc-stats>STATS</div></body></html>`;
-const IDS = ['leaderboard', 'killCounter', 'foodDisplay', 'ageText', 'actionBar', 'mapDisplay', 'allianceButton', 'storeButton', 'chatButton', 'settingsButton', 'menuButton', 'pingDisplay', 'mmc-stats'];
+<div id=pingDisplay>12</div><div id=noticationDisplay></div></div><div id=mmc-stats>STATS</div></body></html>`;
+const IDS = ['leaderboard', 'killCounter', 'foodDisplay', 'ageText', 'actionBar', 'mapDisplay', 'allianceButton', 'storeButton', 'chatButton', 'settingsButton', 'menuButton', 'pingDisplay', 'mmc-stats', 'noticationDisplay'];
 
 app.whenReady().then(async () => {
   let fails = 0;
@@ -29,9 +29,10 @@ app.whenReady().then(async () => {
   const f = fs.existsSync(dir) && fs.readdirSync(dir).find((n) => /^index-.*\.js$/.test(n));
   if (f) {
     const r = patchBundle(fs.readFileSync(path.join(dir, f), 'utf8'), { hp: true, fx: true, names: true });
-    check('name patch applied once', r.applied.names && r.text.split('__mmcNameHidden(').length === 2, r.applied);
+    check('name + chat patch applied once', r.applied.names && r.applied.chat && r.text.split('__mmcNameAs(').length === 2 && r.text.split('__mmcHideChat(').length === 2, r.applied);
+    check('anon name drawn without clan tag', r.text.indexOf('window.__mmcNm===void 0&&') > 0 && r.text.indexOf('(window.__mmcNm===void 0?') > 0);
     const off = patchBundle(fs.readFileSync(path.join(dir, f), 'utf8'), { hp: true, fx: true });
-    check('no name patch when not asked', !off.applied.names && off.text.indexOf('__mmcNameHidden') < 0);
+    check('no name patch when not asked', !off.applied.names && off.text.indexOf('__mmcNameAs') < 0);
   } else console.log('skip name patch (no research/index-*.js)');
 
   const win = new BrowserWindow({ width: 1280, height: 720, show: false, webPreferences: { offscreen: true } });
@@ -40,24 +41,29 @@ app.whenReady().then(async () => {
   const vis = () => js(`Object.fromEntries(${JSON.stringify(IDS)}.map((id) => [id, getComputedStyle(document.getElementById(id)).visibility]))`);
   const send = (key, value) => js(`window.postMessage({ __mmc: 'cfg', key: ${JSON.stringify(key)}, value: ${JSON.stringify(value)} }, '*'); new Promise((r) => setTimeout(r, 30))`);
   const hidden = (v) => Object.keys(v).filter((k) => v[k] === 'hidden').sort().join(',');
-  const named = () => js(`[__mmcNameHidden({isPlayer:true}, false), __mmcNameHidden({isPlayer:true}, true), __mmcNameHidden({}, false)].join(',')`);
+  // other player, me, animal (u = drawn as usual), then chat bubbles: other, me
+  const named = () => js(`[__mmcNameAs({isPlayer:true}, false), __mmcNameAs({isPlayer:true}, true), __mmcNameAs({}, false)].map((v) => v === undefined ? 'u' : JSON.stringify(v)).join(',') + '|' + [__mmcHideChat({isPlayer:true}, false), __mmcHideChat({isPlayer:true}, true)].join(',')`);
 
   await js(`(${focus.toString()})({}); 1`);
   check('off: nothing hidden', hidden(await vis()) === '', await vis());
-  check('off: names drawn', (await named()) === 'false,false,false', await named());
+  check('off: names + chat drawn', (await named()) === 'u,u,u|false,false', await named());
 
   await send('focusOn', true);
-  check('on: default parts hidden', hidden(await vis()) === 'allianceButton,chatButton,leaderboard,menuButton,settingsButton', hidden(await vis()));
-  check('on: names hidden (players + me), animals kept', (await named()) === 'true,true,false', await named());
+  check('on: default parts hidden', hidden(await vis()) === 'allianceButton,chatButton,killCounter,leaderboard,mapDisplay,menuButton,mmc-stats,noticationDisplay,pingDisplay,settingsButton,storeButton', hidden(await vis()));
+  check('on: every name + chat bubble hidden', (await named()) === '"","",""|true,true', await named());
   check('hidden parts cannot be clicked', (await js(`getComputedStyle(document.getElementById('allianceButton')).pointerEvents`)) === 'none');
 
-  await send('focusKeepOwn', true); await send('focusAnimalNames', true);
-  check('keep my name + animal names', (await named()) === 'true,false,true', await named());
-  await send('focusNames', false);
-  check('player names off = drawn', (await named()) === 'false,false,true', await named());
+  await send('focusNameMode', 'anon');
+  check('anonymous names', (await named()) === '"anon","anon",""|true,true', await named());
+  await send('focusKeepOwn', true); await send('focusAnimalNames', false);
+  check('keep my name + animal names shown', (await named()) === '"anon",u,u|true,false', await named());
+  await send('focusNameMode', 'show'); await send('focusChatBubbles', false);
+  check('names Show + chat bubbles off = drawn', (await named()) === 'u,u,u|false,false', await named());
+  await send('focusNameMode', 'bogus');
+  check('bad name mode falls back to Hide', (await named()).startsWith('""'), await named());
 
-  await send('focusClans', false); await send('focusMinimap', true); await send('focusClientHud', true); await send('focusResources', true);
-  check('live per-part changes', hidden(await vis()) === 'chatButton,foodDisplay,leaderboard,mapDisplay,menuButton,mmc-stats,settingsButton', hidden(await vis()));
+  await send('focusClans', false); await send('focusMinimap', false); await send('focusShop', false); await send('focusResources', true); await send('focusItems', true);
+  check('live per-part changes', hidden(await vis()) === 'actionBar,chatButton,foodDisplay,killCounter,leaderboard,menuButton,mmc-stats,noticationDisplay,pingDisplay,settingsButton', hidden(await vis()));
 
   await js(`document.body.classList.remove('hud'); 1`);
   check('main menu (no body.hud): nothing hidden', hidden(await vis()) === '', hidden(await vis()));

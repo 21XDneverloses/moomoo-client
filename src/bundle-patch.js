@@ -21,10 +21,13 @@
 //          between server updates over 260 ms instead of 170 ms, and keep
 //          gliding up to 1.5x as long before stopping, so a late server update
 //          is a glide and not a freeze-and-jump. You are not delayed.
-//  names   Focus Mode's name hiding: one check before the game draws a
-//          player's (or animal's) name, clan tag, crown and icon; it asks
-//          window.__mmcNameHidden(player, isMe) (focus.js). Health bars are
-//          not touched. Applied with the canvas labels (hp / fx).
+//  names   Focus Mode: before the game draws a player's (or animal's) name
+//          it asks window.__mmcNameAs(player, isMe) (focus.js): undefined =
+//          draw as usual, '' = draw no name / clan tag / crown / icon, any
+//          other text = draw that instead of the name, without the clan tag.
+//          Chat bubbles: window.__mmcHideChat(player, isMe) true = not drawn
+//          (the message still times out as usual). Health bars are not
+//          touched. Applied with the canvas labels (hp / fx).
 //
 // These change the game's code. The game checks its own functions and reports
 // changes to its server, which can then stop sending you updates (freeze).
@@ -40,6 +43,7 @@ const CIRCLE = /function (\w+)\(\w+,\w+,\w+,(\w+),\w+,\w+\)\{if\(\2=\2\|\|(\w+),
 const FLOAT_UPDATE = /(\w+)\.update\((\w+),(\w+),(\w+),(\w+)\);for\(var \w+=0;\w+<\w+\.length;\+\+\w+\)if\(\w+=\w+\[\w+\],\w+\.visible&&\w+\.chatCountdown>0\)/;
 // const d = ...; if (d.text != "" || (p.name || "") != "") { ...draw name... }  (y = you)
 const NAMES = /(\w+)==(\w+)&&\w+\(\)\?null:\1\.clan\);if\((\w+)\.text!=""\|\|\(\1\.name\|\|""\)!=""\)/g;
+const CHAT = /(\w+)\.chatCountdown<=0&&\(\1\.chatCountdown=0\);/g;
 const INTERP = /(\w+)\.settle\?1:1\.7,\1\.dt\/170/g;
 
 function preamble(o, applied) {
@@ -82,9 +86,9 @@ function preamble(o, applied) {
   return s + '})();\n';
 }
 
-// o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names} }
+// o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat} }
 function patchBundle(text, o) {
-  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false };
+  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -138,13 +142,29 @@ function patchBundle(text, o) {
     }
   }
   if (o.names) {
+    // all three spots or none: the condition, the clan tag, the name text
     const m = [...text.matchAll(NAMES)];
     if (m.length === 1) {
       const [full, p, me, d] = m[0];
-      const at = m[0].index + full.indexOf(';if(') + 4;
-      const old = d + '.text!=""||(' + p + '.name||"")!=""';
-      edits.push([at, old.length, '!(window.__mmcNameHidden&&window.__mmcNameHidden(' + p + ',' + p + '==' + me + '))&&(' + old + ')']);
-      applied.names = true;
+      const start = m[0].index, win = text.slice(start, start + 900);
+      const clan = new RegExp(d + '\\.text&&\\(\\w+\\(' + d + '\\.before').exec(win);
+      const name = new RegExp('(\\w+)\\(' + p + '\\.name\\|\\|"",\\w+,\\w+\\)').exec(win);
+      if (clan && name) {
+        const N = 'window.__mmcNm';
+        const at = start + full.indexOf(';if(') + 4;
+        const old = d + '.text!=""||(' + p + '.name||"")!=""';
+        edits.push([at, old.length, '(' + N + '=window.__mmcNameAs?window.__mmcNameAs(' + p + ',' + p + '==' + me + '):void 0)!==""&&(' + old + ')']);
+        edits.push([start + clan.index, 0, N + '===void 0&&']);
+        const nameAt = start + name.index + name[1].length + 1, nameOld = p + '.name||""';
+        edits.push([nameAt, nameOld.length, '(' + N + '===void 0?' + nameOld + ':' + N + ')']);
+        applied.names = true;
+      }
+    }
+    const c = [...text.matchAll(CHAT)];
+    if (c.length === 1 && m.length === 1) {
+      const p = c[0][1], me = m[0][2];
+      edits.push([c[0].index + c[0][0].length, 0, 'if(window.__mmcHideChat&&window.__mmcHideChat(' + p + ',' + p + '==' + me + '))continue;']);
+      applied.chat = true;
     }
   }
   if (!edits.length) return { text, patched: false, applied };
