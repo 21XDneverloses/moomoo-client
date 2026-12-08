@@ -751,6 +751,8 @@ if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./hud'), arg
 if (G.pageTweaks) contextBridge.executeInMainWorld({ func: pageTweaks, args: [config] });
 // Stats box (off by default; F3). Reads the client's own numbers only.
 if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./stats'), args: [config] });
+// Dark theme (CSS only, live): the game's page HUD and the client's overlays.
+if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./theme'), args: [config] });
 // The client's logo for the restyled main menu (our own artwork).
 try { config.logoSvg = require('fs').readFileSync(require('path').join(__dirname, 'launcher', 'logo.svg'), 'utf8'); } catch (e) { /* no logo */ }
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./visuals'), args: [config] });

@@ -224,6 +224,14 @@ const DEFAULTS = {
   shopRightThrough: true, // right-clicks go through the shop to the game, as if it were closed
   startRes: true,         // "Start with 100 resources": the game's own follow-unlock flag (localStorage moofoll)
   zoom: 100,              // page zoom, % (25-300), like the browser's Ctrl +/-
+  // THEME (all live, CSS only; see theme.js): dark translucent panels for the
+  // game's page HUD and the client's own UI.
+  themeOn: true,
+  themePanel: '#141418',  // panel colour
+  themeOpacity: 75,       // panel opacity, %
+  themeText: '#ffffff',
+  themeAccent: '#7ee559', // highlights, toggles, sliders, XP bar fill
+  themeRadius: 8,         // corner radius, px
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };
@@ -923,6 +931,12 @@ const PANEL_KEYS = {
   shopAimLock: { type: 'boolean' },
   shopMiddleUnequip: { type: 'boolean' },
   shopRightThrough: { type: 'boolean' },
+  themeOn: { type: 'boolean' },
+  themePanel: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  themeOpacity: { type: 'number', min: 0, max: 100, int: true },
+  themeText: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  themeAccent: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  themeRadius: { type: 'number', min: 0, max: 16, int: true },
 };
 // HUD editor positions: only known shapes of plain numbers are kept.
 function cleanLayout(v) {

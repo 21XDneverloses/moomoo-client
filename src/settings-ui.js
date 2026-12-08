@@ -237,7 +237,41 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     .toast .btn { height: 36px; padding: 0 14px; font-size: 15px; }
     .toast .x { width: 32px; height: 32px; font-size: 20px; background: #e9e9e9; color: #4a4a4a; box-shadow: none; }
     @media (max-width: 760px) { .side { display: none; } .ctl { width: 220px; } }
+
+    /* ---------- Dark theme (THEME settings; colours come from theme.js on <html>) ---------- */
+    :host(.th) .mm { background-color: var(--mmc-panel-strong, rgba(20,20,24,.92)); background-image: none; color: var(--mmc-text, #fff);
+      border-radius: calc(var(--mmc-radius, 8px) * 2); }
+    :host(.th) .word, :host(.th) .card .name, :host(.th) .ohead .t b, :host(.th) .row, :host(.th) .cat, :host(.th) .nav button { color: var(--mmc-text, #fff); }
+    :host(.th) .ver, :host(.th) .side h3, :host(.th) .cat span:last-child, :host(.th) .card .desc, :host(.th) .ohead .t span,
+      :host(.th) .section h2, :host(.th) .row .sub, :host(.th) .foot, :host(.th) .empty, :host(.th) .search svg { color: var(--mmc-text-dim, #aaa); }
+    :host(.th) .row .sub.warn { color: #e0b46a; }
+    :host(.th) .search input::placeholder { color: var(--mmc-text-dim, #aaa); }
+    :host(.th) .card, :host(.th) .row, :host(.th) .info { border-radius: calc(var(--mmc-radius, 8px) + 2px); }
+    :host(.th) .nav button, :host(.th) .x, :host(.th) .chip, :host(.th) .cat, :host(.th) .sbtn, :host(.th) .back, :host(.th) .tog, :host(.th) .mini,
+      :host(.th) .step, :host(.th) .num, :host(.th) select, :host(.th) .search, :host(.th) input.pname, :host(.th) .mmc-color, :host(.th) .btn { border-radius: var(--mmc-radius, 8px); }
+    :host(.th) .nav button.on, :host(.th) .bar:not(.off):not(.val), :host(.th) .tog.on:not(.keybind), :host(.th) .mini.green, :host(.th) .chips .chip.on,
+      :host(.th) .btn.primary { background: var(--mmc-accent, #7ee559); box-shadow: inset 0 -4px 0 var(--mmc-accent-dark, #5fbd44); }
+    :host(.th) .cat.on { background: color-mix(in srgb, var(--mmc-accent, #7ee559) 16%, transparent); color: var(--mmc-text, #fff);
+      box-shadow: inset 3px 0 0 var(--mmc-accent, #7ee559); }
+    :host(.th) .prow.active { background: color-mix(in srgb, var(--mmc-accent, #7ee559) 10%, transparent); box-shadow: inset 3px 0 0 var(--mmc-accent, #7ee559); }
+    :host(.th) .tag { background: var(--mmc-accent, #7ee559); color: #141418; }
+    :host(.th) .section h2::before { background: var(--mmc-accent, #7ee559); box-shadow: 0 2px 0 var(--mmc-accent-dark, #5fbd44); }
+    :host(.th) .info { color: var(--mmc-text, #fff); background: color-mix(in srgb, var(--mmc-accent, #7ee559) 10%, transparent);
+      box-shadow: inset 3px 0 0 var(--mmc-accent, #7ee559); }
+    :host(.th) input[type=range]::-webkit-slider-thumb { background: var(--mmc-accent, #7ee559); box-shadow: inset 0 -4px 0 var(--mmc-accent-dark, #5fbd44); }
+    :host(.th) select:focus, :host(.th) input:focus { outline-color: color-mix(in srgb, var(--mmc-accent, #7ee559) 60%, transparent); }
+    :host(.th) .esc { background-color: var(--mmc-panel-strong, rgba(20,20,24,.92)); background-image: none; border-radius: calc(var(--mmc-radius, 8px) * 1.75); }
+    :host(.th) .esc .top, :host(.th) .esc .hint { color: var(--mmc-text, #fff); }
+    :host(.th) .esc .hint { opacity: .7; }
+    :host(.th) .esc .confirm p { background: rgba(255,255,255,.08); color: var(--mmc-text, #fff); box-shadow: none; border-radius: var(--mmc-radius, 8px); }
+    :host(.th) .gearbtn, :host(.th) .toast { background: var(--mmc-panel-strong, rgba(20,20,24,.92)); color: var(--mmc-text, #fff); border-radius: calc(var(--mmc-radius, 8px) + 4px); }
+    :host(.th) .gearbtn:hover { background: var(--mmc-accent, #7ee559); color: #fff; }
+    :host(.th) .toast .x { background: rgba(255,255,255,.1); color: var(--mmc-text, #fff); }
   `;
+  // Theme defaults (Reset Theme puts back only these; main.js has the same).
+  const THEME_DEF = { themeOn: true, themePanel: '#141418', themeOpacity: 75, themeText: '#ffffff', themeAccent: '#7ee559', themeRadius: 8 };
+  // The menu follows the dark theme (not in Plain Mode, which adds nothing to the page).
+  function paintTheme() { if (host && state) host.classList.toggle('th', !PLAIN && !!state.themeOn); }
 
   // Line icons (24 x 24, drawn with the text colour).
   const ICONS = {
@@ -928,6 +962,17 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           row('Render Scaling', '100 = your screen\'s full resolution. Applies after a reload (the game sets it when the page loads).', slider('renderPct', 25, 100, 5, String, () => needs('reload')), true),
           row('Grid', 'The game\'s map grid (the same switch as the Map Grid card). Applies right away.',
             el('div', { class: 'slotbar', style: 'width:100%' }, el('slot', { name: 'gb-' + GRID_ROW.id })))),
+        section('THEME',
+          row('Dark Theme', 'Dark see-through panels with light text for the game\'s HUD (leaderboard, counters, buttons, minimap, age bar, item bar, chat, shop) and the client\'s own boxes and menus. Off = the game\'s own look. Does not change the game world.', toggle('themeOn', null, paintTheme)),
+          row('Panel Colour', '', colorPick('themePanel')),
+          row('Panel Opacity', '0 = fully see-through. The menus stay at least 90% so they are easy to read.', slider('themeOpacity', 0, 100, 5, (v) => v + '%')),
+          row('Text Colour', '', colorPick('themeText')),
+          row('Accent Colour', 'Highlights, switches, sliders and the age (XP) bar.', colorPick('themeAccent')),
+          row('Corner Radius', '', slider('themeRadius', 0, 16, 1, (v) => v + ' px')),
+          row('Reset Theme', 'Puts only the theme settings back to their defaults.', el('button', { class: 'mini red', style: 'width:100%', onclick: () => {
+            for (const [k, v] of Object.entries(THEME_DEF)) if (state[k] !== v) set(k, v);
+            rebuild();
+          } }, 'Reset'))),
         section('HUD',
           row('Edit HUD Layout', 'Move and resize the Stats box, the Ping / Updates readout and every Keystrokes part. Snaps to the edges, the centre and each other.',
             el('button', { class: 'mini', style: 'width:100%', onclick: editHud }, 'Edit HUD Layout')),
@@ -1117,6 +1162,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     gcss.textContent = GAME_CSS;
     host.append(gcss);
     document.documentElement.append(host);
+    paintTheme();
     return { backdrop, escBackdrop, esc, gear, escNote, toast, toastText, toastBtn, gpuInfo: sp.gpuInfo, ver,
       keyHint, profPane, profSel, navs, chips, cats, empty, gridPane, optPane, setPane, gamePane, gameMsg, pend, pendText, pendBtn, optBar: null, tab: 'mods', searchIn };
   }
@@ -1172,6 +1218,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     if (key === 'menuKey' && typeof value === 'string') { menuKey = value; paintKeyHints(); }
     if (!state) return;
     state[key] = value;
+    if (key === 'themeOn') paintTheme();
     if (key === 'zoom' && zoomCtl) zoomCtl.paint();
     repaintCards();
   });
