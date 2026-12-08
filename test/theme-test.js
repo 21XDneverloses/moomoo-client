@@ -64,13 +64,26 @@ app.whenReady().then(async () => {
   await send('themeOpacity', 0);
   check('opacity 0 = see-through', (await css('leaderboard', 'backgroundColor')) === 'rgba(255, 0, 0, 0)', await css('leaderboard', 'backgroundColor'));
 
+  await send('themeOpacity', 100); await send('themeRadius', 16);
+  check('opacity 100', (await css('leaderboard', 'backgroundColor')) === 'rgb(255, 0, 0)', await css('leaderboard', 'backgroundColor'));
+  check('radius 16', (await css('leaderboard', 'borderTopLeftRadius')) === '16px', await css('leaderboard', 'borderTopLeftRadius'));
+  await send('themePanel', 'garbage'); await send('themeAccent', ''); await send('themeOpacity', 'x'); await send('themeRadius', 99);
+  check('bad colour -> default panel', (await css('leaderboard', 'backgroundColor')) === 'rgba(20, 20, 24, 0.75)', await css('leaderboard', 'backgroundColor'));
+  check('bad accent -> default', (await css('ageBarBody', 'backgroundColor')) === 'rgb(126, 229, 89)', await css('ageBarBody', 'backgroundColor'));
+  check('radius clamped to 16', (await css('leaderboard', 'borderTopLeftRadius')) === '16px', await css('leaderboard', 'borderTopLeftRadius'));
+  for (let i = 0; i < 10; i++) await send('themeOn', i % 2 === 1);
+  check('toggled 10x ends on', await js(`document.documentElement.classList.contains('mmc-theme') && !document.getElementById('mmc-theme').disabled`));
+  check('one style element', (await js(`document.querySelectorAll('#mmc-theme').length`)) === 1);
+  await js(`document.getElementById('clear').disabled = true; 1`);
+  check('Transparent Shop off -> shop gets panel', (await css('storeHolder', 'backgroundColor')) === 'rgba(20, 20, 24, 0.75)', await css('storeHolder', 'backgroundColor'));
+  await js(`document.getElementById('clear').disabled = false; 1`);
   await send('themeOn', false);
   const after = await snap();
   const diff = after.filter((v, i) => v !== before[i]);
   check('theme off = exactly the page without it', diff.length === 0, diff);
   check('theme off: no html class', !(await js(`document.documentElement.classList.contains('mmc-theme')`)));
   await send('themeOn', true);
-  check('back on', (await css('leaderboard', 'backgroundColor')) === 'rgba(255, 0, 0, 0)');
+  check('back on', (await css('leaderboard', 'backgroundColor')) === 'rgba(20, 20, 24, 0.75)');
 
   console.log(fails ? fails + ' failed' : 'all passed');
   app.exit(fails ? 1 : 0);

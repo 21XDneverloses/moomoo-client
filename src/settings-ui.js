@@ -382,8 +382,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   }
 
   // Colour swatch (#rrggbb), applied live.
-  function colorPick(key) {
-    const c = el('input', { type: 'color', class: 'mmc-color', value: /^#[0-9a-f]{6}$/i.test(state[key] || '') ? state[key] : '#ffffff' });
+  function colorPick(key, fallback = '#ffffff') {
+    const c = el('input', { type: 'color', class: 'mmc-color', value: /^#[0-9a-f]{6}$/i.test(state[key] || '') ? state[key] : fallback });
     c.addEventListener('input', () => set(key, c.value.toLowerCase()));
     return c;
   }
@@ -964,10 +964,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
             el('div', { class: 'slotbar', style: 'width:100%' }, el('slot', { name: 'gb-' + GRID_ROW.id })))),
         section('THEME',
           row('Dark Theme', 'Dark see-through panels with light text for the game\'s HUD (leaderboard, counters, buttons, minimap, age bar, item bar, chat, shop) and the client\'s own boxes and menus. Off = the game\'s own look. Does not change the game world.', toggle('themeOn', null, paintTheme)),
-          row('Panel Colour', '', colorPick('themePanel')),
+          row('Panel Colour', '', colorPick('themePanel', THEME_DEF.themePanel)),
           row('Panel Opacity', '0 = fully see-through. The menus stay at least 90% so they are easy to read.', slider('themeOpacity', 0, 100, 5, (v) => v + '%')),
-          row('Text Colour', '', colorPick('themeText')),
-          row('Accent Colour', 'Highlights, switches, sliders and the age (XP) bar.', colorPick('themeAccent')),
+          row('Text Colour', '', colorPick('themeText', THEME_DEF.themeText)),
+          row('Accent Colour', 'Highlights, switches, sliders and the age (XP) bar.', colorPick('themeAccent', THEME_DEF.themeAccent)),
           row('Corner Radius', '', slider('themeRadius', 0, 16, 1, (v) => v + ' px')),
           row('Reset Theme', 'Puts only the theme settings back to their defaults.', el('button', { class: 'mini red', style: 'width:100%', onclick: () => {
             for (const [k, v] of Object.entries(THEME_DEF)) if (state[k] !== v) set(k, v);
