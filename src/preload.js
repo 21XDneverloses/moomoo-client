@@ -131,6 +131,11 @@ function pageTweaks(cfg) {
   window.addEventListener('mousedown', (e) => { inputStats.downs++; held(e.buttons); noteInput(e); }, { capture: true, passive: true });
   window.addEventListener('mouseup', (e) => held(e.buttons), { capture: true, passive: true });
   window.addEventListener('blur', () => held(0));
+  // Window focus, for diagnostics: the game drops new projectiles while its
+  // window is blurred (until it sees a focus event again).
+  const winFocus = { blurs: 0, focuses: 0 };
+  window.addEventListener('blur', (e) => { if (e.target === window) winFocus.blurs++; });
+  window.addEventListener('focus', (e) => { if (e.target === window) winFocus.focuses++; });
   window.addEventListener('keydown', (e) => { inputStats.keys++; if (!e.repeat) noteInput(e); }, { capture: true, passive: true });
   window.addEventListener('wheel', () => { inputStats.wheel++; }, { capture: true, passive: true });
 
@@ -619,7 +624,7 @@ function pageTweaks(cfg) {
       window.postMessage({ __mmc: 'diag', line:
         `fps=${diag.frames} ${capText} gapMax=${r(diag.gapMax)} frameMax=${r(diag.frameMax)}` +
         ` taskMax=${r(diag.taskMax)} longTasks=${diag.longN} longMax=${r(diag.longMax)} srvMsgs=${diag.msgs} srvGapMax=${r(diag.msgGapMax)}` +
-        ` ping=${window.pingTime ?? '-'} heapMB=${mem} hidden=${document.hidden ? 1 : 0}` +
+        ` ping=${window.pingTime ?? '-'} heapMB=${mem} hidden=${document.hidden ? 1 : 0} focus=${document.hasFocus() ? 1 : 0}${winFocus.blurs || winFocus.focuses ? ' winBlur=' + winFocus.blurs + ' winFocus=' + winFocus.focuses : ''}` +
         ` moves=${inputStats.moves} downs=${inputStats.downs} keys=${inputStats.keys} wheel=${inputStats.wheel} heldMs=${r(inputStats.heldMs)}` +
         ` batched=${inputStats.coalesced} yields=${diag.yields} ${autoText()}${loaf}` +
         (inLat.n ? ` inN=${inLat.n} inWaitMed=${inLat.waits.slice().sort((a, b) => a - b)[Math.floor((inLat.waits.length - 1) / 2)].toFixed(1)} inWaitAvg=${(inLat.waits.reduce((x, y) => x + y, 0) / Math.max(1, inLat.waits.length)).toFixed(1)} inSlow=${inLat.waits.filter((x) => x > 8).length} inKeyMax=${inLat.keyMax.toFixed(1)} inClickMax=${inLat.clickMax.toFixed(1)} inAfterMove=${inLat.movedRecently} inDispatchMax=${inLat.dispatchMax.toFixed(1)} inFrameAvg=${(inLat.frameSum / Math.max(1, inLat.frameN)).toFixed(1)} inFrameMax=${inLat.frameMax.toFixed(1)}` : '') }, '*');
