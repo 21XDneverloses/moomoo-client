@@ -108,6 +108,8 @@ module.exports = function gameDataPage(initial) {
     // the server says the weapon is in.
     const XP_TIERS = [0, 3000, 7000, 12000, 30000];   // gold, diamond, ruby, emerald (game data: emerald 3e4)
     const hurt = { at: -1e9, amount: 0, count: 0 };
+    // hats you own (bought or worn), from the shop update: updateStore(equip, id, isAccessory)
+    const ownedHats = new Set();
     const wxp = { xp: {}, hitAt: -1e9, hitWeapon: -1, shotAt: -1e9, res: {}, passive: 0, passiveAt: -1e9, lastGold: null };
     let selfTeam = null, mates = null;
     let stopped = false, player = null, camera = null;
@@ -137,6 +139,7 @@ module.exports = function gameDataPage(initial) {
       else if (/\.inGame|classList\.remove\(["']hud["']\)/.test(text)) kind = 'death';
       // 1.0.26: buildings, slot counts, tribe, projectiles and turret shots
       // (see the HUD modules, hudmods.js). Read only, like the rest.
+      else if (/\.skins\[[\w$]+\]\s*=\s*1/.test(text) && /\.skinIndex\s*=/.test(text)) kind = 'store';
       else if (/\.addProjectile\(/.test(text)) kind = 'projectile';
       else if (/\.itemCounts\[[\w$]+\]\s*=/.test(text)) kind = 'itemCount';
       else if (/\.disableBySid\(/.test(text)) kind = 'objectKilled';
@@ -173,7 +176,7 @@ module.exports = function gameDataPage(initial) {
       const a = args[0], b = args[1];
       if (kind === 'config' && a && Array.isArray(a.animals)) {
         players.clear(); animals.clear(); animalKinds.clear(); floating.length = 0;
-        objects.clear(); tribe.clear(); bosses.clear(); for (const k in itemCounts) delete itemCounts[k];
+        objects.clear(); tribe.clear(); bosses.clear(); ownedHats.clear(); for (const k in itemCounts) delete itemCounts[k];
         wxp.xp = {}; wxp.res = {}; wxp.lastGold = null; wxp.passive = 0; selfTeam = null; mates = null;
         player = null; camera = null;
         for (const kind of a.animals) if (kind) animalKinds.set(kind.id, kind);
@@ -271,6 +274,8 @@ module.exports = function gameDataPage(initial) {
         for (let i = 0; pairs && i < a.length; i += 2) pairs = Number.isInteger(a[i]) && typeof a[i + 1] === 'string';
         if (pairs) { tribe.clear(); for (let i = 0; i < a.length; i += 2) tribe.add(a[i]); }
         else if (a.length % 2 === 0 && a.every(Number.isFinite)) mates = a.slice(0, 200);   // tribe members on the game's minimap
+      } else if (kind === 'store') {
+        if (!args[2] && Number.isInteger(b)) ownedHats.add(b);
       } else if (kind === 'projectile' && args.length >= 6 && [a, b, args[2], args[3]].every(Number.isFinite)) onProjectile(a, b, args[2], args[3], args[5], now);
     }
     // A weapon was used: its reload starts (attack-speed hats shorten it).
@@ -541,7 +546,7 @@ module.exports = function gameDataPage(initial) {
     frameId = setInterval(() => { const now = performance.now(); if (now - lastHook > 100 && now - lastDraw >= 8) { lastDraw = now; draw(now); } }, 8);
     // Read-only view for the HUD modules (hudmods.js). They only draw.
     window[Symbol.for('mmc.gameData')] = {
-      players, animals, objects, itemCounts, tribe, bosses, XP_TIERS, wxp, hurt,
+      players, animals, objects, itemCounts, tribe, bosses, XP_TIERS, wxp, hurt, ownedHats,
       get self() { return player; },
       get selfTeam() { return selfTeam; },
       get mates() { return mates; },

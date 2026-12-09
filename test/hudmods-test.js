@@ -289,6 +289,16 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   counts.fill = 0;
   window.__mmcWorldDraw(gctx, 0, 0, [{ sid: ME, x: 1000, y: 1000, scale: 35, visible: true, health: 100 }], [], {});
   ok(counts.fill >= 1 && window[Symbol.for('mmc.turretBarAt')] > 0, 'Turret Gear: reload bar drawn under the health bar');
+  // owned but not worn: still shown (dimmed)
+  H.store = function Fu(e,t,n){if(!k){Gu.push([e,t,n]);return}n?e?k.tailIndex=t:k.tails[t]=1:e?k.skinIndex=t:k.skins[t]=1,it.style.display=="block"&&Ei()};
+  update(ME, 1000, 1000, 0, 0, null, 6);
+  window[Symbol.for('mmc.turretBarAt')] = 0;
+  window.__mmcWorldDraw(gctx, 0, 0, [{ sid: ME, x: 1000, y: 1000, scale: 35, visible: true, health: 100 }], [], {});
+  ok(!window[Symbol.for('mmc.turretBarAt')], 'Turret Gear not owned and not worn: no bar');
+  run(H.store, [0, 53, 0]);
+  ok(G.ownedHats.has(53), 'buying the Turret Gear is noticed (shop update)');
+  window.__mmcWorldDraw(gctx, 0, 0, [{ sid: ME, x: 1000, y: 1000, scale: 35, visible: true, health: 100 }], [], {});
+  ok(window[Symbol.for('mmc.turretBarAt')] > 0, 'owned, wearing another hat: the bar still shows');
   send('turretHatBar', false); send('hbBuild', false); send('hbEnemy', false);
   let threw = false;
   try { window.__mmcWorldDraw(null, 0, 0, null, null, null); window.__mmcWorldDraw(gctx, 0, 0, [{}], [{}], { 0: [{}] }); } catch (e) { threw = true; }

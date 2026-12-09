@@ -385,12 +385,15 @@ module.exports = function hudModsPage(initial) {
     // bar style. Empty when the hat has just fired, full (green) when it can
     // fire again. The hat fires on its own at enemies within 700.
     window[TURRET_BAR] = 0;
-    if (tHat && me.alive && me.skinIndex === TURRET_HAT) {
+    // shown once you own the Turret Gear; dimmed while you wear another hat
+    const worn = me.skinIndex === TURRET_HAT;
+    if (tHat && me.alive && (worn || (G.ownedHats && G.ownedHats.has(TURRET_HAT)))) {
       let p = me;
       if (src.live) { for (const q of src.players) if (q.sid === me.sid) { p = q; break; } }
       else G.sample(me, now);
       if (p.visible !== false || !src.live) {
-        const f = me.hatShotAt ? Math.min(1, (now - me.hatShotAt) / HAT_RATE) : 1;
+        const f = worn && me.hatShotAt ? Math.min(1, (now - me.hatShotAt) / HAT_RATE) : 1;
+        ctx.globalAlpha = worn ? 1 : 0.45;
         // the game's health bar: 2*50 + 2*4.5 wide, 17 tall, at y + scale + 34
         const W = 109, H = 11, pad = 2.5;
         const x = p.x * K + AX - (W / 2) * K, y = (p.y + (p.scale || PLAYER_R) + 34 + 17 + 3) * K + AY;
@@ -401,6 +404,7 @@ module.exports = function hudModsPage(initial) {
           ctx.fillStyle = f >= 1 ? '#8ecc51' : tColor;
           roundRect(ctx, x + pad * K, y + pad * K, Math.max((H - pad * 2), iw) * K, (H - pad * 2) * K, ((H - pad * 2) / 2) * K); ctx.fill();
         }
+        ctx.globalAlpha = 1;
         window[TURRET_BAR] = now;
         drawn = true;
       }
