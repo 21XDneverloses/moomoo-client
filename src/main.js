@@ -9,7 +9,7 @@ const { createOnline } = require('./online');
 
 const DISCORD_CLIENT_ID = '1578143214055989258'; // Discord Application ID (Developer Portal). Empty = presence off.
 // The client's own live counter (counter/worker.js on Cloudflare). Empty = off.
-const COUNTER_URL = process.env.MMC_COUNTER_URL || '';
+const COUNTER_URL = process.env.MMC_COUNTER_URL || 'https://moomoo-client-counter.21xdaslgyt.workers.dev';
 
 app.setName('MooMoo Client');
 // Dev tests only: a separate data folder (own settings, own single-instance

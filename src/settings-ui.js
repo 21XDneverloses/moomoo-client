@@ -311,6 +311,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     shop: '<path d="M3 9l1.5-5h15L21 9M3 9h18v2.5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM4.5 13.5V20h15v-6.5"/>',
     stack: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7.5 8-7.5s8 3.1 8 7.5"/>',
+    discord: '<path d="M7 7.5c3.2-1.3 6.8-1.3 10 0 1.6 2.6 2.4 5.4 2.2 8.6-1.4 1.1-2.8 1.8-4.3 2.2l-.9-1.6M7 7.5C5.4 10.1 4.6 12.9 4.8 16.1c1.4 1.1 2.8 1.8 4.3 2.2l.9-1.6M8 15.5c2.6 1 5.4 1 8 0"/><circle cx="9.5" cy="12.5" r="1"/><circle cx="14.5" cy="12.5" r="1"/>',
     layout: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/>',
   };
   function icon(name, cls = 'ico') {
@@ -379,11 +380,15 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
 
   // On / off switch. `apply`: 'reload' or 'restart' when the change only
   // takes effect after one.
+  // Painters of the switches on screen, so one setting shown in two places
+  // (e.g. Discord Status card and Settings > App) stays in step.
+  const togglePainters = [];
   function toggle(key, apply, after) {
     const b = el('button', { class: 'tog' });
     const paint = () => { b.textContent = state[key] ? 'ENABLED' : 'DISABLED'; b.classList.toggle('on', !!state[key]); };
     b.addEventListener('click', () => { set(key, !state[key]); paint(); if (apply) needs(apply); if (after) after(); });
     paint();
+    togglePainters.push(paint);
     return b;
   }
 
@@ -813,6 +818,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     { id: 'ads', name: 'Ad Blocker', icon: 'shield', cats: ['performance'], desc: 'Blocks the game\'s ads (EasyList + EasyPrivacy).',
       key: 'blockAds',
       options: () => [el('div', { class: 'info' }, 'New ads are blocked right away; ads already on screen go after a reload.')] },
+    // Same switch as Settings > App > Discord status and the launcher's (one setting, on by default).
+    { id: 'discord', name: 'Discord Status', icon: 'discord', cats: [], desc: 'Shows \'Playing MooMoo Client\' on your Discord profile, and whether you\'re in the menu or a match.',
+      key: 'discordPresence',
+      options: () => [el('div', { class: 'info' }, 'Only talks to the Discord app on this computer, and does nothing if Discord isn\'t open. Never shows the server or your name.')] },
 
     // The game's own settings, one card each. Their switches are the game's
     // real checkboxes (worked through a <label>, so the game takes the click
@@ -1091,6 +1100,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     linksHome();
     for (const k of Object.keys(gameBars)) delete gameBars[k];
     keyBinders.length = 0;
+    togglePainters.length = 0;
     zoomCtl = null;
     openMod = null;
     host.remove();
@@ -1385,6 +1395,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     state[key] = value;
     if (key === 'themeOn') paintTheme();
     if (key === 'zoom' && zoomCtl) zoomCtl.paint();
+    for (const p of togglePainters) p();
     repaintCards();
   });
 
