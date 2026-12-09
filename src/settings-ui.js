@@ -1140,6 +1140,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           row('Game Settings', 'The game\'s own settings and key binds, inside this menu.', el('button', { class: 'mini', style: 'width:100%', onclick: () => showTab('game') }, 'Open'))),
         section('APP',
           row('Open Launcher First', 'Show the launcher (Play, news, versions) when the app starts.', toggle('showLauncher')),
+          row('Discord status', 'Shows \'Playing MooMoo Client\' on your Discord profile, and whether you\'re in the menu or a match. Does nothing if Discord isn\'t open.', toggle('discordPresence')),
           updatesRow),
         section('EXPERIMENTAL',
           row('Skip Redraws When Idle', 'The game\'s loop skips drawing a frame while nothing has changed (no input, no server message for 0.3 s), for at most 0.1 s at a time. Rewrites the game\'s script as it loads. Restart to apply.', toggle('skipIdle', 'restart'), true),

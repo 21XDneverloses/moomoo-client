@@ -4,6 +4,9 @@ const { app, BrowserWindow, Menu, ipcMain, shell, session, screen, powerMonitor,
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
+const { createPresence } = require('./discord-presence');
+
+const DISCORD_CLIENT_ID = '1578143214055989258'; // Discord Application ID (Developer Portal). Empty = presence off.
 
 app.setName('MooMoo Client');
 // Dev tests only: a separate data folder (own settings, own single-instance
@@ -107,6 +110,16 @@ function logLine(text) {
   } catch { /* ignore */ }
 }
 
+// Discord Rich Presence: only talks to the local Discord app (never the game
+// server). Runs while the game window is open and the setting is on.
+const presence = createPresence({ clientId: DISCORD_CLIENT_ID, log: logLine });
+function applyPresence() {
+  if (win && !win.isDestroyed() && config.discordPresence !== false) {
+    presence.set({ inMatch: matchKnown && inMatch }); // "In the menu" until the page says otherwise
+    presence.start();
+  } else presence.stop();
+}
+
 function openGameLink(link) {
   const target = linkToGameUrl(link);
   if (!target) return;
@@ -203,6 +216,7 @@ const DEFAULTS = {
   visualsOn: true,        // the VISUALS layers (page reload)
   netMonitor: true,       // count server messages for the Network Readout (live)
   blockAds: true,
+  discordPresence: true,  // Discord status "Playing MooMoo Client" (local Discord app only, live)
   // Stats box (resource monitor), F3; each row its own switch
   statsBox: false,
   statsFrame: true, statsInput: true, statsNet: true, statsCpu: true, statsMem: true, statsPower: true, statsGpu: true,
@@ -479,6 +493,7 @@ function applyAdBlocking() {
 let win = null;
 let usingAltCap = false;
 let inMatch = true;
+let matchKnown = false;   // the page has reported menu / match at least once
 let lastFps = 0;
 
 const activeCap = () => {
@@ -751,9 +766,13 @@ function createWindow() {
   win.webContents.on('did-navigate', applyZoom);
   win.webContents.on('dom-ready', applyZoom);
   win.webContents.once('did-finish-load', () => readGpuInfo('game'));
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; matchKnown = false; presence.stop(); });
 
   win.webContents.on('did-navigate', (_e, url) => { logLine(`page ${url}`); updateTitle(); });
+  const presenceSite = (_e, url) => { try { presence.set({ sandbox: isSandboxHost(new URL(url).hostname) }); } catch { /* ignore */ } };
+  win.webContents.on('did-navigate', presenceSite);
+  win.webContents.on('did-navigate-in-page', presenceSite);
+  applyPresence();
   if (!config.plainMode && config.netMonitor !== false) watchNetwork(win);
 
   const first = process.env.MMC_URL || pendingUrl || GAME_URL;
@@ -910,6 +929,7 @@ const PANEL_KEYS = {
   lightUI: { type: 'boolean' },
   showFps: { type: 'boolean' },
   blockAds: { type: 'boolean' },
+  discordPresence: { type: 'boolean' },
   netHud: { type: 'boolean' },
   hpMode: { type: 'string', values: ['none', 'numbers', 'percent'] },
   hpInCanvas: { type: 'boolean' },
@@ -1104,13 +1124,14 @@ function applySetting(key, value, save = true) {
   if (key === 'blockAds' || key === 'plainMode') applyAdBlocking();
   if (key === 'netMonitor' || key === 'plainMode') applyNetMonitor();
   if (key === 'showFps') updateTitle();
+  if (key === 'discordPresence') applyPresence();
   return true;
 }
 
 // ---- Profiles + presets ----
 // App-wide switches stay out of profiles (updates, launcher, Plain Mode,
 // GPU, the always-on canvas hooks, the menu key).
-const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey']);
+const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'discordPresence']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
 const RESTART_KEYS = ['skipIdle', 'smoothNet', 'fpsUnlock'];
 const RELOAD_KEYS = ['visualsOn', 'renderPct', 'hideGrid'];
@@ -1211,6 +1232,8 @@ ipcMain.on('mmc:set', (_e, key, value) => {
 ipcMain.on('mmc:reload', () => { if (win) win.webContents.reload(); });
 ipcMain.on('mmc:in-match', (_e, value) => {
   const next = !!value;
+  matchKnown = true;
+  presence.set({ inMatch: next });
   if (next !== inMatch) {
     inMatch = next;
     pushCap();
@@ -1370,10 +1393,11 @@ if (gotLock) app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => presence.stop());
 // Make sure the app is really gone after it is asked to quit: something still
 // shutting down (a hung page, the network monitor, the ad blocker) must not
 // leave a background process behind, which also blocks the Windows installer.
-app.on('before-quit', () => { setTimeout(() => app.exit(0), 4000).unref(); });
+app.on('before-quit', () => { presence.stop(); setTimeout(() => app.exit(0), 4000).unref(); });
 
 if (process.env.MMC_TEST_CLOSE) {
   app.whenReady().then(() => setTimeout(() => app.quit(), Number(process.env.MMC_TEST_CLOSE)));

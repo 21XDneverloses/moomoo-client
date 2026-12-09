@@ -8,6 +8,7 @@ const T = [
   ['settings-keys-test.js', (out) => !/FAIL/.test(out)],
   ['dmg-test.js', (out) => !/FAIL/.test(out)],
   ['gd-test.js', (out) => /extra clears: 0 /.test(out)],
+  ['discord-presence-test.js', (out) => /all tests passed/.test(out)],
 ];
 let hasJsdom = true;
 try { require.resolve('jsdom'); } catch (e) { hasJsdom = false; }
