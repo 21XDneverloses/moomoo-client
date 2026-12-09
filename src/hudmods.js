@@ -429,7 +429,8 @@ module.exports = function hudModsPage(initial) {
   function turretState(G, now) {
     const me = G && G.self;
     if (!cfg.turretHatBar || !me || !me.alive) return null;
-    const worn = me.skinIndex === TURRET_HAT;
+    // worn = the hat your player update says, or it fired in the last 2.5 s
+    const worn = me.skinIndex === TURRET_HAT || (me.hatShotAt > 0 && now - me.hatShotAt < HAT_RATE + 100);
     if (!worn && !(G.ownedHats && G.ownedHats.has(TURRET_HAT))) return null;
     const f = worn && me.hatShotAt ? Math.min(1, (now - me.hatShotAt) / HAT_RATE) : 1;
     return { f, worn };

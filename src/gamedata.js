@@ -300,12 +300,18 @@ module.exports = function gameDataPage(initial) {
       const weapon = PROJ_WEAPON[type];
       for (const p of players.values()) {
         if (!p.alive || !p.visible) continue;
-        if (weapon != null ? p.weaponIndex !== weapon : p.skinIndex !== TURRET_HAT) continue;
+        // a turret shot from right where YOU are is yours even if your hat
+        // reads as something else (placed turrets are checked below)
+        if (weapon != null ? p.weaponIndex !== weapon : (p.skinIndex !== TURRET_HAT && p !== player)) continue;
         sample(p, now);
         const d = Math.hypot(p.x - ox, p.y - oy);
         if (d < bestD) { best = p; bestD = d; }
       }
       if (best && weapon != null) { startReload(best, weapon, now); if (best === player) wxp.shotAt = now; return; }
+      if (best && best === player && best.skinIndex !== TURRET_HAT) {
+        // only if no placed turret could have fired it
+        for (const o of objects.values()) if (o.id === 17 && Math.abs(o.x - ox) + Math.abs(o.y - oy) < 120) { best = null; break; }
+      }
       if (best) { best.hatShotAt = now; return; }
       if (type === 1 || type === 4) {
         let tb = null, td = 120;

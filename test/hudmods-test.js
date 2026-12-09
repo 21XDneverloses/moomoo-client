@@ -311,11 +311,17 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   // owned but not worn: still shown (dimmed)
   H.store = function Fu(e,t,n){if(!k){Gu.push([e,t,n]);return}n?e?k.tailIndex=t:k.tails[t]=1:e?k.skinIndex=t:k.skins[t]=1,it.style.display=="block"&&Ei()};
   update(ME, 1000, 1000, 0, 0, null, 6);
+  G.self.hatShotAt = 0;
   ok(window.__mmcTurretDot() === null, 'Turret Gear not owned and not worn: nothing');
   run(H.store, [0, 53, 0]);
   ok(G.ownedHats.has(53), 'buying the Turret Gear is noticed (shop update)');
   const td2 = window.__mmcTurretDot();
   ok(td2 && !td2.worn && td2.f === 1, 'owned, wearing another hat: still shown (full, dimmed)');
+  // your hat reads as another one, but a turret shot comes from right where you are: it is yours
+  run(H.projectile, [1000 + 30, 1000, 0, 700, 1.5, 1, 1, 77]);
+  const td3 = window.__mmcTurretDot();
+  ok(td3 && td3.worn && td3.f < 0.2, 'a Turret Gear shot from your spot counts even if your hat reads wrong: dark, reloading (' + JSON.stringify(td3) + ')');
+  G.self.hatShotAt = 0;
   send('turretHatStyle', 'bar'); frame(); await sleep(5); frame();
   ok(tb.style.display === 'block' && tb.style.opacity === '0.45', 'and the bar too, dimmed');
   send('turretHatBar', false); send('hbBuild', false); send('hbEnemy', false);
