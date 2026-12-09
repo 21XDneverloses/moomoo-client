@@ -68,6 +68,24 @@ module.exports = function hudModsPage(initial) {
     [10, 'spawn', 'Spawn Pad', 1, '#ffffff'], [11, 'saplings', 'Saplings', 2, '#6cc24a'], [12, 'blockers', 'Blockers', 3, '#ce93d8'],
     [13, 'teleporters', 'Teleporters', 2, '#4dd0e1'],
   ];
+  // Sandbox servers allow more: the game uses group.sandboxLimit (mills,
+  // boost pads, teleporters: 299) or else max(limit * 3, 99). It knows it is
+  // on sandbox from the address (the same test is used here); a count over
+  // the normal limit also means sandbox (the server allowed it).
+  const SANDBOX_LIMIT = { 3: 299, 6: 299, 13: 299 };
+  const sandboxHost = (() => {
+    try {
+      const h = location.hostname;
+      return h === 'sandbox.moomoo.io' || h === 'sandbox-dev.moomoo.io' || /^sandbox-[a-z0-9]+\.moomoo\.io$/.test(h);
+    } catch (e) { return false; }
+  })();
+  let sandboxSeen = false;
+  function isSandbox(counts) {
+    if (sandboxHost || sandboxSeen) return true;
+    for (const g of GROUPS) if ((counts[g[0]] || 0) > g[3]) { sandboxSeen = true; return true; }
+    return false;
+  }
+  const limitOf = (g, sandbox) => (sandbox ? SANDBOX_LIMIT[g[0]] || Math.max(g[3] * 3, 99) : g[3]);
   const GROUP_BY_ID = {};
   for (const g of GROUPS) GROUP_BY_ID[g[0]] = g;
   const hidden = (list, name) => (',' + String(list || '') + ',').indexOf(',' + name + ',') >= 0;
@@ -177,7 +195,7 @@ module.exports = function hudModsPage(initial) {
     if (!show || now - badgeAt < 200) return;   // the bar moves rarely: 5 checks a second
     badgeAt = now;
     const counts = (G && G.itemCounts) || {};
-    const withMax = cfg.bcFormat !== 'placed';
+    const withMax = cfg.bcFormat !== 'placed', sandbox = isSandbox(counts);
     for (let id = 3; id < ITEM_GROUP.length; id++) {
       const g = GROUP_BY_ID[ITEM_GROUP[id]];
       let b = badgeEls.get(id);
@@ -185,9 +203,9 @@ module.exports = function hudModsPage(initial) {
       const r = slot && slot.getClientRects().length ? slot.getBoundingClientRect() : null;
       if (!r || !r.width) { if (b && b.style.display !== 'none') b.style.display = 'none'; continue; }
       if (!b) { b = document.createElement('span'); badges.appendChild(b); badgeEls.set(id, b); }
-      const n = counts[g[0]] || 0;
-      setText(b, withMax ? n + '/' + g[3] : String(n));
-      b.classList.toggle('full', n >= g[3]);
+      const n = counts[g[0]] || 0, max = limitOf(g, sandbox);
+      setText(b, withMax ? n + '/' + max : String(n));
+      b.classList.toggle('full', n >= max);
       setStyle(b.style, 'display', '');
       setStyle(b.style, 'left', Math.round(r.right - 2) + 'px');
       setStyle(b.style, 'top', Math.round(r.top + 2) + 'px');
@@ -200,12 +218,13 @@ module.exports = function hudModsPage(initial) {
     buildEl.classList.toggle('horiz', layout === 'horizontal');
     if (!show || layout === 'hotbar') return;
     const counts = (G && G.itemCounts) || {};
-    const withMax = cfg.bcFormat !== 'placed';
-    let sig = layout + (withMax ? 'm' : 'p');
+    const withMax = cfg.bcFormat !== 'placed', sandbox = isSandbox(counts);
+    let sig = layout + (withMax ? 'm' : 'p') + (sandbox ? 's' : '');
     const rows = [];
-    for (const [id, name, label, limit] of GROUPS) {
+    for (const g of GROUPS) {
+      const [id, name, label] = g;
       if (hidden(cfg.bcHide, name)) continue;
-      const n = counts[id] || 0;
+      const n = counts[id] || 0, limit = limitOf(g, sandbox);
       rows.push([label, withMax ? n + ' / ' + limit : String(n), n >= limit]);
       sig += '|' + name + n;
     }
@@ -222,11 +241,26 @@ module.exports = function hudModsPage(initial) {
     buildEl.replaceChildren(...kids);
   }
 
-  // ---- world layer: ownership rings, hitboxes, turret reloads ----
+  // ---- world: ownership rings, hitboxes, turret reloads ----
+  // Drawn INSIDE the game's canvas when the client's canvas patch is on
+  // (bundle-patch.js 'world': the game calls window.__mmcWorldDraw(ctx,
+  // camX, camY, players, animals, objectLayers) right after it has drawn the
+  // world and the health bars, with its own camera and its own interpolated
+  // positions, so every circle sits exactly on what you see). If the patch is
+  // off or not found, the same drawing goes on an overlay canvas from the
+  // client's own copy of the game state (close, but not frame-exact).
+  //
+  // Collision sizes are the game's: an object collides at
+  // scale * (items, rocks, gold: 1; trees, bushes, cacti: 0.6) * colDiv, a
+  // player / animal at its scale. Walk-on items (trap, boost pad, healing
+  // pad, teleporter) never block; they go off when a player's circle touches
+  // theirs, so for those the ring shows where a player's CENTRE sets them
+  // off (their size + a player's 35), dashed. Platforms, spawn pads and
+  // blockers can't be touched at all and get no hitbox.
   const world = document.createElement('canvas');
   world.id = 'mmHudWorld';
   const wctx = world.getContext('2d');
-  let worldDrawn = false;
+  let worldDrawn = false, inCanvasAt = -1e9;
   function sizeWorld(vw, vh) {
     const dpr = devicePixelRatio || 1;
     const W = Math.round(vw * dpr), H = Math.round(vh * dpr);
@@ -235,13 +269,21 @@ module.exports = function hudModsPage(initial) {
   }
   function clearWorld(vw, vh) { if (worldDrawn) { wctx.clearRect(0, 0, vw, vh); worldDrawn = false; } }
 
-  // the paths of one frame, one per colour (reused, no per-frame objects)
-  const PATHS = ['self', 'tribe', 'enemy', 'hbSelf', 'hbTribe', 'hbEnemy', 'hbBuild', 'hbRes', 'hbAi'];
+  const PLAYER_R = 35;
+  const TRIGGER = { 15: 1, 16: 1, 19: 1, 22: 1 };      // trap, boost pad, healing pad, teleporter
+  const NO_BODY = { 18: 1, 20: 1, 21: 1 };             // platform, spawn pad, blocker
+  const objOwner = (o) => (o.owner && typeof o.owner === 'object' ? o.owner.sid : o.owner);
+  const objItem = (o) => o.id != null && o.id >= 0;
+  const objColDiv = (o) => (objItem(o) ? (o.colDiv || COLDIV[o.id] || 1) : 1);
+  const objBody = (o) => o.scale * (objItem(o) || o.type === 2 || o.type === 3 ? 1 : 0.6) * objColDiv(o);
+  // the paths of one frame, one per colour
+  const PATHS = ['self', 'tribe', 'enemy', 'hbSelf', 'hbTribe', 'hbEnemy', 'hbBuild', 'hbPad', 'hbRes', 'hbAi'];
   const path = {};
   const used = {};
-  function arcTo(k, x, y, r) {
-    if (!(r > 0)) return;
-    const p = path[k];
+  let K = 1, AX = 0, AY = 0;   // world -> drawing: x * K + AX
+  function arcTo(k, wx, wy, wr) {
+    if (!(wr > 0)) return;
+    const p = path[k], x = wx * K + AX, y = wy * K + AY, r = wr * K;
     p.moveTo(x + r, y);
     p.arc(x, y, r, 0, Math.PI * 2);
     used[k] = true;
@@ -251,102 +293,117 @@ module.exports = function hudModsPage(initial) {
     const p = G.players.get(sid), team = G.selfTeam;
     return !!(p && team != null && p.team != null && p.team === team);
   };
+  const hasWorld = () => !!(cfg.ownRings || cfg.hitboxes || cfg.turretDots || cfg.turretHatBar);
+  const TURRET_BAR = Symbol.for('mmc.turretBarAt');
 
-  function drawWorld(G, now) {
-    const vp = G.viewport, cam = G.camera, me = G.self;
-    const vw = innerWidth, vh = innerHeight;
-    sizeWorld(vw, vh);
-    clearWorld(vw, vh);
+  // src: { objects, players, animals (iterables), live (game objects: true) }
+  function paintWorld(ctx, G, src, now) {
+    const me = G.self;
+    if (!me) return false;
     const rings = !!cfg.ownRings, hb = !!cfg.hitboxes, tDots = !!cfg.turretDots, tHat = !!cfg.turretHatBar;
-    if (!vp || !cam || !me) return;
-    const sc = vp.scale, hw = vw / 2, hh = vh / 2;
-    const toX = (x) => (x - cam.x) * sc + hw, toY = (y) => (y - cam.y) * sc + hh;
-    const pad = 260;
-    const minX = cam.x - hw / sc - pad, maxX = cam.x + hw / sc + pad, minY = cam.y - hh / sc - pad, maxY = cam.y + hh / sc + pad;
     for (const k of PATHS) { path[k] = new Path2D(); used[k] = false; }
     const filter = cfg.ownFilter || 'all';
     const hbBuild = hb && cfg.hbBuild, hbRes = hb && cfg.hbRes;
     const turretArcs = [];
+    let drawn = false;
     if (rings || hbBuild || hbRes || tDots) {
-      for (const o of G.objects.values()) {
-        if (o.x < minX || o.x > maxX || o.y < minY || o.y > maxY) continue;
-        const x = toX(o.x), y = toY(o.y);
-        if (o.id >= 0) {
-          if (rings && o.owner >= 0) {
-            const cat = o.owner === me.sid ? 'self' : isTribe(G, o.owner) ? 'tribe' : 'enemy';
-            if (filter === 'all' || filter === cat) arcTo(cat, x, y, o.scale * 0.95 * sc);
+      for (const o of src.objects) {
+        if (src.live && !o.active) continue;
+        if (!src.live && src.out(o.x, o.y)) continue;
+        if (objItem(o)) {
+          const owner = objOwner(o);
+          if (rings && owner != null && owner >= 0) {
+            const cat = owner === me.sid ? 'self' : isTribe(G, owner) ? 'tribe' : 'enemy';
+            // rings follow the picture (it wobbles when hit), hitboxes don't
+            if (filter === 'all' || filter === cat) arcTo(cat, o.x + (o.xWiggle || 0), o.y + (o.yWiggle || 0), o.scale * 0.95);
           }
-          if (hbBuild) arcTo('hbBuild', x, y, o.scale * (COLDIV[o.id] || 1) * sc);
-          if (tDots && o.id === TURRET_ITEM && o.shotAt && now - o.shotAt < TURRET_RATE) turretArcs.push(x, y, (now - o.shotAt) / TURRET_RATE, o.scale * sc);
-        } else if (hbRes) {
-          // trees and bushes / cacti collide at 0.6 of their size, rocks and gold at full size
-          arcTo('hbRes', x, y, o.scale * (o.type === 0 || o.type === 1 ? 0.6 : 1) * sc);
-        }
+          if (hbBuild && !NO_BODY[o.id]) {
+            if (TRIGGER[o.id]) arcTo('hbPad', o.x, o.y, objBody(o) + PLAYER_R);
+            else arcTo('hbBuild', o.x, o.y, objBody(o));
+          }
+          if (tDots && o.id === TURRET_ITEM) {
+            const d = src.live ? G.objects.get(o.sid) : o;
+            if (d && d.shotAt && now - d.shotAt < TURRET_RATE) turretArcs.push(o.x, o.y, (now - d.shotAt) / TURRET_RATE, o.scale);
+          }
+        } else if (hbRes) arcTo('hbRes', o.x, o.y, objBody(o));
       }
     }
     if (hb && (cfg.hbSelf || cfg.hbTribe || cfg.hbEnemy)) {
-      for (const p of G.players.values()) {
-        if (!p.visible || p.health <= 0) continue;
-        const mine = p === me;
-        const mate = !mine && p.team != null && p.team === G.selfTeam;
+      for (const p of src.players) {
+        if (!p.visible || !(p.health > 0)) continue;
+        const mine = p.sid === me.sid;
+        const mate = !mine && (isTribe(G, p.sid) || (p.team != null && p.team === G.selfTeam));
         // players under the invisibility hat are not drawn (the game hides them too)
         if (!mine && !mate && p.skinIndex === 10) continue;
-        G.sample(p, now);
-        if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) continue;
-        const k = mine ? 'hbSelf' : mate || G.tribe.has(p.sid) ? 'hbTribe' : 'hbEnemy';
-        if (cfg[k]) arcTo(k, toX(p.x), toY(p.y), (p.scale || 35) * sc);
+        if (!src.live) { G.sample(p, now); if (src.out(p.x, p.y)) continue; }
+        const k = mine ? 'hbSelf' : mate ? 'hbTribe' : 'hbEnemy';
+        if (cfg[k]) arcTo(k, p.x, p.y, p.scale || PLAYER_R);
       }
     }
     if (hb && cfg.hbAi) {
-      for (const a of G.animals.values()) {
-        if (!a.visible || a.health <= 0 || (a.diver && a.state)) continue;
-        G.sample(a, now);
-        if (a.x < minX || a.x > maxX || a.y < minY || a.y > maxY) continue;
-        arcTo('hbAi', toX(a.x), toY(a.y), (a.scale || 35) * sc);
+      for (const a of src.animals) {
+        if (!a.visible || !(a.health > 0) || (src.live ? !a.active : (a.diver && a.state))) continue;
+        if (!src.live) { G.sample(a, now); if (src.out(a.x, a.y)) continue; }
+        arcTo('hbAi', a.x, a.y, a.scale || PLAYER_R);
       }
     }
-    // stroke each colour once
-    const ctx = wctx;
     ctx.save();
+    ctx.globalAlpha = 1;
     ctx.lineJoin = 'round';
-    const ringA = pct(cfg.ownOpacity, 60);
+    ctx.setLineDash([]);
+    const ringA = pct(cfg.ownOpacity, 60), plA = pct(cfg.hbPlayerOpacity, 70), bA = pct(cfg.hbBuildOpacity, 55), rA = pct(cfg.hbResOpacity, 45);
     const strokes = [
       ['self', cfg.ownSelfColor || '#8bc34a', ringA, 3], ['tribe', cfg.ownTribeColor || '#5a9fd4', ringA, 3], ['enemy', cfg.ownEnemyColor || '#eb4d3d', ringA, 3],
-      ['hbSelf', cfg.hbSelfColor || '#8bc34a', pct(cfg.hbPlayerOpacity, 70), 2], ['hbTribe', cfg.hbTribeColor || '#5a9fd4', pct(cfg.hbPlayerOpacity, 70), 2],
-      ['hbEnemy', cfg.hbEnemyColor || '#eb4d3d', pct(cfg.hbPlayerOpacity, 70), 2], ['hbBuild', cfg.hbBuildColor || '#f0932b', pct(cfg.hbBuildOpacity, 55), 2],
-      ['hbRes', cfg.hbResColor || '#ffffff', pct(cfg.hbResOpacity, 45), 1.5], ['hbAi', cfg.hbAiColor || '#ffd84a', pct(cfg.hbResOpacity, 45), 2],
+      ['hbSelf', cfg.hbSelfColor || '#8bc34a', plA, 2], ['hbTribe', cfg.hbTribeColor || '#5a9fd4', plA, 2], ['hbEnemy', cfg.hbEnemyColor || '#eb4d3d', plA, 2],
+      ['hbBuild', cfg.hbBuildColor || '#f0932b', bA, 2], ['hbPad', cfg.hbBuildColor || '#f0932b', bA, 2],
+      ['hbRes', cfg.hbResColor || '#ffffff', rA, 1.5], ['hbAi', cfg.hbAiColor || '#ffd84a', rA, 2],
     ];
     for (const [k, color, alpha, lw] of strokes) {
       if (!used[k]) continue;
       ctx.strokeStyle = hexA(color, alpha);
-      ctx.lineWidth = Math.max(1, lw * sc);
+      ctx.lineWidth = Math.max(1, lw * K);
+      if (k === 'hbPad') ctx.setLineDash([8 * K, 6 * K]);
       ctx.stroke(path[k]);
-      worldDrawn = true;
+      if (k === 'hbPad') ctx.setLineDash([]);
+      drawn = true;
     }
     const tColor = /^#[0-9a-f]{6}$/i.test(cfg.turretColor || '') ? cfg.turretColor : '#f0932b';
     // placed turrets: an arc that fills up until the next shot can come
     for (let i = 0; i < turretArcs.length; i += 4) {
-      const x = turretArcs[i], y = turretArcs[i + 1], f = turretArcs[i + 2], r = Math.max(6, turretArcs[i + 3] * 0.42);
-      ctx.lineWidth = Math.max(2, 4 * sc);
+      const x = turretArcs[i] * K + AX, y = turretArcs[i + 1] * K + AY, f = turretArcs[i + 2], r = Math.max(6, turretArcs[i + 3] * 0.42 * K);
+      ctx.lineWidth = Math.max(2, 4 * K);
       ctx.strokeStyle = 'rgba(0,0,0,0.45)';
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
       ctx.strokeStyle = tColor;
       ctx.beginPath(); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke();
-      worldDrawn = true;
+      drawn = true;
     }
-    // Turret Gear: a small bar under your player while it recharges
+    // Turret Gear: a reload bar right under your health bar, in the game's
+    // bar style. Empty when the hat has just fired, full (green) when it can
+    // fire again. The hat fires on its own at enemies within 700.
+    window[TURRET_BAR] = 0;
     if (tHat && me.alive && me.skinIndex === TURRET_HAT) {
-      G.sample(me, now);
-      const f = me.hatShotAt ? Math.min(1, (now - me.hatShotAt) / HAT_RATE) : 1;
-      const x = toX(me.x), y = toY(me.y) + ((me.scale || 35) + 84) * sc;   // under the HP bar and the Autohit label
-      const w = 60 * sc, h = Math.max(4, 7 * sc);
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      roundRect(ctx, x - w / 2 - 2, y - 2, w + 4, h + 4, (h + 4) / 2); ctx.fill();
-      ctx.fillStyle = f >= 1 ? '#8bc34a' : tColor;
-      if (f > 0) { roundRect(ctx, x - w / 2, y, Math.max(h, w * f), h, h / 2); ctx.fill(); }
-      worldDrawn = true;
+      let p = me;
+      if (src.live) { for (const q of src.players) if (q.sid === me.sid) { p = q; break; } }
+      else G.sample(me, now);
+      if (p.visible !== false || !src.live) {
+        const f = me.hatShotAt ? Math.min(1, (now - me.hatShotAt) / HAT_RATE) : 1;
+        // the game's health bar: 2*50 + 2*4.5 wide, 17 tall, at y + scale + 34
+        const W = 109, H = 11, pad = 2.5;
+        const x = p.x * K + AX - (W / 2) * K, y = (p.y + (p.scale || PLAYER_R) + 34 + 17 + 3) * K + AY;
+        ctx.fillStyle = '#3d3f42';
+        roundRect(ctx, x, y, W * K, H * K, (H / 2) * K); ctx.fill();
+        const iw = (W - pad * 2) * f;
+        if (iw > 0.5) {
+          ctx.fillStyle = f >= 1 ? '#8ecc51' : tColor;
+          roundRect(ctx, x + pad * K, y + pad * K, Math.max((H - pad * 2), iw) * K, (H - pad * 2) * K, ((H - pad * 2) / 2) * K); ctx.fill();
+        }
+        window[TURRET_BAR] = now;
+        drawn = true;
+      }
     }
     ctx.restore();
+    return drawn;
   }
   function roundRect(ctx, x, y, w, h, r) {
     r = Math.min(r, w / 2, h / 2);
@@ -358,6 +415,39 @@ module.exports = function hudModsPage(initial) {
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
   }
+
+  // overlay fallback: the client's copy of the game state, its own camera
+  function drawWorld(G, now) {
+    const vp = G.viewport, cam = G.camera, me = G.self;
+    const vw = innerWidth, vh = innerHeight;
+    sizeWorld(vw, vh);
+    clearWorld(vw, vh);
+    if (!vp || !cam || !me) return;
+    const sc = vp.scale, hw = vw / 2, hh = vh / 2, pad = 260;
+    const minX = cam.x - hw / sc - pad, maxX = cam.x + hw / sc + pad, minY = cam.y - hh / sc - pad, maxY = cam.y + hh / sc + pad;
+    K = sc; AX = hw - cam.x * sc; AY = hh - cam.y * sc;
+    worldDrawn = paintWorld(wctx, G, {
+      live: false, objects: G.objects.values(), players: G.players.values(), animals: G.animals.values(),
+      out: (x, y) => x < minX || x > maxX || y < minY || y > maxY,
+    }, now) || worldDrawn;
+  }
+
+  // in the game's canvas (called by the game, see bundle-patch.js 'world')
+  const liveObjs = [];
+  window.__mmcWorldDraw = function (ctx, camX, camY, players, animals, layers) {
+    try {
+      if (!hasWorld() || !inHud() || !visualsShown()) return;
+      const G = gd();
+      if (!G || !G.self || !ctx || !Array.isArray(players)) return;
+      const now = performance.now();
+      inCanvasAt = now;
+      liveObjs.length = 0;
+      if (layers) for (const k in layers) { const l = layers[k]; if (Array.isArray(l)) for (let i = 0; i < l.length; i++) liveObjs.push(l[i]); }
+      K = 1; AX = -camX; AY = -camY;
+      paintWorld(ctx, G, { live: true, objects: liveObjs, players, animals: Array.isArray(animals) ? animals : [] }, now);
+      liveObjs.length = 0;
+    } catch (e) { /* never break the game's frame */ }
+  };
 
   // ---- minimap (the game's #mapDisplay): biomes by CSS, markers on a layer above it ----
   const mini = document.createElement('canvas');
@@ -395,14 +485,35 @@ module.exports = function hudModsPage(initial) {
     mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     mctx.clearRect(0, 0, r.w, r.h);
     mctx.save();
-    drawMarkers(mctx, G, r.w, r.h, now, { gold: cfg.mapGold !== false, bosses: cfg.mapBosses !== false, builds: false, dot: 2 });
+    drawMarkers(mctx, G, r.w, r.h, now, { gold: !!cfg.mapGold, bosses: !!cfg.mapBosses, builds: false, dot: 2, res: resKinds() });
     mctx.restore();
   }
 
-  // shared by the minimap and the expanded map: gold ore, bosses, buildings
+  // resources on the maps: type 0 tree, 1 bush (a cactus in the desert), 2 rock
+  const RES_COLORS = { tree: '#2f7d32', rock: '#9e9e9e', bush: '#8bd45a', cactus: '#a3a83a' };
+  function resKinds() {
+    if (!cfg.mapTrees && !cfg.mapRocks && !cfg.mapBushes && !cfg.mapCacti) return null;
+    return { tree: !!cfg.mapTrees, rock: !!cfg.mapRocks, bush: !!cfg.mapBushes, cactus: !!cfg.mapCacti };
+  }
+  const resPaths = { tree: null, rock: null, bush: null, cactus: null };
+  function drawResources(ctx, G, k, dot, kinds) {
+    for (const n in resPaths) resPaths[n] = kinds[n] ? new Path2D() : null;
+    for (const ob of G.objects.values()) {
+      if (ob.id >= 0 || ob.type > 2) continue;
+      const n = ob.type === 0 ? 'tree' : ob.type === 2 ? 'rock' : ob.y >= DESERT ? 'cactus' : 'bush';
+      const p = resPaths[n];
+      if (!p) continue;
+      const x = ob.x * k, y = ob.y * k, r = Math.max(dot * 0.6, ob.scale * k * (ob.type === 2 ? 0.8 : 0.5));
+      p.moveTo(x + r, y); p.arc(x, y, r, 0, Math.PI * 2);
+    }
+    for (const n in resPaths) if (resPaths[n]) { ctx.fillStyle = RES_COLORS[n]; ctx.fill(resPaths[n]); }
+  }
+
+  // shared by the minimap and the expanded map: resources, gold ore, bosses, buildings
   function drawMarkers(ctx, G, w, h, now, o) {
     if (!G) return;
     const k = w / MAP;
+    if (o.res) drawResources(ctx, G, k, o.dot, o.res);
     if (o.gold) {
       ctx.fillStyle = '#f0c23b';
       ctx.beginPath();
@@ -514,7 +625,7 @@ module.exports = function hudModsPage(initial) {
     for (let i = 1; i < 8; i++) { const p = Math.round(i * s / 8) + 0.5; ctx.moveTo(p, 0); ctx.lineTo(p, s); ctx.moveTo(0, p); ctx.lineTo(s, p); }
     ctx.stroke();
     const dot = Math.max(2, s / 260);
-    drawMarkers(ctx, G, s, s, now, { gold: cfg.mapGold !== false, bosses: cfg.mapBosses !== false, builds: cfg.mapBuild !== false, dot, labels: true });
+    drawMarkers(ctx, G, s, s, now, { gold: !!cfg.mapGold, bosses: !!cfg.mapBosses, builds: cfg.mapBuild !== false, dot, labels: true, res: resKinds() });
     // tribe members (the positions the game's own minimap shows) and you
     if (G && G.mates) {
       ctx.fillStyle = 'rgba(255,255,255,0.55)';
@@ -554,8 +665,9 @@ module.exports = function hudModsPage(initial) {
       paintBuilds(G, !!cfg.buildCounts && (edit || live));
     }
     paintBadges(G, !!cfg.buildCounts && cfg.bcLayout === 'hotbar' && hud && shown && !edit && !!(G && G.self && G.self.alive), now);
-    const worldOn = !!(cfg.ownRings || cfg.hitboxes || cfg.turretDots || cfg.turretHatBar);
-    if (worldOn && hud && shown && G && G.self) {
+    // the game draws them itself while its frame calls __mmcWorldDraw
+    const inCanvas = now - inCanvasAt < 300;
+    if (hasWorld() && hud && shown && G && G.self && !inCanvas) {
       if (!world.isConnected && document.body) document.body.appendChild(world);
       drawWorld(G, now);
     } else if (worldDrawn) clearWorld(innerWidth, innerHeight);

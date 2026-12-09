@@ -93,11 +93,21 @@ module.exports = function gameDataPage(initial) {
     const PROJ_WEAPON = { 0: 9, 2: 12, 3: 13, 5: 15 };   // projectile type -> weapon id
     const PROJ_RANGE = { 0: 1000, 1: 700, 2: 1200, 3: 1200, 4: 700, 5: 1400 };
     const TURRET_HAT = 53;
-    // Weapon XP (estimate): the server adds every resource you gather to the
-    // held weapon's XP; it never sends the XP itself. weaponVariant (sent
-    // for everyone) keeps the estimate inside the right tier.
+    const SAMURAI = 0.7;   // Samurai Armor atkSpd (game data, Dec 2026 script; was .78)
+    // Weapon XP (estimate). The server never sends XP; it adds it in
+    // addResource(type, amount, noXp): every resource you EARN goes to the
+    // weapon you hold, as XP. That is gathering (wood / food / stone / gold,
+    // +4 on gold ore, +1 with the gold hat), the refund for a building you
+    // break (its full cost), animal drops, and gold stolen with McGrabby.
+    // Not counted (the server passes noXp, or adds it another way): gold for
+    // kills, and passive gold from windmills / the Windmill Hat. So: every
+    // rise of food / wood / stone / gold is XP for the held weapon, except
+    // the passive gold tick (gold that comes with no hit and no shot of
+    // yours) and the kill reward (gold that comes with your kill count).
+    // weaponVariant (sent for everyone) keeps the estimate inside the tier
+    // the server says the weapon is in.
     const XP_TIERS = [0, 3000, 7000, 12000, 30000];   // gold, diamond, ruby, emerald (game data: emerald 3e4)
-    const wxp = { xp: {}, hitAt: -1e9, hitWeapon: -1, res: {} };
+    const wxp = { xp: {}, hitAt: -1e9, hitWeapon: -1, shotAt: -1e9, res: {}, passive: 0, passiveAt: -1e9, lastGold: null };
     let selfTeam = null, mates = null;
     let stopped = false, player = null, camera = null;
     let lastFrame = performance.now(), frameId, packets = 0, errors = 0;
@@ -163,7 +173,7 @@ module.exports = function gameDataPage(initial) {
       if (kind === 'config' && a && Array.isArray(a.animals)) {
         players.clear(); animals.clear(); animalKinds.clear(); floating.length = 0;
         objects.clear(); tribe.clear(); bosses.clear(); for (const k in itemCounts) delete itemCounts[k];
-        wxp.xp = {}; wxp.res = {}; selfTeam = null; mates = null;
+        wxp.xp = {}; wxp.res = {}; wxp.lastGold = null; wxp.passive = 0; selfTeam = null; mates = null;
         player = null; camera = null;
         for (const kind of a.animals) if (kind) animalKinds.set(kind.id, kind);
       } else if (kind === 'spawn' && Array.isArray(a) && a.length >= 10) {
@@ -172,7 +182,7 @@ module.exports = function gameDataPage(initial) {
         players.set(entity.sid, entity);
         if (b) {
           player = entity; camera = { x: entity.x, y: entity.y }; window.__mmcSelfSid = entity.sid; window.__mmcSelf = entity;
-          wxp.xp = {}; wxp.res = {}; wxp.hitAt = -1e9; entity.team = selfTeam;
+          wxp.xp = {}; wxp.res = {}; wxp.hitAt = wxp.shotAt = -1e9; wxp.lastGold = null; entity.team = selfTeam;
         }
       } else if (kind === 'move' && Array.isArray(a) && Array.isArray(b)) {
         for (let i = 0; i + 3 < a.length; i += 4) {
@@ -207,11 +217,12 @@ module.exports = function gameDataPage(initial) {
         if (a === 'buildIndex' || a === 'weaponIndex') tickReload(player, now);
         player[a] = b;
       } else if (kind === 'property' && player && (a === 'food' || a === 'wood' || a === 'stone' || a === 'points') && Number.isFinite(b)) {
-        // playerValue: a resource went up right after one of your hits = gathered = weapon XP
-        const before = wxp.res[a];
-        wxp.res[a] = b;
-        if (before != null && b > before && now - wxp.hitAt < 250 && wxp.hitWeapon >= 0)
-          wxp.xp[wxp.hitWeapon] = (wxp.xp[wxp.hitWeapon] || 0) + (b - before);
+        onResource(a, b, now);
+      } else if (kind === 'property' && player && a === 'kills' && Number.isFinite(b)) {
+        // the kill reward (gold) comes right before the kill count and gives no XP
+        const g = wxp.lastGold;
+        if (g && now - g.at < 150 && wxp.xp[g.weapon]) wxp.xp[g.weapon] = Math.max(0, wxp.xp[g.weapon] - g.amount);
+        wxp.lastGold = null;
       } else if (kind === 'animals' && Array.isArray(a)) {
         for (let i = 0; i + 7 < a.length; i += 8) {
           let entity = animals.get(a[i]);
@@ -265,7 +276,7 @@ module.exports = function gameDataPage(initial) {
       if (!entity.setAt) entity.setAt = {};
       if (now - (entity.setAt[weapon] || -1e9) < 120) return;
       entity.setAt[weapon] = now;
-      entity.reloads[weapon] = speeds[weapon] * (entity.skinIndex === 20 ? 0.78 : 1);
+      entity.reloads[weapon] = speeds[weapon] * (entity.skinIndex === 20 ? SAMURAI : 1);
       if (!entity.weapons.includes(weapon)) entity.weapons[weapon < 9 ? 0 : 1] = weapon;
     }
     // projectileAdd(x, y, dir, range left, speed, type, layer, sid): the shot
@@ -284,7 +295,7 @@ module.exports = function gameDataPage(initial) {
         const d = Math.hypot(p.x - ox, p.y - oy);
         if (d < bestD) { best = p; bestD = d; }
       }
-      if (best && weapon != null) { startReload(best, weapon, now); return; }
+      if (best && weapon != null) { startReload(best, weapon, now); if (best === player) wxp.shotAt = now; return; }
       if (best) { best.hatShotAt = now; return; }
       if (type === 1 || type === 4) {
         let tb = null, td = 120;
@@ -295,6 +306,27 @@ module.exports = function gameDataPage(initial) {
         }
         if (tb) tb.shotAt = now;
       }
+    }
+    // playerValue for food / wood / stone / gold (see Weapon XP above)
+    function onResource(a, b, now) {
+      const before = wxp.res[a];
+      wxp.res[a] = b;
+      if (before == null || !(b > before) || !player.alive) return;
+      let gain = b - before;
+      const weapon = now - wxp.hitAt < 250 && wxp.hitWeapon >= 0 ? wxp.hitWeapon
+        : Number.isInteger(player.weaponIndex) ? player.weaponIndex : -1;
+      if (weapon < 0) return;
+      if (a === 'points') {
+        // Gold you earn comes with a hit (same server tick) or, for a kill
+        // with a bow / musket, some time after your shot. Anything else is
+        // the passive tick (about once a second, always the same amount).
+        const hit = now - wxp.hitAt < 250, shot = now - wxp.shotAt < 1500;
+        const tickDue = wxp.passive > 0 && now - wxp.passiveAt > 850;
+        if (!hit && (!shot || (tickDue && Math.abs(gain - wxp.passive) < 0.01))) { wxp.passive = gain; wxp.passiveAt = now; return; }
+        if (hit && tickDue && gain > wxp.passive && now - wxp.passiveAt < 1200) { gain -= wxp.passive; wxp.passiveAt = now; }
+        wxp.lastGold = { at: now, amount: gain, weapon };
+      }
+      wxp.xp[weapon] = (wxp.xp[weapon] || 0) + gain;
     }
     // weaponVariant (0 none, 1 gold, 2 diamond, 3 ruby, 4 emerald) for the held weapon
     function anchorXp(weapon, variant) {

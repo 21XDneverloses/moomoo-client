@@ -40,11 +40,11 @@ for (const k of used) {
 const NEW = ['structAnim', 'spinMills', 'spinMillsSpeed', 'spinSpikes', 'spinSpikesSpeed', 'spinTurrets', 'spinTurretsSpeed', 'spinOther', 'spinOtherSpeed',
   'weaponXp', 'wxpMode', 'wxpColor', 'buildCounts', 'bcFormat', 'bcLayout', 'bcHide', 'ownRings', 'ownFilter', 'ownSelfColor', 'ownTribeColor', 'ownEnemyColor', 'ownOpacity',
   'hitboxes', 'hbSelf', 'hbTribe', 'hbEnemy', 'hbBuild', 'hbRes', 'hbAi', 'hbSelfColor', 'hbTribeColor', 'hbEnemyColor', 'hbBuildColor', 'hbResColor', 'hbAiColor',
-  'hbPlayerOpacity', 'hbBuildOpacity', 'hbResOpacity', 'turretHatBar', 'turretDots', 'turretColor', 'mapDetail', 'mapBosses', 'mapGold', 'mapExpand', 'mapKey',
+  'hbPlayerOpacity', 'hbBuildOpacity', 'hbResOpacity', 'turretHatBar', 'turretDots', 'turretColor', 'mapDetail', 'mapBosses', 'mapGold', 'mapTrees', 'mapRocks', 'mapBushes', 'mapCacti', 'mapExpand', 'mapKey',
   'mapKeyMode', 'mapSize', 'mapBuild', 'mapBuildHide'];
 for (const k of NEW) ok(valid(k, DEFAULTS[k]), 'default of ' + k + ' (' + JSON.stringify(DEFAULTS[k]) + ') fails its own check, so it would not save');
 // off by default: every module, and every part that shows what the game doesn't
-for (const k of ['structAnim', 'weaponXp', 'buildCounts', 'ownRings', 'hitboxes', 'hbEnemy', 'turretHatBar', 'turretDots', 'mapDetail', 'mapBosses', 'mapGold', 'mapExpand'])
+for (const k of ['structAnim', 'weaponXp', 'buildCounts', 'ownRings', 'hitboxes', 'hbEnemy', 'turretHatBar', 'turretDots', 'mapDetail', 'mapBosses', 'mapGold', 'mapTrees', 'mapRocks', 'mapBushes', 'mapCacti', 'mapExpand'])
   ok(DEFAULTS[k] === false, k + ' must start off');
 ok(DEFAULTS.ownFilter === 'self', 'Ownership Rings start at Self Only');
 // bad values are refused

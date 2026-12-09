@@ -265,6 +265,7 @@ const DEFAULTS = {
   turretColor: '#f0932b',
   mapDetail: false,       // biomes, gold ore and bosses on the game's minimap
   mapBosses: false, mapGold: false,
+  mapTrees: false, mapRocks: false, mapBushes: false, mapCacti: false,   // resources you have seen, on both maps
   mapExpand: false,       // Expanded Map on a hotkey
   mapKey: 'KeyM', mapKeyMode: 'hold', mapSize: 70, mapBuild: true, mapBuildHide: '',
 };
@@ -406,7 +407,7 @@ function patchGameScript(url, text) {
     const canvasFx = config.visualsOn !== false;
     const { patchBundle } = require('./bundle-patch');
     hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, shots: canvasFx, keepShots: config.keepShots,
-      spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
+      world: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
       spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed });
     patchedBundles.set(url, hit);
     logLine(`hp-in-canvas ${new URL(url).pathname} ${hit.patched ? 'patched ' + JSON.stringify(hit.applied) : 'not patched (code not found or not the game script)'}`);
@@ -1042,6 +1043,10 @@ const PANEL_KEYS = {
   mapDetail: { type: 'boolean' },
   mapBosses: { type: 'boolean' },
   mapGold: { type: 'boolean' },
+  mapTrees: { type: 'boolean' },
+  mapRocks: { type: 'boolean' },
+  mapBushes: { type: 'boolean' },
+  mapCacti: { type: 'boolean' },
   mapExpand: { type: 'boolean' },
   mapKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
   mapKeyMode: { type: 'string', values: ['hold', 'toggle'] },

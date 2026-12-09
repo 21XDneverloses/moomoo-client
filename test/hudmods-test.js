@@ -45,7 +45,8 @@ global.document = {
 };
 const mapDisplay = mkel('canvas'); mapDisplay.id = 'mapDisplay';
 global.getComputedStyle = () => ({ visibility: 'visible', display: 'block' });
-global.Path2D = class { moveTo() {} arc() {} rect() {} };
+global.Path2D = class { constructor() { this.arcs = []; Path2D.all.push(this); } moveTo() {} arc(x, y, r) { this.arcs.push([x, y, r]); } rect() {} };
+Path2D.all = [];
 global.localStorage = { getItem: () => null };
 const listeners = { message: [], keydown: [], keyup: [], blur: [] };
 global.addEventListener = (t, fn) => { (listeners[t] || (listeners[t] = [])).push(fn); };
@@ -141,7 +142,7 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   update(ME, 1000, 1000, 12, 0, null, 20);
   run(H.projectile, [1000 + 35, 1000, 0, 1200, 2.5, 2, 0, 3]);
   const cb = G.self.reloads[12];
-  ok(cb > 540 && cb < 550, 'crossbow with Samurai Armor: 700 x 0.78 = 546 ms (' + cb + ')');
+  ok(cb > 485 && cb < 495, 'crossbow with Samurai Armor: 700 x 0.7 = 490 ms (' + cb + ')');
   // attack animation + projectile for one shot count once
   const t0 = G.self.setAt[12];
   run(H.attack, [ME, 0, 12]);
@@ -175,9 +176,20 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   ok(G.wxp.xp[1] === 20, 'gathered 20 wood right after a hit -> +20 XP for the hand axe');
   await sleep(300);
   run(H.value, ['wood', 150]);
-  ok(G.wxp.xp[1] === 20, 'resources from elsewhere (no hit just before) add nothing');
+  ok(G.wxp.xp[1] === 50, 'a building you broke (refund, even with a bow) -> its cost as XP');
   run(H.value, ['wood', 140]);
-  ok(G.wxp.xp[1] === 20, 'spending adds nothing');
+  ok(G.wxp.xp[1] === 50, 'spending adds nothing');
+  run(H.value, ['points', 100]);
+  await sleep(1600);
+  run(H.value, ['points', 102]);
+  ok(G.wxp.xp[1] === 50, 'passive windmill gold (no hit, no shot) adds nothing');
+  run(H.attack, [ME, 1, 1]);
+  run(H.value, ['points', 107]);
+  ok(G.wxp.xp[1] === 55, 'gold mined right after a hit -> XP');
+  run(H.attack, [ME, 1, 1]);
+  run(H.value, ['points', 207]);
+  run(H.value, ['kills', 1]);
+  ok(G.wxp.xp[1] === 55, 'the gold for a kill gives no XP');
   update(ME, 1000, 1000, 1, 1);
   ok(G.wxp.xp[1] === 3000, 'server says gold -> at least 3,000');
   update(ME, 1000, 1000, 1, 0);
@@ -236,6 +248,53 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   counts.stroke = 0; await sleep(5); frame();
   ok(counts.stroke > 0, 'the same player without it does');
 
+  // ---- in the game's own canvas (bundle-patch 'world') ----
+  ok(typeof window.__mmcWorldDraw === 'function', 'window.__mmcWorldDraw is there for the game to call');
+  send('hbBuild', true); send('hbEnemy', true);
+  const gctx = mkctx();
+  const trap = { sid: 900, active: true, x: 2000, y: 2000, xWiggle: 0, yWiggle: 0, scale: 50, id: 15, isItem: true, colDiv: 0.2, owner: { sid: ME } };
+  const wall = { sid: 901, active: true, x: 2100, y: 2000, xWiggle: 3, yWiggle: 0, scale: 50, id: 3, isItem: true, colDiv: 1, owner: { sid: ME } };
+  const plat = { sid: 902, active: true, x: 2200, y: 2000, scale: 43, id: 18, isItem: true, colDiv: 1, owner: null };
+  const gEnemy = { sid: OTHER, x: 1990, y: 1900, scale: 35, visible: true, health: 100, team: null, skinIndex: 0 };
+  Path2D.all = []; counts.save = counts.restore = 0;
+  window.__mmcWorldDraw(gctx, 1000, 1500, [gEnemy], [], { '-1': [trap], 0: [wall], 1: [plat] });
+  const arcs = [].concat(...Path2D.all.map((p) => p.arcs));
+  const has = (x, y, r) => arcs.some((a) => Math.abs(a[0] - x) < 0.01 && Math.abs(a[1] - y) < 0.01 && Math.abs(a[2] - r) < 0.01);
+  ok(has(1000, 500, 45), 'trap: its trigger circle (50 x 0.2 + a player\'s 35 = 45) at the game\'s camera offset');
+  ok(has(1100, 500, 50), 'wall: body circle at its real spot (not the hit wobble)');
+  ok(!arcs.some((a) => Math.abs(a[0] - 1200) < 0.01), 'platform: no hitbox (nothing collides with it)');
+  ok(has(990, 400, 35), 'enemy: drawn at the game\'s own position');
+  ok(counts.save === counts.restore && counts.save > 0, 'in-canvas draw: save / restore balanced');
+  counts.stroke = 0; frame(); await sleep(5); frame();
+  ok(counts.stroke === 0, 'while the game draws them, the overlay draws nothing (no double circles)');
+  send('turretHatBar', true);
+  update(ME, 1000, 1000, 0, 0, null, 53);
+  counts.fill = 0;
+  window.__mmcWorldDraw(gctx, 0, 0, [{ sid: ME, x: 1000, y: 1000, scale: 35, visible: true, health: 100 }], [], {});
+  ok(counts.fill >= 1 && window[Symbol.for('mmc.turretBarAt')] > 0, 'Turret Gear: reload bar drawn under the health bar');
+  send('turretHatBar', false); send('hbBuild', false); send('hbEnemy', false);
+  let threw = false;
+  try { window.__mmcWorldDraw(null, 0, 0, null, null, null); window.__mmcWorldDraw(gctx, 0, 0, [{}], [{}], { 0: [{}] }); } catch (e) { threw = true; }
+  ok(!threw, 'bad arguments never throw into the game\'s frame');
+
+  // ---- sandbox building limits ----
+  send('bcLayout', 'vertical'); send('bcFormat', 'max'); send('bcHide', '');
+  run(H.itemCount, [3, 8]);
+  frame(); await sleep(130); frame();
+  const millRow = builds.children.find((r) => r.children && r.children[0] && r.children[0].textContent === 'Mills');
+  const wallRow = builds.children.find((r) => r.children && r.children[0] && r.children[0].textContent === 'Walls');
+  ok(millRow && millRow.children[1].textContent === '8 / 299' && wallRow.children[1].textContent === '30 / 99', 'sandbox (more mills than a normal server allows): mills 299, walls 99 (' + (millRow && millRow.children[1].textContent) + ')');
+
+  // ---- trees / rocks on the maps ----
+  run(H.objects, [[700, 3000, 3000, 0, 140, 0, -1, -1, 701, 3200, 3000, 0, 90, 2, -1, -1]]);
+  send('mapTrees', true); send('mapRocks', false);
+  counts.fill = 0; Path2D.all = [];
+  frame(); await sleep(260); frame();
+  const treeDots = [].concat(...Path2D.all.map((p) => p.arcs)).filter((a) => Math.abs(a[0] - 3000 * 150 / 14400) < 0.01);
+  const rockDots = [].concat(...Path2D.all.map((p) => p.arcs)).filter((a) => Math.abs(a[0] - 3200 * 150 / 14400) < 0.01);
+  ok(treeDots.length >= 1 && rockDots.length === 0, 'minimap: trees on, rocks off');
+  send('mapTrees', false);
+
   // ---- expanded map hotkey: passive, hold / toggle, ignores typing ----
   const key = (type, code, extra = {}) => {
     const e = Object.assign({ code, repeat: false, ctrlKey: false, metaKey: false, altKey: false, target: { closest: () => null }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; } }, extra);
@@ -265,6 +324,13 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
     const text = fs.readFileSync(path.join(research, script), 'utf8');
     const r = patchBundle(text, { hp: true, fx: true, names: true, shots: true, spin: true, structAnim: true, spinMills: true, spinMillsSpeed: 2.5, spinSpikes: false, spinSpikesSpeed: 4 });
     ok(r.applied.spin, 'spin patch found in ' + script);
+    const rw = patchBundle(text, { world: true, fx: true });
+    ok(rw.applied.world && /window\.__mmcWorldDraw&&window\.__mmcWorldDraw\(\w+,\w+,\w+,[\w$]+,[\w$]+,[\w$]+\),/.test(rw.text), 'world patch found: the game calls __mmcWorldDraw(ctx, camera, players, animals, objects)');
+    const tmp = path.join(require('os').tmpdir(), 'mmc-world-check-' + process.pid + '.mjs');
+    fs.writeFileSync(tmp, rw.text);
+    const syntaxOk = require('child_process').spawnSync(process.execPath, ['--check', tmp]).status === 0;
+    fs.unlinkSync(tmp);
+    ok(syntaxOk, 'patched game script still parses');
     const pre = r.text.slice(0, r.text.indexOf('})();\n') + 6);
     const w = { addEventListener() {} };
     new Function('window', 'addEventListener', pre)(w, () => {});

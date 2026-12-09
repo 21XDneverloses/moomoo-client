@@ -24,7 +24,7 @@ const CFG = {
   ownRings: true, ownFilter: 'all', ownSelfColor: '#8bc34a', ownTribeColor: '#5a9fd4', ownEnemyColor: '#eb4d3d', ownOpacity: 70,
   hitboxes: true, hbSelf: true, hbTribe: true, hbEnemy: true, hbBuild: true, hbRes: true, hbAi: true,
   turretHatBar: true, turretDots: true, turretColor: '#f0932b',
-  mapDetail: true, mapBosses: true, mapGold: true, mapExpand: true, mapKey: 'KeyM', mapKeyMode: 'toggle', mapSize: 60, mapBuild: true, mapBuildHide: '',
+  mapDetail: true, mapBosses: true, mapGold: true, mapTrees: true, mapRocks: true, mapBushes: true, mapCacti: true, mapExpand: true, mapKey: 'KeyM', mapKeyMode: 'toggle', mapSize: 60, mapBuild: true, mapBuildHide: '',
 };
 
 const FEED = `
@@ -104,6 +104,34 @@ app.whenReady().then(async () => {
   check('Edit HUD Layout lists Weapon XP and Building Slots', /Weapon XP/.test(frames) && /Building Slots/.test(frames), frames.slice(0, 200));
   if (out) fs.writeFileSync(path.join(out, '3-edit-hud.png'), (await win.webContents.capturePage()).toPNG());
   await js(`window.postMessage({ __mmc: 'hud-edit', on: false }, '*'); 1`);
+  // in the game's own canvas: a stand-in game frame calls __mmcWorldDraw with
+  // the game's camera and its own objects (as the 'world' patch does)
+  await js(`(() => {
+    const c = document.createElement('canvas'); c.id = 'gameCanvas'; c.width = 1280; c.height = 720;
+    c.style.cssText = 'position:fixed;inset:0;z-index:1'; document.body.appendChild(c);
+    const M = c.getContext('2d');
+    const me = { sid: 5, x: 7000, y: 3000, scale: 35, visible: true, health: 100, team: 'ABC', skinIndex: 53 };
+    const en = { sid: 9, x: 6780, y: 2900, scale: 35, visible: true, health: 100, team: null, skinIndex: 0 };
+    const o = (sid, x, y, scale, id, colDiv, owner, type) => ({ sid, active: true, x, y, xWiggle: 0, yWiggle: 0, scale, id, isItem: id != null, colDiv: colDiv || 1, type, owner: owner != null ? { sid: owner } : null });
+    const layers = { '-1': [o(200, 7060, 3090, 50, 15, 0.2, 5), o(201, 6900, 3100, 45, 16, 0.7, 5)], 0: [o(100, 7100, 2850, 50, 4, 1, 5), o(101, 6900, 2850, 49, 6, 1, 5), o(106, 6750, 3250, 150, undefined, 1, null, 0), o(107, 7400, 3200, 90, undefined, 1, null, 2)], 1: [o(103, 6880, 3160, 43, 17, 1, 5)] };
+    const draw = () => {
+      const cx = me.x - 640, cy = me.y - 360;
+      M.setTransform(1, 0, 0, 1, 0, 0); M.fillStyle = '#b6db66'; M.fillRect(0, 0, 1280, 720);
+      M.fillStyle = '#8a6b45'; for (const k in layers) for (const b of layers[k]) { M.beginPath(); M.arc(b.x - cx, b.y - cy, b.scale * 0.9, 0, 7); M.fill(); }
+      M.fillStyle = '#ffd5a0'; for (const p of [me, en]) { M.beginPath(); M.arc(p.x - cx, p.y - cy, 35, 0, 7); M.fill(); }
+      M.fillStyle = '#3d3f42'; M.fillRect(me.x - cx - 54.5, me.y - cy + 35 + 34, 109, 17);
+      window.__mmcWorldDraw && window.__mmcWorldDraw(M, cx, cy, [me, en], [], layers);
+      requestAnimationFrame(draw);
+    };
+    draw();
+  })(); 1`);
+  await new Promise((r) => setTimeout(r, 400));
+  const inCanvas = await js(`(() => { const c = document.getElementById('mmHudWorld'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; })()`);
+  check('in-canvas: the overlay layer is empty while the game draws them', inCanvas === 0, inCanvas);
+  const gpx = await js(`(() => { const d = document.getElementById('gameCanvas').getContext('2d').getImageData(640 + 60 + 45 - 1, 360 + 90 - 2, 3, 4).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] > 100 && d[i + 1] < 180) n++; return n; })()`);
+  check('in-canvas: the trap\'s trigger circle (radius 45) is drawn in the game canvas', gpx > 0, gpx);
+  if (out) fs.writeFileSync(path.join(out, '4-in-canvas.png'), (await win.webContents.capturePage()).toPNG());
+  await js(`document.getElementById('gameCanvas').remove(); 1`);
   // everything off: nothing drawn
   for (const k of ['ownRings', 'hitboxes', 'turretHatBar', 'turretDots', 'mapDetail', 'weaponXp', 'buildCounts']) await js(`window.postMessage({ __mmc: 'cfg', key: '${k}', value: false }, '*'); 1`);
   await new Promise((r) => setTimeout(r, 300));

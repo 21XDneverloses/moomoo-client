@@ -34,6 +34,12 @@
 //          that by window.__mmcSpin(object) (1 = as the game does it). Only
 //          the picture turns: the server has no turning for these and
 //          collisions don't use it. Applied with the canvas labels (hp / fx).
+//  world   Hitboxes / Ownership Rings / Turret Reload (1.0.26): right after
+//          the game has drawn the world and the health bars (just before its
+//          floating text), it calls window.__mmcWorldDraw(ctx, camX, camY,
+//          players, animals, objectLayers) (hudmods.js), so those are drawn
+//          in its own canvas with its own camera and positions. Only draws.
+//          Applied with the canvas labels (hp / fx).
 //
 // These change the game's code. The game checks its own functions and reports
 // changes to its server, which can then stop sending you updates (freeze).
@@ -57,6 +63,10 @@ const NAMES = /(\w+)==(\w+)&&\w+\(\)\?null:\1\.clan\);if\((\w+)\.text!=""\|\|\(\
 const BLUR_FLAG = /window\.onblur=function\(\)\{(\w+)=!1\}/g;
 const CHAT = /(\w+)\.chatCountdown<=0&&\(\1\.chatCountdown=0\);/g;
 const INTERP = /(\w+)\.settle\?1:1\.7,\1\.dt\/170/g;
+// for(var t=0;t<players.length+animals.length;++t)if(p=players[t]||animals[t-players.length],p.visible&&p.isBoss)
+const UNITS = /for\(var \w+=0;\w+<([\w$]+)\.length\+([\w$]+)\.length;\+\+\w+\)if\(\w+=\1\[\w+\]\|\|\2\[\w+-\1\.length\],\w+\.visible&&\w+\.isBoss\)/g;
+// const layers={};function X(a,b){for(const n in layers)layers[n].length=0;  (the objects in view, by layer)
+const LAYERS = /const ([\w$]+)=\{\};function [\w$]+\([\w$]+,[\w$]+\)\{for\(const [\w$]+ in \1\)\1\[[\w$]+\]\.length=0;/g;
 const SPIN = /this\.turnSpeed&&\(this\.dir\+=this\.turnSpeed\*([\w$]+)\)/g;
 
 function preamble(o, applied) {
@@ -108,6 +118,7 @@ function preamble(o, applied) {
       "var grp=function(n){n=String(n||'');return /windmill|power mill/.test(n)?'Mills':n==='spinning spikes'?'Spikes':n==='turret'?'Turrets':'Other';};" +
       'window.__mmcSpin=function(o){if(!sc.structAnim)return 1;var g=o.__mmcSg||(o.__mmcSg=grp(o.name));if(!sc["spin"+g])return 1;var v=+sc["spin"+g+"Speed"];return v>=0&&v<=5?v:1;};';
   }
+  if (applied.world) s += 'window.__mmcWorldHooked=true;';
   if (applied.smooth) {
     s += 'window.__mmcSelfSid=null;window.__mmcWin=260;window.__mmcExt=1.5;';
   }
@@ -116,7 +127,7 @@ function preamble(o, applied) {
 
 // o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names, shots, spin (+ the spin settings) } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat, shots, spin} }
 function patchBundle(text, o) {
-  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, shots: false, spin: false };
+  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, shots: false, spin: false, world: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -213,6 +224,14 @@ function patchBundle(text, o) {
     if (m.length >= 1 && m.length <= 3) {
       for (const x of m) edits.push([x.index + x[0].length - 1, 0, '*(window.__mmcSpin?window.__mmcSpin(this):1)']);
       applied.spin = true;
+    }
+  }
+  if (o.world) {
+    const m = [...text.matchAll(BAR_FILL)], f = FLOAT_UPDATE.exec(text), u = [...text.matchAll(UNITS)], l = [...text.matchAll(LAYERS)];
+    if (m.length === 1 && f && u.length === 1 && l.length === 1 && f.index > m[0].index) {
+      const ctx = m[0][1], camX = f[4], camY = f[5];
+      edits.push([f.index, 0, 'window.__mmcWorldDraw&&window.__mmcWorldDraw(' + [ctx, camX, camY, u[0][1], u[0][2], l[0][1]].join(',') + '),']);
+      applied.world = true;
     }
   }
   if (!edits.length) return { text, patched: false, applied };
