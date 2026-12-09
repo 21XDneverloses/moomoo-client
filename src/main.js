@@ -288,7 +288,7 @@ const DEFAULTS = {
   ownFilter: 'self',      // 'self' | 'tribe' | 'enemy' | 'all'
   ownSelfColor: '#8bc34a', ownTribeColor: '#5a9fd4', ownEnemyColor: '#eb4d3d', ownOpacity: 60,
   hitboxes: false,        // Hitboxes card
-  hbSelf: true, hbTribe: true, hbEnemy: false, hbBuild: true, hbRes: false, hbAi: true,
+  hbSelf: true, hbTribe: true, hbEnemy: false, hbBuild: true, hbHeld: true, hbRes: false, hbAi: true,
   hbSelfColor: '#8bc34a', hbTribeColor: '#5a9fd4', hbEnemyColor: '#eb4d3d', hbBuildColor: '#f0932b', hbResColor: '#ffffff', hbAiColor: '#ffd84a',
   hbPlayerOpacity: 70, hbBuildOpacity: 55, hbResOpacity: 45,
   turretHatBar: false,    // Turret Gear recharge bar under you
@@ -1069,7 +1069,7 @@ const PANEL_KEYS = {
   ownOpacity: { type: 'number', min: 5, max: 100, int: true },
   hitboxes: { type: 'boolean' },
   hbSelf: { type: 'boolean' }, hbTribe: { type: 'boolean' }, hbEnemy: { type: 'boolean' },
-  hbBuild: { type: 'boolean' }, hbRes: { type: 'boolean' }, hbAi: { type: 'boolean' },
+  hbBuild: { type: 'boolean' }, hbHeld: { type: 'boolean' }, hbRes: { type: 'boolean' }, hbAi: { type: 'boolean' },
   hbSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   hbTribeColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   hbEnemyColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },

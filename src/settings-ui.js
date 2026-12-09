@@ -755,6 +755,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Enemies', 'Other players\' collision circles.', toggle('hbEnemy')), row('Enemy Colour', '', colorPick('hbEnemyColor', '#eb4d3d')),
         row('Players Opacity', '', slider('hbPlayerOpacity', 5, 100, 5, (v) => v + '%')),
         row('Buildings', '', toggle('hbBuild')), row('Building Colour', '', colorPick('hbBuildColor', '#f0932b')),
+        row('Held Structure', 'While you hold a structure, its hitbox shows where it would go if you placed it now (follows your aim).', toggle('hbHeld')),
         row('Buildings Opacity', '', slider('hbBuildOpacity', 5, 100, 5, (v) => v + '%')),
         row('Resources', 'Trees, bushes, cacti, stone and gold.', toggle('hbRes')), row('Resource Colour', '', colorPick('hbResColor', '#ffffff')),
         row('Animals & Bosses', '', toggle('hbAi')), row('Animal Colour', '', colorPick('hbAiColor', '#ffd84a')),

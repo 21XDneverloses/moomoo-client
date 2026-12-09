@@ -296,6 +296,26 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   ok(glc.some((c) => c[1] === 990 && c[2] === 400 && c[3] === 35), 'game renderer: enemy hitbox');
   ok(gl.calls.filter((c) => c[0] === 'line').length >= 8, 'game renderer: the trap\'s dashed circle is made of short lines');
   ok(gl.stack === 0, 'game renderer: its save / restore stack is left balanced');
+  // held structure: its hitbox where the game would place it (centre + 35 + size + offset along the aim)
+  send('hbHeld', true);
+  const gMe = { sid: ME, x: 1500, y: 1700, scale: 35, visible: true, health: 100, team: null, skinIndex: 0, buildIndex: 6, dir: 0 };
+  for (const fn of listeners.mousemove || []) fn({ clientX: 960, clientY: 1080 });   // aim straight down
+  const heldGl = () => { gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {}); return gl.calls.filter((c) => c[0] === 'circle'); };
+  let hc = heldGl();
+  ok(hc.some((c) => Math.abs(c[1] - 500) < 0.01 && Math.abs(c[2] - (200 + 35 + 49 - 5)) < 0.01 && c[3] === 49), 'held spikes: hitbox 79 below you (35 + 49 - 5), size 49');
+  gMe.buildIndex = 15; hc = heldGl();
+  ok(gl.calls.filter((c) => c[0] === 'line').length >= 8, 'held trap: dashed trigger circle');
+  gMe.buildIndex = 10; gMe.lockDir = true;
+  for (const fn of listeners.mousemove || []) fn({ clientX: 1920, clientY: 540 });   // aim right, but Q-locked
+  hc = heldGl();
+  ok(hc.some((c) => Math.abs(c[1] - 500) < 0.01 && Math.abs(c[2] - (200 + 35 + 45 + 5)) < 0.01 && c[3] === 45), 'held windmill with locked aim: stays where the aim was locked (offset +5)');
+  gMe.lockDir = false; hc = heldGl();
+  ok(hc.some((c) => Math.abs(c[1] - (500 + 85)) < 0.01 && Math.abs(c[2] - 200) < 0.01), 'unlocked: follows the aim again');
+  gMe.buildIndex = -1; hc = heldGl();
+  ok(!hc.some((c) => c[3] === 45 || c[3] === 49), 'holding a weapon: no held hitbox');
+  gMe.buildIndex = 6; send('hbHeld', false); hc = heldGl();
+  ok(!hc.some((c) => c[3] === 49), 'Held Structure off: none');
+  ok(gl.stack === 0, 'held: save / restore balanced');
   send('turretHatBar', true); send('turretHatStyle', 'bar');
   update(ME, 1000, 1000, 0, 0, null, 53);
   G.self.hatShotAt = performance.now() - 1250;

@@ -275,6 +275,26 @@ module.exports = function hudModsPage(initial) {
   const PLAYER_R = 35;
   const TRIGGER = { 15: 1, 16: 1, 19: 1, 22: 1 };      // trap, boost pad, healing pad, teleporter
   const NO_BODY = { 18: 1, 20: 1, 21: 1 };             // platform, spawn pad, blocker
+  // Item size and place offset by item id (game items list). The game places a
+  // held item at your centre + (35 + size + offset) along your aim
+  // (player.buildItem: scale + item.scale + (item.placeOffset || 0)).
+  const ITEM_SIZE = { 3: 50, 4: 50, 5: 52, 6: 49, 7: 52, 8: 52, 9: 52, 10: 45, 11: 47, 12: 47, 13: 65, 14: 110,
+    15: 50, 16: 45, 17: 43, 18: 43, 19: 45, 20: 45, 21: 45, 22: 45 };
+  const ITEM_PLACE = { 10: 5, 11: 5, 12: 5, 13: 0, 14: -15 };   // others -5
+  // Your aim, as the game works it out (angle from the screen centre to the
+  // mouse). Read only, after the game and the shop's aim lock had the move.
+  let aimDir = null, heldDir = null;
+  window.addEventListener('mousemove', (e) => {
+    aimDir = Math.atan2(e.clientY - window.innerHeight / 2, e.clientX - window.innerWidth / 2);
+  }, { passive: true });
+  function heldSpot(p) {
+    const id = p.buildIndex;
+    if (!Number.isInteger(id) || !ITEM_SIZE[id]) return null;
+    // Q (lock direction) freezes the aim, so the preview freezes too
+    if (!p.lockDir || heldDir == null) heldDir = aimDir != null ? aimDir : (p.dir || 0);
+    const d = (p.scale || PLAYER_R) + ITEM_SIZE[id] + (ITEM_PLACE[id] != null ? ITEM_PLACE[id] : -5);
+    return { id, x: p.x + d * Math.cos(heldDir), y: p.y + d * Math.sin(heldDir), r: ITEM_SIZE[id] * (COLDIV[id] || 1) };
+  }
   const objOwner = (o) => (o.owner && typeof o.owner === 'object' ? o.owner.sid : o.owner);
   const objItem = (o) => o.id != null && o.id >= 0;
   const objColDiv = (o) => (objItem(o) ? (o.colDiv || COLDIV[o.id] || 1) : 1);
@@ -348,7 +368,7 @@ module.exports = function hudModsPage(initial) {
         } else if (hbRes) arcTo('hbRes', o.x, o.y, objBody(o));
       }
     }
-    if (hb && (cfg.hbSelf || cfg.hbTribe || cfg.hbEnemy)) {
+    if (hb && (cfg.hbSelf || cfg.hbTribe || cfg.hbEnemy || (cfg.hbHeld && cfg.hbBuild))) {
       for (const p of src.players) {
         if (!p.visible || !(p.health > 0)) continue;
         const mine = p.sid === me.sid;
@@ -356,6 +376,13 @@ module.exports = function hudModsPage(initial) {
         // players under the invisibility hat are not drawn (the game hides them too)
         if (!mine && !mate && p.skinIndex === 10) continue;
         if (!src.live) { G.sample(p, now); if (src.out(p.x, p.y)) continue; }
+        if (mine && cfg.hbHeld && cfg.hbBuild) {
+          const h = heldSpot(p);
+          if (h && !NO_BODY[h.id]) {
+            if (TRIGGER[h.id]) arcTo('hbPad', h.x, h.y, h.r + PLAYER_R);
+            else arcTo('hbBuild', h.x, h.y, h.r);
+          }
+        }
         const k = mine ? 'hbSelf' : mate ? 'hbTribe' : 'hbEnemy';
         if (cfg[k]) arcTo(k, p.x, p.y, p.scale || PLAYER_R);
       }
