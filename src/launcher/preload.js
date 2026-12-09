@@ -17,4 +17,6 @@ contextBridge.exposeInMainWorld('mmc', {
   followLatest: () => ipcRenderer.send('mmc:follow-latest'),
   onUpdate: (fn) => ipcRenderer.on('mmc:update', (_e, s) => fn(s)),
   onCfg: (fn) => ipcRenderer.on('mmc:cfg', (_e, k, v) => fn(k, v)),
+  online: () => ipcRenderer.sendSync('mmc:online-get'),
+  onOnline: (fn) => ipcRenderer.on('mmc:online', (_e, n) => fn(n)),
 });

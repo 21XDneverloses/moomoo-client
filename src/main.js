@@ -5,8 +5,11 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const { createPresence } = require('./discord-presence');
+const { createOnline } = require('./online');
 
 const DISCORD_CLIENT_ID = '1578143214055989258'; // Discord Application ID (Developer Portal). Empty = presence off.
+// The client's own live counter (counter/worker.js on Cloudflare). Empty = off.
+const COUNTER_URL = process.env.MMC_COUNTER_URL || '';
 
 app.setName('MooMoo Client');
 // Dev tests only: a separate data folder (own settings, own single-instance
@@ -120,6 +123,19 @@ function applyPresence() {
   } else presence.stop();
 }
 
+// "N playing on MooMoo Client": runs while the app is open and the setting is
+// on. Only an anonymous random id goes to the client's own counter.
+const online = createOnline({
+  url: COUNTER_URL,
+  fetch: (u, o) => net.fetch(u, o),
+  log: logLine,
+  onCount: (n) => { for (const w of [win, launcher]) if (w && !w.isDestroyed()) w.webContents.send('mmc:online', n); },
+});
+function applyOnline() {
+  if (config.showOnlineCount !== false) online.start(); else online.stop();
+}
+ipcMain.on('mmc:online-get', (e) => { e.returnValue = online.count; });
+
 function openGameLink(link) {
   const target = linkToGameUrl(link);
   if (!target) return;
@@ -216,6 +232,7 @@ const DEFAULTS = {
   visualsOn: true,        // the VISUALS layers (page reload)
   netMonitor: true,       // count server messages for the Network Readout (live)
   blockAds: true,
+  showOnlineCount: true,  // "N playing on MooMoo Client" in the launcher and main menu (anonymous ping, live)
   discordPresence: true,  // Discord status "Playing MooMoo Client" (local Discord app only, live)
   // Stats box (resource monitor), F3; each row its own switch
   statsBox: false,
@@ -930,6 +947,7 @@ const PANEL_KEYS = {
   showFps: { type: 'boolean' },
   blockAds: { type: 'boolean' },
   discordPresence: { type: 'boolean' },
+  showOnlineCount: { type: 'boolean' },
   netHud: { type: 'boolean' },
   hpMode: { type: 'string', values: ['none', 'numbers', 'percent'] },
   hpInCanvas: { type: 'boolean' },
@@ -1125,13 +1143,14 @@ function applySetting(key, value, save = true) {
   if (key === 'netMonitor' || key === 'plainMode') applyNetMonitor();
   if (key === 'showFps') updateTitle();
   if (key === 'discordPresence') applyPresence();
+  if (key === 'showOnlineCount') applyOnline();
   return true;
 }
 
 // ---- Profiles + presets ----
 // App-wide switches stay out of profiles (updates, launcher, Plain Mode,
 // GPU, the always-on canvas hooks, the menu key).
-const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'discordPresence']);
+const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'discordPresence', 'showOnlineCount']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
 const RESTART_KEYS = ['skipIdle', 'smoothNet', 'fpsUnlock'];
 const RELOAD_KEYS = ['visualsOn', 'renderPct', 'hideGrid'];
@@ -1372,6 +1391,7 @@ if (gotLock) app.whenReady().then(async () => {
   buildMenu();
   if (adsOn()) await loadBlocker();
   applyAdBlocking();
+  applyOnline();
   // The launcher opens first, unless a server link / test URL starts the game
   // directly or the launcher is switched off.
   if (process.env.MMC_INPUT_TEST) { startGame(); require('../test/input-test')(() => win, app); }
@@ -1397,7 +1417,7 @@ app.on('will-quit', () => presence.stop());
 // Make sure the app is really gone after it is asked to quit: something still
 // shutting down (a hung page, the network monitor, the ad blocker) must not
 // leave a background process behind, which also blocks the Windows installer.
-app.on('before-quit', () => { presence.stop(); setTimeout(() => app.exit(0), 4000).unref(); });
+app.on('before-quit', () => { presence.stop(); online.stop(); setTimeout(() => app.exit(0), 4000).unref(); });
 
 if (process.env.MMC_TEST_CLOSE) {
   app.whenReady().then(() => setTimeout(() => app.quit(), Number(process.env.MMC_TEST_CLOSE)));

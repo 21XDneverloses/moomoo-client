@@ -1,0 +1,13 @@
+# Live "N playing on MooMoo Client" counter (Cloudflare Worker, free plan).
+# Deploy: npx wrangler login && npx wrangler deploy   (from this folder)
+name = "moomoo-client-counter"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[durable_objects.bindings]]
+name = "COUNTER"
+class_name = "Counter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Counter"]

@@ -56,6 +56,17 @@ function paint() {
 paint();
 mmc.onCfg((k, v) => { cfg[k] = v; paint(); });
 
+// ---- players online (count from the app's live counter) ----
+const onlineText = (n) => `${n.toLocaleString('en-US')} playing on MooMoo Client`;
+function paintOnline(n) {
+  const box = $('#online');
+  const show = Number.isFinite(n) && n > 0 && cfg.showOnlineCount !== false;
+  box.hidden = !show;
+  if (show) $('span', box).textContent = onlineText(n);
+}
+paintOnline(mmc.online());
+mmc.onOnline(paintOnline);
+
 // Hidden: click the version in About 7 times to show the Beta channel switch.
 let taps = 0, tapAt = 0;
 $('#aboutVer').onclick = () => {

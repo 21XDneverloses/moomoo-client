@@ -229,6 +229,11 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       border: 0; background: #fff; color: #4a4a4a; font-size: 24px; cursor: pointer; display: none; box-shadow: 0 4px 0 rgba(0,0,0,.25); }
     .gearbtn.show { display: block; }
     .gearbtn:hover { background: #7ee559; color: #fff; }
+    /* "N playing on MooMoo Client", beside the gear on the main menu */
+    .online { position: fixed; left: 68px; bottom: 21px; z-index: 2147483645; display: none; align-items: center; gap: 8px; height: 28px;
+      padding: 0 12px; border-radius: 99px; background: #fff; color: #4a4a4a; font-size: 14px; box-shadow: 0 3px 0 rgba(0,0,0,.25); pointer-events: none; }
+    .online.show { display: flex; }
+    .online i { width: 9px; height: 9px; border-radius: 50%; background: #7ee559; box-shadow: 0 0 0 3px rgba(126,229,89,.3); }
     /* Update toast */
     .toast { position: fixed; right: 14px; bottom: 14px; z-index: 2147483645; display: none; align-items: center; gap: 12px;
       padding: 10px 12px 10px 16px; background: #fff; color: #4a4a4a; font-size: 15px; border-radius: 10px;
@@ -265,6 +270,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     :host(.th) .esc .hint { opacity: .7; }
     :host(.th) .esc .confirm p { background: rgba(255,255,255,.08); color: var(--mmc-text, #fff); box-shadow: none; border-radius: var(--mmc-radius, 8px); }
     :host(.th) .gearbtn, :host(.th) .toast { background: var(--mmc-panel-strong, rgba(20,20,24,.92)); color: var(--mmc-text, #fff); border-radius: calc(var(--mmc-radius, 8px) + 4px); }
+    :host(.th) .online { background: var(--mmc-panel-strong, rgba(20,20,24,.92)); color: var(--mmc-text, #fff); }
     :host(.th) .gearbtn:hover { background: var(--mmc-accent, #7ee559); color: #fff; }
     :host(.th) .toast .x { background: rgba(255,255,255,.1); color: var(--mmc-text, #fff); }
   `;
@@ -1140,6 +1146,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           row('Game Settings', 'The game\'s own settings and key binds, inside this menu.', el('button', { class: 'mini', style: 'width:100%', onclick: () => showTab('game') }, 'Open'))),
         section('APP',
           row('Open Launcher First', 'Show the launcher (Play, news, versions) when the app starts.', toggle('showLauncher')),
+          row('Show players online', 'Counts how many people have MooMoo Client open. Sends an anonymous random ID once a minute, nothing else. Turning it off stops it.', toggle('showOnlineCount')),
           row('Discord status', 'Shows \'Playing MooMoo Client\' on your Discord profile, and whether you\'re in the menu or a match. Does nothing if Discord isn\'t open.', toggle('discordPresence')),
           updatesRow),
         section('EXPERIMENTAL',
@@ -1313,13 +1320,15 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     const toastBtn = el('button', { class: 'btn primary', onclick: () => ipcRenderer.send('mmc:update-install') }, 'Restart');
     const toast = el('div', { class: 'toast' }, toastText, toastBtn,
       el('button', { class: 'x', title: 'Later', onclick: () => { toast.classList.remove('show'); toastDismissed = upd && upd.latest; } }, '×'));
-    root.append(el('style', {}, css), backdrop, escBackdrop, gear, toast);
+    const onlineText = el('span', {});
+    const online = el('div', { class: 'online' }, el('i', {}), onlineText);
+    root.append(el('style', {}, css), backdrop, escBackdrop, gear, online, toast);
     const gcss = document.createElement('style');
     gcss.textContent = GAME_CSS;
     host.append(gcss);
     document.documentElement.append(host);
     paintTheme();
-    return { backdrop, escBackdrop, esc, gear, escNote, toast, toastText, toastBtn, gpuInfo: sp.gpuInfo, ver,
+    return { backdrop, escBackdrop, esc, gear, online, onlineText, escNote, toast, toastText, toastBtn, gpuInfo: sp.gpuInfo, ver,
       keyHint, profPane, profSel, navs, chips, cats, empty, gridPane, optPane, setPane, gamePane, gameMsg, pend, pendText, pendBtn, optBar: null, tab: 'mods', searchIn };
   }
 
@@ -1398,6 +1407,16 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     }).observe(p, { attributes: true, attributeFilter: ['style'] });
   })();
 
+  // ---- Players online (main menu only, next to the gear) ----
+  let onlineCount = ipcRenderer.sendSync('mmc:online-get');
+  function paintOnline() {
+    if (!ui) return;
+    const show = !inMatch && !PLAIN && Number.isFinite(onlineCount) && onlineCount > 0 && state.showOnlineCount !== false;
+    ui.online.classList.toggle('show', show);
+    if (show) ui.onlineText.textContent = onlineCount.toLocaleString('en-US') + ' playing on MooMoo Client';
+  }
+  ipcRenderer.on('mmc:online', (_e, n) => { onlineCount = n; paintOnline(); });
+
   ipcRenderer.on('mmc:toggle-settings', () => (panelOpen ? closeAll() : showPanel()));
 
   // ---- Match / lobby detection ----
@@ -1415,7 +1434,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       ipcRenderer.send('mmc:in-match', now);
       if (!now && escOpen) closeEsc();
     }
-    if (ui) ui.gear.classList.toggle('show', !now && !PLAIN);
+    if (ui) { ui.gear.classList.toggle('show', !now && !PLAIN); paintOnline(); }
     else if (!now && document.body && !PLAIN) ensure(); // show the gear on the main menu
   }, 500);
 

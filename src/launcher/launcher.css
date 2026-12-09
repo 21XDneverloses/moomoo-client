@@ -165,3 +165,9 @@ select { height: 34px; min-width: 128px; border-radius: 8px; border: 0; backgrou
 .dot.busy { background: var(--gold); animation: pulse 1s infinite alternate; }
 .dot.warn { background: #f0a43a; }
 @keyframes pulse { to { opacity: .35; } }
+
+/* "N playing on MooMoo Client" (live counter) */
+.online { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 6px 12px; border-radius: 99px;
+  background: rgba(0,0,0,.22); color: #f4f9ee; font-size: 14px; text-shadow: 0 1px 0 rgba(0,0,0,.2); }
+.online[hidden] { display: none; }
+.online i { width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(126,229,89,.25); }
