@@ -11,6 +11,7 @@
 //   Turret Reload        bar under you while the Turret Gear recharges, and
 //                        an arc on placed turrets after each shot
 //   Detailed Minimap     biomes, gold ore and bosses on the game's minimap
+//   Hurt Flash           the screen edges flash red when you take damage
 //   Expanded Map         a big map on a hotkey (hold or toggle) with your
 //                        buildings, gold ore and bosses
 //
@@ -31,9 +32,11 @@ module.exports = function hudModsPage(initial) {
   if (window[KEY]) return;
   window[KEY] = true;
   const cfg = Object.assign({}, initial);
-  let cfgRev = 0;
+  let cfgRev = 0, hurtPreview = -1e9;
   window.addEventListener('message', (e) => {
-    if (e.source !== window || !e.data || e.data.__mmc !== 'cfg') return;
+    if (e.source !== window || !e.data) return;
+    if (e.data.__mmc === 'hurt-test') { hurtPreview = performance.now(); return; }
+    if (e.data.__mmc !== 'cfg') return;
     cfg[e.data.key] = e.data.value;
     cfgRev++;
     if (e.data.key === 'mapKey' || e.data.key === 'mapKeyMode') setMapOpen(false);
@@ -648,6 +651,51 @@ module.exports = function hudModsPage(initial) {
     ctx.restore();
   }
 
+  // ---- Hurt Flash: the screen edges flash when your own health drops ----
+  // From your health as the server sends it (gamedata.js hurt.at / amount).
+  // One fixed layer, pointer-events:none, only its opacity changes per frame
+  // (no CSS transitions or blur). Optional slow pulse while your health is low.
+  const hurtEl = div('', 'mmc-hurt');
+  hurtEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:99;opacity:0;display:none';
+  let hurtSig = '', hurtA = -1, hurtSeen = 0, hurtSkip = -1;
+  function drawHurt(G, now, live) {
+    let a = 0;
+    const strength0 = pct(cfg.hurtStrength, 60), dur0 = Math.max(100, Math.min(2000, (Number(cfg.hurtDuration) || 0.5) * 1000));
+    // the card's Preview button: one 30-damage hit, in or out of a match
+    if (now - hurtPreview < dur0) a = strength0 * (cfg.hurtScale === false ? 1 : 0.75) * (1 - (now - hurtPreview) / dur0);
+    if (cfg.hurtFlash && live && G && G.hurt) {
+      const h = G.hurt, me = G.self;
+      const strength = pct(cfg.hurtStrength, 60);
+      const dur = Math.max(100, Math.min(2000, (Number(cfg.hurtDuration) || 0.5) * 1000));
+      if (h.count !== hurtSeen) {
+        // a hit smaller than the minimum is ignored (cookies / poison ticks etc.)
+        hurtSeen = h.count;
+        hurtSkip = h.amount < (Number(cfg.hurtMin) || 0) ? h.at : -1;
+      }
+      const t = now - h.at;
+      if (t >= 0 && t < dur && hurtSkip !== h.at) {
+        const k = cfg.hurtScale === false ? 1 : Math.max(0.35, Math.min(1, h.amount / 40));
+        a = Math.max(a, strength * k * (1 - t / dur));
+      }
+      if (cfg.hurtLow && me && me.alive && me.maxHealth > 0 && me.health > 0 && me.health / me.maxHealth * 100 <= (Number(cfg.hurtLowPct) || 30)) {
+        a = Math.max(a, strength * (0.25 + 0.2 * Math.sin(now / 1000 * Math.PI * 2 * 0.9)));
+      }
+    }
+    a = Math.round(a * 100) / 100;
+    if (a <= 0) { if (hurtA !== 0) { hurtEl.style.display = 'none'; hurtA = 0; } return; }
+    if (!hurtEl.isConnected && document.body) document.body.appendChild(hurtEl);
+    const color = /^#[0-9a-f]{6}$/i.test(cfg.hurtColor || '') ? cfg.hurtColor : '#ff0000';
+    const size = Math.max(5, Math.min(50, Number(cfg.hurtSize) || 25));
+    const sig = (cfg.hurtStyle === 'full' ? 'f' : 'e') + color + size;
+    if (sig !== hurtSig) {
+      hurtSig = sig;
+      hurtEl.style.background = cfg.hurtStyle === 'full' ? hexA(color, 0.45)
+        : 'radial-gradient(ellipse at center, transparent ' + (100 - size * 1.6).toFixed(0) + '%, ' + hexA(color, 0.35) + ' ' + (100 - size * 0.7).toFixed(0) + '%, ' + hexA(color, 0.95) + ' 100%)';
+    }
+    if (hurtA <= 0) hurtEl.style.display = 'block';
+    if (a !== hurtA) { hurtEl.style.opacity = String(a); hurtA = a; }
+  }
+
   // ---- one frame (from the client's frame loop) ----
   let lastRun = 0, lastCards = 0, lastHook = 0;
   function frame() {
@@ -673,6 +721,7 @@ module.exports = function hudModsPage(initial) {
     } else if (worldDrawn) clearWorld(innerWidth, innerHeight);
     drawMini(G, now);
     drawBig(G, now);
+    drawHurt(G, now, hud && shown && !edit && !!(G && G.self && G.self.alive));
   }
   frame.rev = -1;
   const hooks = window[Symbol.for('mmc.frameHooks')] || (window[Symbol.for('mmc.frameHooks')] = new Set());

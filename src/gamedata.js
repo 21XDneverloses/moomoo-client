@@ -107,6 +107,7 @@ module.exports = function gameDataPage(initial) {
     // weaponVariant (sent for everyone) keeps the estimate inside the tier
     // the server says the weapon is in.
     const XP_TIERS = [0, 3000, 7000, 12000, 30000];   // gold, diamond, ruby, emerald (game data: emerald 3e4)
+    const hurt = { at: -1e9, amount: 0, count: 0 };
     const wxp = { xp: {}, hitAt: -1e9, hitWeapon: -1, shotAt: -1e9, res: {}, passive: 0, passiveAt: -1e9, lastGold: null };
     let selfTeam = null, mates = null;
     let stopped = false, player = null, camera = null;
@@ -205,6 +206,10 @@ module.exports = function gameDataPage(initial) {
           // your own health going down makes one over you.
           if (entity === player && cfg.damageNumbers && cfg.dmgTaken && player.alive && Number.isFinite(entity.health) && b < entity.health && b > 0)
             addFloat(entity.x, entity.y, Math.round(entity.health - b), false, true, now);
+          // Hurt Flash (hudmods.js): when and how much your own health dropped
+          if (entity === player && player.alive && Number.isFinite(entity.health) && b < entity.health) {
+            hurt.at = now; hurt.amount = entity.health - b; hurt.count++;
+          }
           entity.health = b;
         }
       } else if (kind === 'attack' && Number.isInteger(args[2])) {
@@ -318,15 +323,42 @@ module.exports = function gameDataPage(initial) {
       if (weapon < 0) return;
       if (a === 'points') {
         // Gold you earn comes with a hit (same server tick) or, for a kill
-        // with a bow / musket, some time after your shot. Anything else is
-        // the passive tick (about once a second, always the same amount).
+        // with a bow / musket, some time after your shot, and only next to
+        // something that gives gold: gold ore, an animal, another player
+        // (McGrabby). Windmill / Windmill Hat gold is a tick about once a
+        // second of the same amount; on sandbox with many mills it lands
+        // between your hits all the time, so it is told apart by its amount,
+        // its rhythm and by there being no gold source next to you.
         const hit = now - wxp.hitAt < 250, shot = now - wxp.shotAt < 1500;
-        const tickDue = wxp.passive > 0 && now - wxp.passiveAt > 850;
-        if (!hit && (!shot || (tickDue && Math.abs(gain - wxp.passive) < 0.01))) { wxp.passive = gain; wxp.passiveAt = now; return; }
-        if (hit && tickDue && gain > wxp.passive && now - wxp.passiveAt < 1200) { gain -= wxp.passive; wxp.passiveAt = now; }
+        const pps = ownPps();
+        const sameAsTick = (wxp.passive > 0 && Math.abs(gain - wxp.passive) < 0.01) || (pps > 0 && Math.abs(gain - pps) < 0.01);
+        const onBeat = now - wxp.passiveAt > 850 && now - wxp.passiveAt < 1300;
+        if ((!hit && !shot) || (sameAsTick && (onBeat || !nearGold(hit))) || (hit && !nearGold(true) && !(shot && nearGold(false))) || (!hit && shot && !nearGold(false))) {
+          wxp.passive = gain; wxp.passiveAt = now; return;
+        }
         wxp.lastGold = { at: now, amount: gain, weapon };
       }
       wxp.xp[weapon] = (wxp.xp[weapon] || 0) + gain;
+    }
+    // passive gold a second from your mills you know of (+ the Windmill Hat)
+    const MILL_PPS = { 10: 1, 11: 1.5, 12: 2 };
+    function ownPps() {
+      let n = player && player.skinIndex === 14 ? 1.5 : 0;
+      if (player) for (const o of objects.values()) if (o.owner === player.sid && MILL_PPS[o.id]) n += MILL_PPS[o.id];
+      return n;
+    }
+    // something you can earn gold from within reach: gold ore, an animal, another player
+    function nearGold(melee) {
+      if (!player) return false;
+      // the last position the server sent (no in-between guess)
+      const px = player.toX != null ? player.toX : player.x, py = player.toY != null ? player.toY : player.y, reach = melee ? 260 : 1500;
+      for (const o of objects.values()) {
+        if (o.id >= 0 || o.type !== 3) continue;
+        if (Math.abs(o.x - px) < reach + o.scale && Math.abs(o.y - py) < reach + o.scale) return true;
+      }
+      for (const a of animals.values()) { const ax = a.toX != null ? a.toX : a.x, ay = a.toY != null ? a.toY : a.y; if (a.health > 0 && Math.abs(ax - px) < reach && Math.abs(ay - py) < reach) return true; }
+      if (melee) for (const p of players.values()) { const qx = p.toX != null ? p.toX : p.x, qy = p.toY != null ? p.toY : p.y; if (p !== player && p.alive && p.visible && Math.abs(qx - px) < reach && Math.abs(qy - py) < reach) return true; }
+      return false;
     }
     // weaponVariant (0 none, 1 gold, 2 diamond, 3 ruby, 4 emerald) for the held weapon
     function anchorXp(weapon, variant) {
@@ -509,7 +541,7 @@ module.exports = function gameDataPage(initial) {
     frameId = setInterval(() => { const now = performance.now(); if (now - lastHook > 100 && now - lastDraw >= 8) { lastDraw = now; draw(now); } }, 8);
     // Read-only view for the HUD modules (hudmods.js). They only draw.
     window[Symbol.for('mmc.gameData')] = {
-      players, animals, objects, itemCounts, tribe, bosses, XP_TIERS, wxp,
+      players, animals, objects, itemCounts, tribe, bosses, XP_TIERS, wxp, hurt,
       get self() { return player; },
       get selfTeam() { return selfTeam; },
       get mates() { return mates; },

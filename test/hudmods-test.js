@@ -183,13 +183,30 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   await sleep(1600);
   run(H.value, ['points', 102]);
   ok(G.wxp.xp[1] === 50, 'passive windmill gold (no hit, no shot) adds nothing');
+  // sandbox-style: many mills of yours, you are chopping a tree far from any gold
+  update(ME, 9000, 5000, 1, 0);
+  run(H.objects, [[800, 9300, 5200, 0, 47, 0, 12, ME, 801, 9400, 5200, 0, 47, 0, 12, ME, 802, 9500, 5200, 0, 47, 0, 11, ME]]);   // 2+2+1.5 = 5.5/s
+  await sleep(20);
+  run(H.attack, [ME, 1, 1]); run(H.value, ['points', 112.5]);
+  ok(G.wxp.xp[1] === 50, 'mill gold that lands right after a hit on a tree (no gold near) adds nothing');
+  await sleep(950);
+  run(H.attack, [ME, 1, 1]); run(H.value, ['points', 118]);
+  ok(G.wxp.xp[1] === 50, 'the next mill tick, also during hits, adds nothing');
+  // now next to gold ore: mining counts, the mill tick still doesn't
+  run(H.objects, [[810, 9080, 5000, 0, 80, 3, -1, -1]]);
+  run(H.attack, [ME, 1, 1]); run(H.value, ['points', 124]);
+  ok(G.wxp.xp[1] === 56, 'gold mined at gold ore right after a hit -> XP (+6) (' + G.wxp.xp[1] + ' ' + G.objects.has(810) + ' ' + JSON.stringify(G.objects.get(810)) + ')');
+  await sleep(950);
+  run(H.attack, [ME, 1, 1]); run(H.value, ['points', 129.5]);
+  ok(G.wxp.xp[1] === 56, 'a mill tick (5.5, on the beat) while mining gold adds nothing');
+  run(H.attack, [ME, 1, 1]); run(H.value, ['points', 135.5]);
+  ok(G.wxp.xp[1] === 62, 'and the next mined gold counts again');
   run(H.attack, [ME, 1, 1]);
-  run(H.value, ['points', 107]);
-  ok(G.wxp.xp[1] === 55, 'gold mined right after a hit -> XP');
-  run(H.attack, [ME, 1, 1]);
-  run(H.value, ['points', 207]);
+  run(H.value, ['points', 235.5]);
   run(H.value, ['kills', 1]);
-  ok(G.wxp.xp[1] === 55, 'the gold for a kill gives no XP');
+  ok(G.wxp.xp[1] === 62, 'the gold for a kill gives no XP');
+  for (const sid of [800, 801, 802, 810]) run(H.killObject, [sid]);
+  update(ME, 1000, 1000, 1, 0);
   update(ME, 1000, 1000, 1, 1);
   ok(G.wxp.xp[1] === 3000, 'server says gold -> at least 3,000');
   update(ME, 1000, 1000, 1, 0);
@@ -276,6 +293,34 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   let threw = false;
   try { window.__mmcWorldDraw(null, 0, 0, null, null, null); window.__mmcWorldDraw(gctx, 0, 0, [{}], [{}], { 0: [{}] }); } catch (e) { threw = true; }
   ok(!threw, 'bad arguments never throw into the game\'s frame');
+
+  // ---- Hurt Flash ----
+  H.health = function ck(e,t){p=fo(e),p&&(p.health=t)};
+  for (const [k, v] of [['hurtFlash', true], ['hurtMin', 10], ['hurtDuration', 0.5], ['hurtStrength', 60], ['hurtScale', true]]) send(k, v);
+  run(H.health, [ME, 100]); frame(); await sleep(5); frame();
+  const hurtBox = () => els['mmc-hurt'];
+  ok(!hurtBox() || hurtBox().style.display === 'none', 'Hurt Flash: nothing at full health');
+  run(H.health, [ME, 95]); await sleep(5); frame();
+  ok(!hurtBox() || hurtBox().style.display === 'none', 'a 5 damage drop under the minimum (10) does not flash');
+  run(H.health, [ME, 55]); await sleep(5); frame();
+  const op1 = hurtBox() && Number(hurtBox().style.opacity);
+  ok(hurtBox() && hurtBox().style.display === 'block' && op1 > 0.4 && op1 <= 0.6, 'a 40 damage hit flashes at full strength (' + op1 + ')');
+  ok(/radial-gradient/.test(hurtBox().style.background), 'Edges style = a radial glow');
+  await sleep(300); frame();
+  const op2 = Number(hurtBox().style.opacity);
+  ok(op2 > 0 && op2 < op1, 'it fades (' + op2 + ')');
+  await sleep(300); frame();
+  ok(hurtBox().style.display === 'none', 'gone after its length');
+  send('hurtStyle', 'full'); send('hurtLow', true); send('hurtLowPct', 60); frame(); await sleep(5); frame();
+  ok(hurtBox().style.display === 'block' && !/radial/.test(hurtBox().style.background), 'Low Health Pulse at 55% (below 60%), Full Screen style');
+  send('hurtLow', false); frame(); await sleep(5); frame();
+  ok(hurtBox().style.display === 'none', 'pulse off -> nothing');
+  window.postMessage = (d) => { for (const fn of listeners.message) fn({ source: window, data: d }); };
+  window.postMessage({ __mmc: 'hurt-test' }); frame();
+  ok(hurtBox().style.display === 'block', 'Preview button flashes once');
+  send('hurtFlash', false); await sleep(600); frame();
+  ok(hurtBox().style.display === 'none', 'Hurt Flash off -> hidden');
+  run(H.health, [ME, 100]);
 
   // ---- sandbox building limits ----
   send('bcLayout', 'vertical'); send('bcFormat', 'max'); send('bcHide', '');

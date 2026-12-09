@@ -24,6 +24,7 @@ const CFG = {
   ownRings: true, ownFilter: 'all', ownSelfColor: '#8bc34a', ownTribeColor: '#5a9fd4', ownEnemyColor: '#eb4d3d', ownOpacity: 70,
   hitboxes: true, hbSelf: true, hbTribe: true, hbEnemy: true, hbBuild: true, hbRes: true, hbAi: true,
   turretHatBar: true, turretDots: true, turretColor: '#f0932b',
+  hurtFlash: true, hurtStyle: 'edges', hurtColor: '#ff0000', hurtStrength: 60, hurtSize: 25, hurtDuration: 2, hurtScale: true, hurtMin: 0, hurtLow: false, hurtLowPct: 30,
   mapDetail: true, mapBosses: true, mapGold: true, mapTrees: true, mapRocks: true, mapBushes: true, mapCacti: true, mapExpand: true, mapKey: 'KeyM', mapKeyMode: 'toggle', mapSize: 60, mapBuild: true, mapBuildHide: '',
 };
 
@@ -104,6 +105,13 @@ app.whenReady().then(async () => {
   check('Edit HUD Layout lists Weapon XP and Building Slots', /Weapon XP/.test(frames) && /Building Slots/.test(frames), frames.slice(0, 200));
   if (out) fs.writeFileSync(path.join(out, '3-edit-hud.png'), (await win.webContents.capturePage()).toPNG());
   await js(`window.postMessage({ __mmc: 'hud-edit', on: false }, '*'); 1`);
+  // Hurt Flash: your health drops by 40
+  await js(`{ const hp = function ck(e,t){p=fo(e),p&&(p.health=t)}; run(hp, [5, 100]); run(hp, [5, 60]); } 1`);
+  await new Promise((r) => setTimeout(r, 150));
+  const hurt = await js(`(() => { const e = document.getElementById('mmc-hurt'); return e ? [getComputedStyle(e).display, +getComputedStyle(e).opacity, getComputedStyle(e).pointerEvents] : null; })()`);
+  check('Hurt Flash: a 40 damage hit flashes the edges (pointer-events none)', hurt && hurt[0] === 'block' && hurt[1] > 0.3 && hurt[2] === 'none', hurt);
+  if (out) fs.writeFileSync(path.join(out, '5-hurt-flash.png'), (await win.webContents.capturePage()).toPNG());
+  await js(`window.postMessage({ __mmc: 'cfg', key: 'hurtFlash', value: false }, '*'); 1`);
   // in the game's own canvas: a stand-in game frame calls __mmcWorldDraw with
   // the game's camera and its own objects (as the 'world' patch does)
   await js(`(() => {
