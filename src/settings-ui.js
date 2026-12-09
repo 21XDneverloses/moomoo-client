@@ -616,9 +616,11 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       key: 'buildCounts',
       options: () => [
         el('div', { class: 'info' }, 'The counts are the server\'s own (the ones it checks when you place), so a building destroyed anywhere on the map is taken off right away.'),
+        row('Layout', 'Vertical or Horizontal = a card you can move with Edit HUD Layout. On Hotbar = a small count on each building in the game\'s item bar (the bar itself is not changed).',
+          choice('bcLayout', [['vertical', 'Vertical'], ['horizontal', 'Horizontal'], ['hotbar', 'On Hotbar']])),
         row('Format', '', choice('bcFormat', [['max', 'Placed / Limit'], ['placed', 'Placed Only']])),
         row('Show', 'Lit = on the card.', groupChips('bcHide')),
-        note('Position', 'Move and resize it with Edit HUD Layout.')] },
+        note('Position', 'Vertical / Horizontal: move and resize it with Edit HUD Layout.')] },
     { id: 'minimap', name: 'Detailed Minimap', icon: 'grid', cats: ['hud', 'visual'], desc: 'Snow, river and desert on the minimap, plus gold ore and bosses.',
       key: 'mapDetail',
       options: () => [

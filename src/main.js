@@ -251,6 +251,7 @@ const DEFAULTS = {
   wxpColor: '#8bc34a',
   buildCounts: false,     // Building Slots card
   bcFormat: 'max',        // 'placed' (12) | 'max' (12 / 30)
+  bcLayout: 'vertical',   // 'vertical' | 'horizontal' card, or 'hotbar' (a count on each building in the item bar)
   bcHide: '',             // building groups left off the card (comma list of names)
   ownRings: false,        // Ownership Rings on placed buildings
   ownFilter: 'self',      // 'self' | 'tribe' | 'enemy' | 'all'
@@ -1015,6 +1016,7 @@ const PANEL_KEYS = {
   wxpColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   buildCounts: { type: 'boolean' },
   bcFormat: { type: 'string', values: ['placed', 'max'] },
+  bcLayout: { type: 'string', values: ['vertical', 'horizontal', 'hotbar'] },
   bcHide: { type: 'string', pattern: /^[a-z,]{0,200}$/ },
   ownRings: { type: 'boolean' },
   ownFilter: { type: 'string', values: ['self', 'tribe', 'enemy', 'all'] },

@@ -94,6 +94,15 @@ module.exports = function hudModsPage(initial) {
   #mmc-builds .r span:first-child{color:rgba(255,255,255,.8)}
   #mmc-builds .r.full span:last-child{color:#eb4d3d}
   #mmc-builds .h{font-size:11px;letter-spacing:.12em;color:#8bc34a;margin-bottom:2px}
+  #mmc-builds.horiz{display:flex;align-items:center;gap:10px;min-width:0;padding:4px 9px;right:auto;left:50%;top:auto;bottom:96px;transform:translateX(-50%);width:max-content}
+  #mmc-builds.horiz .h{margin:0;writing-mode:vertical-rl;transform:rotate(180deg);font-size:9px;letter-spacing:.1em}
+  #mmc-builds.horiz .r{flex-direction:column;justify-content:center;gap:1px;height:auto;white-space:nowrap}
+  #mmc-builds.horiz .r span:first-child{font-size:10px}
+  #mmc-bc-badges{position:fixed;inset:0;pointer-events:none;z-index:101}
+  #mmc-bc-badges.off{display:none}
+  #mmc-bc-badges span{position:fixed;transform:translate(-100%,0);padding:1px 5px;border-radius:4px;font:11px ${FONT};color:#fff;
+    background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.1);text-shadow:0 1px 0 #2f2f2f;white-space:nowrap;line-height:14px}
+  #mmc-bc-badges span.full{color:#eb4d3d}
   #mmc-minimap{position:fixed;z-index:9;pointer-events:none;display:none}
   #mmc-bigmap{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:102;pointer-events:none;display:none;
     border-radius:6px;border:1px solid rgba(255,255,255,.1)}
@@ -157,12 +166,42 @@ module.exports = function hudModsPage(initial) {
     setText(wxpNum, max ? xp.toLocaleString('en-US') + ' XP' : xp.toLocaleString('en-US') + ' / ' + hi.toLocaleString('en-US') + ' XP');
   }
 
-  function paintBuilds(G, show) {
-    buildEl.classList.toggle('off', !show);
-    if (!show) return;
+  // Hotbar layout: a small count on each building in the game's item bar
+  // (actionBarItem<weapons + item id>), placed over it; the bar is not changed.
+  const badges = div('off', 'mmc-bc-badges');
+  const badgeEls = new Map();   // item id -> span
+  let badgeAt = 0;
+  function paintBadges(G, show, now) {
+    if (!badges.isConnected && document.body) document.body.appendChild(badges);
+    badges.classList.toggle('off', !show);
+    if (!show || now - badgeAt < 200) return;   // the bar moves rarely: 5 checks a second
+    badgeAt = now;
     const counts = (G && G.itemCounts) || {};
     const withMax = cfg.bcFormat !== 'placed';
-    let sig = withMax ? 'm' : 'p';
+    for (let id = 3; id < ITEM_GROUP.length; id++) {
+      const g = GROUP_BY_ID[ITEM_GROUP[id]];
+      let b = badgeEls.get(id);
+      const slot = g && !hidden(cfg.bcHide, g[1]) ? document.getElementById('actionBarItem' + (WEAPON_NAMES.length + id)) : null;
+      const r = slot && slot.getClientRects().length ? slot.getBoundingClientRect() : null;
+      if (!r || !r.width) { if (b && b.style.display !== 'none') b.style.display = 'none'; continue; }
+      if (!b) { b = document.createElement('span'); badges.appendChild(b); badgeEls.set(id, b); }
+      const n = counts[g[0]] || 0;
+      setText(b, withMax ? n + '/' + g[3] : String(n));
+      b.classList.toggle('full', n >= g[3]);
+      setStyle(b.style, 'display', '');
+      setStyle(b.style, 'left', Math.round(r.right - 2) + 'px');
+      setStyle(b.style, 'top', Math.round(r.top + 2) + 'px');
+    }
+  }
+
+  function paintBuilds(G, show) {
+    const layout = cfg.bcLayout === 'horizontal' || cfg.bcLayout === 'hotbar' ? cfg.bcLayout : 'vertical';
+    buildEl.classList.toggle('off', !show || layout === 'hotbar');
+    buildEl.classList.toggle('horiz', layout === 'horizontal');
+    if (!show || layout === 'hotbar') return;
+    const counts = (G && G.itemCounts) || {};
+    const withMax = cfg.bcFormat !== 'placed';
+    let sig = layout + (withMax ? 'm' : 'p');
     const rows = [];
     for (const [id, name, label, limit] of GROUPS) {
       if (hidden(cfg.bcHide, name)) continue;
@@ -514,6 +553,7 @@ module.exports = function hudModsPage(initial) {
       paintWxp(G, !!cfg.weaponXp && (edit || live));
       paintBuilds(G, !!cfg.buildCounts && (edit || live));
     }
+    paintBadges(G, !!cfg.buildCounts && cfg.bcLayout === 'hotbar' && hud && shown && !edit && !!(G && G.self && G.self.alive), now);
     const worldOn = !!(cfg.ownRings || cfg.hitboxes || cfg.turretDots || cfg.turretHatBar);
     if (worldOn && hud && shown && G && G.self) {
       if (!world.isConnected && document.body) document.body.appendChild(world);

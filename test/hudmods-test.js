@@ -200,6 +200,16 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   ok(builds.children.length === 12, 'per-structure filter (2 hidden)');
   send('bcFormat', 'placed'); frame();
   ok(builds.children[1].children[1].textContent === '0', 'Placed Only format');
+  send('bcLayout', 'horizontal'); frame();
+  ok(builds.classList.contains('horiz') && !builds.classList.contains('off'), 'Horizontal layout');
+  const slotEl = mkel('div'); slotEl.getBoundingClientRect = () => ({ left: 500, top: 1000, right: 560, width: 60, height: 60 }); els['actionBarItem19'] = slotEl;
+  run(H.itemCount, [1, 30]);
+  send('bcLayout', 'hotbar'); send('bcHide', ''); send('bcFormat', 'max'); frame(); await sleep(210); frame();
+  const badgeBox = els['mmc-bc-badges'];
+  const wallBadge = badgeBox && badgeBox.children.find((b) => b.textContent === '30/30');
+  ok(builds.classList.contains('off') && wallBadge && wallBadge.style.left === '558px' && wallBadge.classList.contains('full'), 'On Hotbar: card hidden, wood wall slot shows 30/30 (full)');
+  send('bcLayout', 'vertical'); frame();
+  ok(badgeBox.classList.contains('off') && !builds.classList.contains('off'), 'back to Vertical: badges hidden, card shown');
   send('weaponXp', false); frame();
   ok(wxp.classList.contains('off'), 'Weapon XP off -> hidden (live)');
 
