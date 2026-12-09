@@ -284,21 +284,40 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   ok(counts.save === counts.restore && counts.save > 0, 'in-canvas draw: save / restore balanced');
   counts.stroke = 0; frame(); await sleep(5); frame();
   ok(counts.stroke === 0, 'while the game draws them, the overlay draws nothing (no double circles)');
-  send('turretHatBar', true);
+  // the real game draws with WebGL behind a small 2D-like API: no paths, arcs, dashes or stroke()
+  const gl = { calls: [], stack: 0, globalAlpha: 1, lineWidth: 1, strokeStyle: '#000', fillStyle: '#000',
+    save() { this.stack++; }, restore() { this.stack--; }, translate() {}, rotate() {}, scale() {}, setTransform() {}, fillRect() {}, drawImage() {},
+    line(...a) { this.calls.push(['line', ...a]); }, circle(...a) { this.calls.push(['circle', ...a, this.strokeStyle]); }, ring() {}, disc() {}, fillRoundRect() {}, text() {} };
+  window.__mmcWorldErr = null;
+  window.__mmcWorldDraw(gl, 1000, 1500, [gEnemy], [], { '-1': [trap], 0: [wall], 1: [plat] });
+  const glc = gl.calls.filter((c) => c[0] === 'circle');
+  ok(!window.__mmcWorldErr, 'game renderer: no error (' + window.__mmcWorldErr + ')');
+  ok(glc.some((c) => c[1] === 1100 && c[2] === 500 && c[3] === 50 && c[4] === false && c[5] === true), 'game renderer: wall hitbox is the game\'s own stroked circle');
+  ok(glc.some((c) => c[1] === 990 && c[2] === 400 && c[3] === 35), 'game renderer: enemy hitbox');
+  ok(gl.calls.filter((c) => c[0] === 'line').length >= 8, 'game renderer: the trap\'s dashed circle is made of short lines');
+  ok(gl.stack === 0, 'game renderer: its save / restore stack is left balanced');
+  send('turretHatBar', true); send('turretHatStyle', 'bar');
   update(ME, 1000, 1000, 0, 0, null, 53);
-  counts.fill = 0;
-  window.__mmcWorldDraw(gctx, 0, 0, [{ sid: ME, x: 1000, y: 1000, scale: 35, visible: true, health: 100 }], [], {});
-  ok(counts.fill >= 1 && window[Symbol.for('mmc.turretBarAt')] > 0, 'Turret Gear: reload bar drawn under the health bar');
+  G.self.hatShotAt = performance.now() - 1250;
+  frame(); await sleep(5); frame();
+  const tb = els['mmc-turretbar'];
+  ok(tb && tb.style.display === 'block' && tb.style.opacity === '1', 'Turret Gear worn: bar under the Autohit label');
+  ok(tb && /^4\d\.\d%|^5\d\.\d%/.test(tb.children[0].style.width), 'half way through its 2.5 s (' + (tb && tb.children[0].style.width) + ')');
+  ok(Number.parseInt(tb.style.top) > 540 + 100, 'it sits below the Autohit label (' + tb.style.top + ')');
+  ok(window.__mmcTurretDot() === null, 'Bar style: no extra reload circle');
+  send('turretHatStyle', 'dot'); frame(); await sleep(5); frame();
+  const td = window.__mmcTurretDot();
+  ok(tb.style.display === 'none' && td && td.worn && td.f > 0.4 && td.f < 0.6, 'Circle style: the bar hides and the reload-dot hook gives the hat\'s progress');
   // owned but not worn: still shown (dimmed)
   H.store = function Fu(e,t,n){if(!k){Gu.push([e,t,n]);return}n?e?k.tailIndex=t:k.tails[t]=1:e?k.skinIndex=t:k.skins[t]=1,it.style.display=="block"&&Ei()};
   update(ME, 1000, 1000, 0, 0, null, 6);
-  window[Symbol.for('mmc.turretBarAt')] = 0;
-  window.__mmcWorldDraw(gctx, 0, 0, [{ sid: ME, x: 1000, y: 1000, scale: 35, visible: true, health: 100 }], [], {});
-  ok(!window[Symbol.for('mmc.turretBarAt')], 'Turret Gear not owned and not worn: no bar');
+  ok(window.__mmcTurretDot() === null, 'Turret Gear not owned and not worn: nothing');
   run(H.store, [0, 53, 0]);
   ok(G.ownedHats.has(53), 'buying the Turret Gear is noticed (shop update)');
-  window.__mmcWorldDraw(gctx, 0, 0, [{ sid: ME, x: 1000, y: 1000, scale: 35, visible: true, health: 100 }], [], {});
-  ok(window[Symbol.for('mmc.turretBarAt')] > 0, 'owned, wearing another hat: the bar still shows');
+  const td2 = window.__mmcTurretDot();
+  ok(td2 && !td2.worn && td2.f === 1, 'owned, wearing another hat: still shown (full, dimmed)');
+  send('turretHatStyle', 'bar'); frame(); await sleep(5); frame();
+  ok(tb.style.display === 'block' && tb.style.opacity === '0.45', 'and the bar too, dimmed');
   send('turretHatBar', false); send('hbBuild', false); send('hbEnemy', false);
   let threw = false;
   try { window.__mmcWorldDraw(null, 0, 0, null, null, null); window.__mmcWorldDraw(gctx, 0, 0, [{}], [{}], { 0: [{}] }); } catch (e) { threw = true; }
@@ -389,6 +408,24 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
     const pre = r.text.slice(0, r.text.indexOf('})();\n') + 6);
     const w = { addEventListener() {} };
     new Function('window', 'addEventListener', pre)(w, () => {});
+    // the turret circle next to the reload dots (fx preamble)
+    const circles = [];
+    const A = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+    w.__mmcSelf = { sid: 1, alive: true, weapons: [0], reloads: {}, reloadAt: 0, weaponIndex: 0, buildIndex: -1 };
+    w.__mmcRel = false;
+    w.__mmcTurretDot = () => ({ f: 1, worn: true, color: '#f0932b' });
+    global.performance = performance;
+    w.__mmcDotsDraw(A, (x, y, r) => circles.push([x, y, r, A.fillStyle]), { sid: 1 }, 100, 200);
+    ok(circles.length === 1 && circles[0][0] === 136 && circles[0][3] === '#f0932b', 'Circle style: a third dot beside the reload dots, coloured when ready (even with Reload Dots off)');
+    // and with the game's renderer (no beginPath / arc / fill): only its circle function is used
+    const strictA = { globalAlpha: 1, strokeStyle: '', fillStyle: '', lineWidth: 1 };
+    w.__mmcTurretDot = () => ({ f: 0.5, worn: true, color: '#f0932b' }); circles.length = 0;
+    let dotErr = null;
+    try { w.__mmcDotsDraw(strictA, (x, y, r, c, noStroke) => circles.push([x, y, r, noStroke]), { sid: 1 }, 100, 200); } catch (e) { dotErr = e.message; }
+    ok(!dotErr && circles.length === 2 && circles[1][2] === 2 && circles[1][3] === true && strictA.globalAlpha === 1, 'turret circle recharging: dark dot + growing coloured centre, game renderer only (' + dotErr + ')');
+    w.__mmcTurretDot = () => null; circles.length = 0;
+    w.__mmcDotsDraw(A, (x, y, r) => circles.push([x, y, r]), { sid: 1 }, 100, 200);
+    ok(circles.length === 0, 'no turret circle when the hook says no');
     ok(w.__mmcSpin({ name: 'power mill' }) === 2.5 && w.__mmcSpin({ name: 'spinning spikes' }) === 1, 'windmills 2.5x, spikes switch off -> 1x');
     const reused = { name: 'spinning spikes' }; w.__mmcSpinCfg.spinSpikes = true; w.__mmcSpin(reused); reused.name = 'windmill';
     ok(w.__mmcSpin(reused) === 2.5, 'a reused spike slot that is now a windmill follows the windmill speed');

@@ -40,7 +40,7 @@ for (const k of used) {
 const NEW = ['structAnim', 'spinMills', 'spinMillsSpeed', 'spinSpikes', 'spinSpikesSpeed', 'spinTurrets', 'spinTurretsSpeed', 'spinOther', 'spinOtherSpeed',
   'weaponXp', 'wxpMode', 'wxpColor', 'buildCounts', 'bcFormat', 'bcLayout', 'bcHide', 'ownRings', 'ownFilter', 'ownSelfColor', 'ownTribeColor', 'ownEnemyColor', 'ownOpacity',
   'hitboxes', 'hbSelf', 'hbTribe', 'hbEnemy', 'hbBuild', 'hbRes', 'hbAi', 'hbSelfColor', 'hbTribeColor', 'hbEnemyColor', 'hbBuildColor', 'hbResColor', 'hbAiColor',
-  'hbPlayerOpacity', 'hbBuildOpacity', 'hbResOpacity', 'turretHatBar', 'turretDots', 'turretColor', 'mapDetail', 'mapBosses', 'mapGold', 'mapTrees', 'mapRocks', 'mapBushes', 'mapCacti', 'mapExpand', 'mapKey',
+  'hbPlayerOpacity', 'hbBuildOpacity', 'hbResOpacity', 'turretHatBar', 'turretDots', 'turretColor', 'turretHatStyle', 'mapDetail', 'mapBosses', 'mapGold', 'mapTrees', 'mapRocks', 'mapBushes', 'mapCacti', 'mapExpand', 'mapKey',
   'mapKeyMode', 'mapSize', 'mapBuild', 'mapBuildHide',
   'hurtFlash', 'hurtStyle', 'hurtColor', 'hurtStrength', 'hurtSize', 'hurtDuration', 'hurtScale', 'hurtMin', 'hurtLow', 'hurtLowPct'];
 for (const k of NEW) ok(valid(k, DEFAULTS[k]), 'default of ' + k + ' (' + JSON.stringify(DEFAULTS[k]) + ') fails its own check, so it would not save');

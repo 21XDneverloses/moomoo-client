@@ -263,6 +263,7 @@ const DEFAULTS = {
   turretHatBar: false,    // Turret Gear recharge bar under you
   turretDots: false,      // reload arc on placed turrets after each shot
   turretColor: '#f0932b',
+  turretHatStyle: 'bar',  // Turret Gear reload: 'bar' under the Autohit label, 'dot' beside the reload dots
   hurtFlash: false,       // Hurt Flash: screen edges flash when your health drops
   hurtStyle: 'edges', hurtColor: '#ff0000', hurtStrength: 60, hurtSize: 25, hurtDuration: 0.5,
   hurtScale: true, hurtMin: 0, hurtLow: false, hurtLowPct: 30,
@@ -1043,6 +1044,7 @@ const PANEL_KEYS = {
   turretHatBar: { type: 'boolean' },
   turretDots: { type: 'boolean' },
   turretColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  turretHatStyle: { type: 'string', values: ['bar', 'dot'] },
   hurtFlash: { type: 'boolean' },
   hurtStyle: { type: 'string', values: ['edges', 'full'] },
   hurtColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },

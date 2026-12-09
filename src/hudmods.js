@@ -283,28 +283,45 @@ module.exports = function hudModsPage(initial) {
   const PATHS = ['self', 'tribe', 'enemy', 'hbSelf', 'hbTribe', 'hbEnemy', 'hbBuild', 'hbPad', 'hbRes', 'hbAi'];
   const path = {};
   const used = {};
+  const circ = {};   // the same circles as flat [x, y, r, ...] lists, for the game's own renderer
+  for (const k of PATHS) circ[k] = [];
   let K = 1, AX = 0, AY = 0;   // world -> drawing: x * K + AX
+  let GL = false;              // drawing with the game's renderer (see paintWorld)
   function arcTo(k, wx, wy, wr) {
     if (!(wr > 0)) return;
-    const p = path[k], x = wx * K + AX, y = wy * K + AY, r = wr * K;
-    p.moveTo(x + r, y);
-    p.arc(x, y, r, 0, Math.PI * 2);
+    const x = wx * K + AX, y = wy * K + AY, r = wr * K;
+    if (GL) circ[k].push(x, y, r);
+    else { const p = path[k]; p.moveTo(x + r, y); p.arc(x, y, r, 0, Math.PI * 2); }
     used[k] = true;
+  }
+  // The game draws its world with WebGL behind a small 2D-like API (save,
+  // restore, fillRect, line, circle(x, y, r, fill, stroke), ring, text ...):
+  // no paths, arcs or dashes. With it, circles are its own stroked circles
+  // and dashes / partial arcs are short lines.
+  const isGameRenderer = (ctx) => typeof ctx.circle === 'function' && typeof ctx.line === 'function' && typeof ctx.stroke !== 'function';
+  function glArc(ctx, x, y, r, a0, a1, dashed) {
+    const n = Math.max(8, Math.min(96, Math.round(Math.abs(a1 - a0) * r / (dashed ? 7 : 5))));
+    let px = x + Math.cos(a0) * r, py = y + Math.sin(a0) * r;
+    for (let i = 1; i <= n; i++) {
+      const a = a0 + (a1 - a0) * i / n, nx = x + Math.cos(a) * r, ny = y + Math.sin(a) * r;
+      if (!dashed || i % 2) ctx.line(px, py, nx, ny);
+      px = nx; py = ny;
+    }
   }
   const isTribe = (G, sid) => {
     if (G.tribe.has(sid)) return true;
     const p = G.players.get(sid), team = G.selfTeam;
     return !!(p && team != null && p.team != null && p.team === team);
   };
-  const hasWorld = () => !!(cfg.ownRings || cfg.hitboxes || cfg.turretDots || cfg.turretHatBar);
-  const TURRET_BAR = Symbol.for('mmc.turretBarAt');
+  const hasWorld = () => !!(cfg.ownRings || cfg.hitboxes || cfg.turretDots);
 
   // src: { objects, players, animals (iterables), live (game objects: true) }
   function paintWorld(ctx, G, src, now) {
     const me = G.self;
     if (!me) return false;
-    const rings = !!cfg.ownRings, hb = !!cfg.hitboxes, tDots = !!cfg.turretDots, tHat = !!cfg.turretHatBar;
-    for (const k of PATHS) { path[k] = new Path2D(); used[k] = false; }
+    const rings = !!cfg.ownRings, hb = !!cfg.hitboxes, tDots = !!cfg.turretDots;
+    GL = isGameRenderer(ctx);
+    for (const k of PATHS) { if (GL) circ[k].length = 0; else path[k] = new Path2D(); used[k] = false; }
     const filter = cfg.ownFilter || 'all';
     const hbBuild = hb && cfg.hbBuild, hbRes = hb && cfg.hbRes;
     const turretArcs = [];
@@ -351,9 +368,9 @@ module.exports = function hudModsPage(initial) {
       }
     }
     ctx.save();
+    try {
     ctx.globalAlpha = 1;
-    ctx.lineJoin = 'round';
-    ctx.setLineDash([]);
+    if (!GL) { ctx.lineJoin = 'round'; ctx.setLineDash([]); }
     const ringA = pct(cfg.ownOpacity, 60), plA = pct(cfg.hbPlayerOpacity, 70), bA = pct(cfg.hbBuildOpacity, 55), rA = pct(cfg.hbResOpacity, 45);
     const strokes = [
       ['self', cfg.ownSelfColor || '#8bc34a', ringA, 3], ['tribe', cfg.ownTribeColor || '#5a9fd4', ringA, 3], ['enemy', cfg.ownEnemyColor || '#eb4d3d', ringA, 3],
@@ -365,9 +382,17 @@ module.exports = function hudModsPage(initial) {
       if (!used[k]) continue;
       ctx.strokeStyle = hexA(color, alpha);
       ctx.lineWidth = Math.max(1, lw * K);
-      if (k === 'hbPad') ctx.setLineDash([8 * K, 6 * K]);
-      ctx.stroke(path[k]);
-      if (k === 'hbPad') ctx.setLineDash([]);
+      if (GL) {
+        const c = circ[k];
+        for (let i = 0; i < c.length; i += 3) {
+          if (k === 'hbPad') glArc(ctx, c[i], c[i + 1], c[i + 2], 0, Math.PI * 2, true);
+          else ctx.circle(c[i], c[i + 1], Math.round(c[i + 2]), false, true);
+        }
+      } else {
+        if (k === 'hbPad') ctx.setLineDash([8 * K, 6 * K]);
+        ctx.stroke(path[k]);
+        if (k === 'hbPad') ctx.setLineDash([]);
+      }
       drawn = true;
     }
     const tColor = /^#[0-9a-f]{6}$/i.test(cfg.turretColor || '') ? cfg.turretColor : '#f0932b';
@@ -376,40 +401,14 @@ module.exports = function hudModsPage(initial) {
       const x = turretArcs[i] * K + AX, y = turretArcs[i + 1] * K + AY, f = turretArcs[i + 2], r = Math.max(6, turretArcs[i + 3] * 0.42 * K);
       ctx.lineWidth = Math.max(2, 4 * K);
       ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+      if (GL) ctx.circle(x, y, Math.round(r), false, true);
+      else { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); }
       ctx.strokeStyle = tColor;
-      ctx.beginPath(); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke();
+      if (GL) glArc(ctx, x, y, r, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2, false);
+      else { ctx.beginPath(); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke(); }
       drawn = true;
     }
-    // Turret Gear: a reload bar right under your health bar, in the game's
-    // bar style. Empty when the hat has just fired, full (green) when it can
-    // fire again. The hat fires on its own at enemies within 700.
-    window[TURRET_BAR] = 0;
-    // shown once you own the Turret Gear; dimmed while you wear another hat
-    const worn = me.skinIndex === TURRET_HAT;
-    if (tHat && me.alive && (worn || (G.ownedHats && G.ownedHats.has(TURRET_HAT)))) {
-      let p = me;
-      if (src.live) { for (const q of src.players) if (q.sid === me.sid) { p = q; break; } }
-      else G.sample(me, now);
-      if (p.visible !== false || !src.live) {
-        const f = worn && me.hatShotAt ? Math.min(1, (now - me.hatShotAt) / HAT_RATE) : 1;
-        ctx.globalAlpha = worn ? 1 : 0.45;
-        // the game's health bar: 2*50 + 2*4.5 wide, 17 tall, at y + scale + 34
-        const W = 109, H = 11, pad = 2.5;
-        const x = p.x * K + AX - (W / 2) * K, y = (p.y + (p.scale || PLAYER_R) + 34 + 17 + 3) * K + AY;
-        ctx.fillStyle = '#3d3f42';
-        roundRect(ctx, x, y, W * K, H * K, (H / 2) * K); ctx.fill();
-        const iw = (W - pad * 2) * f;
-        if (iw > 0.5) {
-          ctx.fillStyle = f >= 1 ? '#8ecc51' : tColor;
-          roundRect(ctx, x + pad * K, y + pad * K, Math.max((H - pad * 2), iw) * K, (H - pad * 2) * K, ((H - pad * 2) / 2) * K); ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-        window[TURRET_BAR] = now;
-        drawn = true;
-      }
-    }
-    ctx.restore();
+    } finally { ctx.restore(); }   // the game's renderer keeps its own save stack: always balanced
     return drawn;
   }
   function roundRect(ctx, x, y, w, h, r) {
@@ -421,6 +420,53 @@ module.exports = function hudModsPage(initial) {
     ctx.arcTo(x, y + h, x, y, r);
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
+  }
+
+  // ---- Turret Gear reload (shown once you own the hat; dimmed while you wear another) ----
+  // Style 'bar': a bar under the Autohit label (screen centre = you, sized
+  // like that label). Style 'dot': a third circle beside your weapon reload
+  // dots, drawn by the game-canvas patch through window.__mmcTurretDot().
+  function turretState(G, now) {
+    const me = G && G.self;
+    if (!cfg.turretHatBar || !me || !me.alive) return null;
+    const worn = me.skinIndex === TURRET_HAT;
+    if (!worn && !(G.ownedHats && G.ownedHats.has(TURRET_HAT))) return null;
+    const f = worn && me.hatShotAt ? Math.min(1, (now - me.hatShotAt) / HAT_RATE) : 1;
+    return { f, worn };
+  }
+  const turretColor = () => (/^#[0-9a-f]{6}$/i.test(cfg.turretColor || '') ? cfg.turretColor : '#f0932b');
+  window.__mmcTurretDot = function () {
+    try {
+      if (cfg.turretHatStyle !== 'dot' || !inHud() || !visualsShown()) return null;
+      const t = turretState(gd(), performance.now());
+      return t ? { f: t.f, worn: t.worn, color: turretColor() } : null;
+    } catch (e) { return null; }
+  };
+  const tBarEl = div('', 'mmc-turretbar');
+  tBarEl.style.cssText = 'position:fixed;left:50%;pointer-events:none;z-index:101;display:none;background:#3d3f42;box-sizing:border-box;transform:translateX(-50%)';
+  const tBarFill = div('', '');
+  tBarFill.style.cssText = 'height:100%;width:0';
+  tBarEl.append(tBarFill);
+  let tBarKey = '';
+  function drawTurretBar(G, now, live) {
+    const t = live && cfg.turretHatStyle !== 'dot' ? turretState(G, now) : null;
+    if (!t) { if (tBarEl.style.display !== 'none') tBarEl.style.display = 'none'; return; }
+    if (!tBarEl.isConnected && document.body) document.body.appendChild(tBarEl);
+    // same size rule as the Autohit label (visuals.js): 16 px text at cy + 100
+    const w = innerWidth, h = innerHeight;
+    const sc = Math.max(w / 1920, h / (1080 * 1.15), Math.sqrt(w * h / (1920 * 1080)));
+    const pad = Math.max(2, Math.round(2.5 * sc));
+    const key = w + 'x' + h;
+    if (key !== tBarKey) {
+      tBarKey = key;
+      Object.assign(tBarEl.style, { top: Math.round(h / 2 + 113 * sc) + 'px', width: Math.round(84 * sc) + 'px', height: Math.round(11 * sc) + 'px',
+        borderRadius: Math.round(6 * sc) + 'px', padding: pad + 'px' });
+      tBarFill.style.borderRadius = Math.round(4 * sc) + 'px';
+    }
+    setStyle(tBarEl.style, 'display', 'block');
+    setStyle(tBarEl.style, 'opacity', t.worn ? '1' : '0.45');
+    setStyle(tBarFill.style, 'width', (t.f * 100).toFixed(1) + '%');
+    setStyle(tBarFill.style, 'background', t.f >= 1 ? '#8ecc51' : turretColor());
   }
 
   // overlay fallback: the client's copy of the game state, its own camera
@@ -447,13 +493,17 @@ module.exports = function hudModsPage(initial) {
       const G = gd();
       if (!G || !G.self || !ctx || !Array.isArray(players)) return;
       const now = performance.now();
-      inCanvasAt = now;
       liveObjs.length = 0;
       if (layers) for (const k in layers) { const l = layers[k]; if (Array.isArray(l)) for (let i = 0; i < l.length; i++) liveObjs.push(l[i]); }
       K = 1; AX = -camX; AY = -camY;
       paintWorld(ctx, G, { live: true, objects: liveObjs, players, animals: Array.isArray(animals) ? animals : [] }, now);
       liveObjs.length = 0;
-    } catch (e) { /* never break the game's frame */ }
+      inCanvasAt = now;   // drawn here: the overlay stands down
+    } catch (e) {
+      // never break the game's frame; the overlay takes over
+      liveObjs.length = 0;
+      if (!window.__mmcWorldErr) { window.__mmcWorldErr = String(e && e.message || e); try { console.warn('[MooMoo Client] in-canvas world drawing failed, using the overlay:', window.__mmcWorldErr); } catch (x) { /* */ } }
+    }
   };
 
   // ---- minimap (the game's #mapDisplay): biomes by CSS, markers on a layer above it ----
@@ -726,6 +776,7 @@ module.exports = function hudModsPage(initial) {
     drawMini(G, now);
     drawBig(G, now);
     drawHurt(G, now, hud && shown && !edit && !!(G && G.self && G.self.alive));
+    drawTurretBar(G, now, hud && shown && !edit);
   }
   frame.rev = -1;
   const hooks = window[Symbol.for('mmc.frameHooks')] || (window[Symbol.for('mmc.frameHooks')] = new Set());
