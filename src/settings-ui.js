@@ -605,6 +605,35 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Resources', 'Food, wood, stone and gold.', toggle('focusResources')),
         row('Age Bar', 'Age text and XP bar.', toggle('focusAge')),
         row('Item Bar', 'Your weapons and buildings at the bottom. Number keys still pick them.', toggle('focusItems'))] },
+    { id: 'wxp', name: 'Weapon XP', icon: 'sword', cats: ['hud'], desc: 'Progress of the weapon you hold to its next material.',
+      key: 'weaponXp',
+      options: () => [
+        el('div', { class: 'info' }, 'The server never sends weapon XP, so this is an estimate: it adds up the resources you gather with each weapon (that is how the game gives weapon XP) and uses the weapon\'s colour the server does send to stay in the right tier. Gold 3,000 · Diamond 7,000 · Ruby 12,000 · Emerald 30,000 (the game\'s own numbers). It starts over when you die, like the game.'),
+        row('Display', '', choice('wxpMode', [['both', 'Bar + Numbers'], ['bar', 'Progress Bar'], ['text', 'Numbers']])),
+        row('Bar Colour', '', colorPick('wxpColor', '#8bc34a')),
+        note('Position', 'Move and resize it with Edit HUD Layout.')] },
+    { id: 'builds', name: 'Building Slots', icon: 'stack', cats: ['hud'], desc: 'How many of each building you have placed, out of the limit.',
+      key: 'buildCounts',
+      options: () => [
+        el('div', { class: 'info' }, 'The counts are the server\'s own (the ones it checks when you place), so a building destroyed anywhere on the map is taken off right away.'),
+        row('Format', '', choice('bcFormat', [['max', 'Placed / Limit'], ['placed', 'Placed Only']])),
+        row('Show', 'Lit = on the card.', groupChips('bcHide')),
+        note('Position', 'Move and resize it with Edit HUD Layout.')] },
+    { id: 'minimap', name: 'Detailed Minimap', icon: 'grid', cats: ['hud', 'visual'], desc: 'Snow, river and desert on the minimap, plus gold ore and bosses.',
+      key: 'mapDetail',
+      options: () => [
+        el('div', { class: 'info' }, 'The biomes are fixed parts of the map. Gold ore and bosses are only places the server has already shown you: ore you came near, and where each boss was last on your screen (bosses move, so their marker can be old).'),
+        row('Gold Ore', 'Gold ore you have seen. The game only shows it while it is on your screen.', toggle('mapGold')),
+        row('Bosses', 'Where MOOFIE, MOOSTAFA, the Crab King or a treasure was last on your screen. The game only shows them while on screen.', toggle('mapBosses'))] },
+    { id: 'bigmap', name: 'Expanded Map', icon: 'move', cats: ['hud'], desc: 'A big map on a key: your buildings, gold ore and bosses.',
+      key: 'mapExpand',
+      options: () => [
+        el('div', { class: 'info' }, 'The map can\'t be clicked: moving, aiming, clicks and keys keep going to the game while it is open. The key still does whatever the game uses it for, and does nothing while you type in chat. Gold ore and bosses follow the Detailed Minimap\'s switches.'),
+        row('Map Key', 'Click, then press a key (Escape cancels).', keyPick('mapKey', 'KeyM')),
+        row('Key Mode', 'Hold = open while the key is held. Toggle = each press opens / closes it.', choice('mapKeyMode', [['hold', 'Hold'], ['toggle', 'Toggle']])),
+        row('Size', 'Share of the window.', slider('mapSize', 30, 95, 5, (v) => v + '%')),
+        row('Your Buildings', 'A marker for each building you have placed, anywhere on the map.', toggle('mapBuild')),
+        row('Building Types', 'Lit = shown on the map.', groupChips('mapBuildHide'))] },
     { id: 'leaderboard', name: 'Leaderboard', icon: 'board', cats: ['hud'], desc: 'The game\'s leaderboard, top right.',
       on: () => !state.hideLeaderboard, flip: () => set('hideLeaderboard', !state.hideLeaderboard) },
 
@@ -617,7 +646,16 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Label Offset', 'Only used if the game was updated and the labels fall back to the overlay: distance below the bar (px).', slider('hpLabelOffset', 0, 40, 1)),
         row('Scan Rate', 'Same fallback: scan for bars every N ticks (~60 a second). Higher = lighter.', slider('hpScanEvery', 1, 10, 1))] },
     { id: 'reload', name: 'Reload Dots', icon: 'dots', cats: ['combat'], desc: 'Two dots above your bar, dark while that weapon reloads.',
-      key: 'reloadDots' },
+      key: 'reloadDots',
+      options: () => [el('div', { class: 'info' }, 'Melee weapons start their reload from the swing the server sends; bows, crossbows and the musket from the shot itself (they send no swing). Samurai Armor\'s faster attacks are counted. Like the game, a weapon only reloads while you hold it.')] },
+    { id: 'turret', name: 'Turret Reload', icon: 'aim', cats: ['combat'], desc: 'Turret Gear recharge bar under you, and a reload arc on placed turrets.',
+      on: () => !!(state.turretHatBar || state.turretDots),
+      flip: () => { const v = !(state.turretHatBar || state.turretDots); set('turretHatBar', v); set('turretDots', v); },
+      options: () => [
+        el('div', { class: 'info' }, 'Timed from the shots the server sends you (Turret Gear every 2.5 s, placed turrets every 2.2 s). Only what you can already see firing.'),
+        row('Turret Gear Bar', 'Under your player while you wear the Turret Gear: fills until it can shoot again, green when ready.', toggle('turretHatBar')),
+        row('Placed Turrets', 'An arc on every turret on screen that fills until its next shot.', toggle('turretDots')),
+        row('Colour', '', colorPick('turretColor', '#f0932b'))] },
     { id: 'damage', name: 'Damage Numbers', icon: 'burst', cats: ['combat'], desc: 'Big floating damage and heal numbers.',
       key: 'damageNumbers',
       options: () => [
@@ -659,6 +697,36 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Right-Click Through', 'While Click-Through is off: right-clicks go to the game as if the shop were closed. Left clicks still use the shop.', toggle('shopRightThrough')),
         row('Middle-Click Unequip', 'Middle-click anywhere on your equipped hat or accessory to take it off. While this is on, it is the only way: the Unequip button does nothing.', toggle('shopMiddleUnequip'))] },
 
+    { id: 'structanim', name: 'Structure Animation', icon: 'gauge', cats: ['visual'], desc: 'How fast windmills and spinning spikes turn (only the picture).',
+      key: 'structAnim',
+      options: () => [
+        el('div', { class: 'info' }, 'Only changes how fast they turn on your screen: the server has no turning for them and hits, collisions and gold are not affected. Needs Visuals on. Each kind uses its speed while its switch is on, the game\'s speed while it is off.'),
+        ...spinRow('Windmills', 'Windmill, faster windmill and power mill.', 'spinMills'),
+        ...spinRow('Spinning Spikes', '', 'spinSpikes'),
+        ...spinRow('Turrets', 'In today\'s game turrets don\'t spin: they snap to their target when they fire, so this only matters if the game gives them a spin.', 'spinTurrets'),
+        ...spinRow('Other Structures', 'Anything else the game spins, now or after an update.', 'spinOther')] },
+    { id: 'owners', name: 'Ownership Rings', icon: 'people', cats: ['visual'], desc: 'A ring on placed buildings: yours, your tribe\'s or an enemy\'s.',
+      key: 'ownRings',
+      options: () => [
+        el('div', { class: 'info' }, 'Owners come from the server\'s own data (who placed each building, your tribe and its members), never from names. The game itself does not show who owns a building, so Tribe, Enemies and All show you something the game doesn\'t.'),
+        row('Show', '', choice('ownFilter', [['self', 'Self Only'], ['tribe', 'Teammates / Tribe Only'], ['enemy', 'Enemies Only'], ['all', 'All']])),
+        row('Your Colour', '', colorPick('ownSelfColor', '#8bc34a')),
+        row('Tribe Colour', '', colorPick('ownTribeColor', '#5a9fd4')),
+        row('Enemy Colour', '', colorPick('ownEnemyColor', '#eb4d3d')),
+        row('Opacity', '', slider('ownOpacity', 5, 100, 5, (v) => v + '%'))] },
+    { id: 'hitboxes', name: 'Hitboxes', icon: 'aim', cats: ['visual', 'combat'], desc: 'Collision circles for players, buildings, resources and animals.',
+      key: 'hitboxes',
+      options: () => [
+        el('div', { class: 'info' }, 'Circles at the game\'s own collision sizes (players 35, buildings by size and collision divider, trees and bushes at 0.6 of their size). Only things already on your screen; players under the invisibility hat stay hidden. Exact collision sizes are not something the game draws.'),
+        row('Me', '', toggle('hbSelf')), row('My Colour', '', colorPick('hbSelfColor', '#8bc34a')),
+        row('Tribe', '', toggle('hbTribe')), row('Tribe Colour', '', colorPick('hbTribeColor', '#5a9fd4')),
+        row('Enemies', 'Other players\' collision circles.', toggle('hbEnemy')), row('Enemy Colour', '', colorPick('hbEnemyColor', '#eb4d3d')),
+        row('Players Opacity', '', slider('hbPlayerOpacity', 5, 100, 5, (v) => v + '%')),
+        row('Buildings', '', toggle('hbBuild')), row('Building Colour', '', colorPick('hbBuildColor', '#f0932b')),
+        row('Buildings Opacity', '', slider('hbBuildOpacity', 5, 100, 5, (v) => v + '%')),
+        row('Resources', 'Trees, bushes, cacti, stone and gold.', toggle('hbRes')), row('Resource Colour', '', colorPick('hbResColor', '#ffffff')),
+        row('Animals & Bosses', '', toggle('hbAi')), row('Animal Colour', '', colorPick('hbAiColor', '#ffd84a')),
+        row('Resources & Animals Opacity', '', slider('hbResOpacity', 5, 100, 5, (v) => v + '%'))] },
     { id: 'river', name: 'River Reflections', icon: 'river', cats: ['visual'], desc: 'Animated cloud reflections on the water.',
       key: 'riverReflections',
       options: () => [
@@ -869,6 +937,41 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     return el('div', { style: 'display:flex;gap:6px;align-items:center;width:100%' }, b, reset);
   }
   const keyBinders = [];
+  // The same, for another key setting (Expanded Map hotkey).
+  function keyPick(key, def) {
+    const b = el('button', { class: 'tog keybind' });
+    const paint = () => { b.textContent = binding === b ? 'PRESS A KEY…' : keyName(state[key]).toUpperCase(); b.classList.toggle('on', binding !== b); b.classList.toggle('wait', binding === b); };
+    b.addEventListener('click', () => { binding = binding === b ? null : b; paint(); });
+    b.paint = paint;
+    b.onKey = (code) => { set(key, code); paint(); };
+    paint();
+    const reset = el('button', { class: 'mini', title: 'Back to ' + keyName(def), onclick: () => { binding = null; set(key, def); paint(); } }, 'Reset');
+    return el('div', { style: 'display:flex;gap:6px;align-items:center;width:100%' }, b, reset);
+  }
+  // Building groups as chips (lit = shown); the setting keeps the hidden ones.
+  const BUILD_GROUPS = [['walls', 'Walls'], ['spikes', 'Spikes'], ['mills', 'Mills'], ['mine', 'Mine'], ['traps', 'Traps'], ['boosts', 'Boosters'],
+    ['turrets', 'Turrets'], ['platforms', 'Platforms'], ['pads', 'Healing Pads'], ['spawn', 'Spawn Pad'], ['saplings', 'Saplings'], ['blockers', 'Blockers'], ['teleporters', 'Teleporters']];
+  function groupChips(key) {
+    const chips = el('div', { class: 'chips', style: 'flex-wrap:wrap;justify-content:flex-end' });
+    const off = () => String(state[key] || '').split(',').filter(Boolean);
+    for (const [name, label] of BUILD_GROUPS) {
+      const c = el('button', { class: 'chip' }, label);
+      const paint = () => c.classList.toggle('on', !off().includes(name));
+      c.addEventListener('click', () => {
+        const list = off();
+        const i = list.indexOf(name);
+        if (i >= 0) list.splice(i, 1); else list.push(name);
+        set(key, list.join(','));
+        for (const x of chips.children) x.paint();
+      });
+      c.paint = paint;
+      paint();
+      chips.append(c);
+    }
+    return chips;
+  }
+  // Toggle + speed slider for one kind of structure.
+  const spinRow = (name, sub, k) => [row(name, sub, toggle(k)), row(name + ' Speed', '1.0× = the game\'s own speed, 0 = stopped.', slider(k + 'Speed', 0, 5, 0.1, (v) => v.toFixed(1) + '×'))];
   function setMenuKey(code) {
     menuKey = code;
     set('menuKey', code);
@@ -1005,7 +1108,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
             rebuild();
           } }, 'Reset'))),
         section('HUD',
-          row('Edit HUD Layout', 'Move and resize the Stats box, the Ping / Updates readout and every Keystrokes part. Snaps to the edges, the centre and each other.',
+          row('Edit HUD Layout', 'Move and resize the Stats box, the Ping / Updates readout, Weapon XP, Building Slots and every Keystrokes part. Snaps to the edges, the centre and each other.',
             el('button', { class: 'mini', style: 'width:100%', onclick: editHud }, 'Edit HUD Layout')),
           row('Snap While Editing', 'Edges, centre lines and other modules pull the module into line (hold Alt to place freely).', toggle('hudSnap')),
           row('Reset HUD Layout', 'Puts every module back where it starts.', el('button', { class: 'mini red', style: 'width:100%', onclick: () => set('hudLayout', {}) }, 'Reset'))),
@@ -1324,7 +1427,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       if (e.repeat) return;
       const b = binding;
       binding = null;
-      if (e.code !== 'Escape' && /^[A-Za-z0-9]{1,24}$/.test(e.code)) setMenuKey(e.code);
+      if (e.code !== 'Escape' && /^[A-Za-z0-9]{1,24}$/.test(e.code)) { if (b.onKey) b.onKey(e.code); else setMenuKey(e.code); }
       else b.paint();
       return;
     }

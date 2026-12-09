@@ -36,11 +36,11 @@ module.exports = function focusPage(initial) {
     focusLeaderboard: ['#leaderboard'],
     focusKills: ['#killCounter'],
     focusResources: ['#resDisplay', '#foodDisplay', '#woodDisplay', '#stoneDisplay', '#scoreDisplay'],
-    focusMinimap: ['#mapDisplay'],
+    focusMinimap: ['#mapDisplay', '#mmc-minimap'],
     focusAge: ['#ageText', '#ageBarContainer', '#ageBar'],
     focusItems: ['#actionBar'],
     focusNetStats: ['#pingDisplay', '#fpsDisplay', '#cpsDisplay'],
-    focusClientHud: ['#mmc-stats', '#mmc-net-hud', '#mmks', '.mmks-w'],
+    focusClientHud: ['#mmc-stats', '#mmc-net-hud', '#mmks', '.mmks-w', '#mmc-wxp', '#mmc-builds'],
     focusNotices: ['#noticationDisplay'],
   };
   const DEF = {

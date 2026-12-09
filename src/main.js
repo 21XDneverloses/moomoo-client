@@ -241,6 +241,31 @@ const DEFAULTS = {
   focusClans: true, focusSettings: true, focusChat: true, focusFriends: true, focusAutoGather: true,
   focusShop: true, focusShopHide: false, focusLeaderboard: false, focusLeaderNames: true, focusKills: true, focusResources: false, focusMinimap: true,
   focusAge: false, focusItems: false, focusNetStats: true, focusClientHud: true, focusNotices: true,
+  // HUD MODULES (1.0.26, all live, all off by default; see hudmods.js and
+  // bundle-patch.js 'spin'). They only draw what the server already sent.
+  structAnim: false,      // Structure Animation Speed card
+  spinMills: true, spinMillsSpeed: 1, spinSpikes: true, spinSpikesSpeed: 1,
+  spinTurrets: true, spinTurretsSpeed: 1, spinOther: true, spinOtherSpeed: 1,
+  weaponXp: false,        // Weapon XP card (estimate from gathered resources)
+  wxpMode: 'both',        // 'bar' | 'text' | 'both'
+  wxpColor: '#8bc34a',
+  buildCounts: false,     // Building Slots card
+  bcFormat: 'max',        // 'placed' (12) | 'max' (12 / 30)
+  bcHide: '',             // building groups left off the card (comma list of names)
+  ownRings: false,        // Ownership Rings on placed buildings
+  ownFilter: 'self',      // 'self' | 'tribe' | 'enemy' | 'all'
+  ownSelfColor: '#8bc34a', ownTribeColor: '#5a9fd4', ownEnemyColor: '#eb4d3d', ownOpacity: 60,
+  hitboxes: false,        // Hitboxes card
+  hbSelf: true, hbTribe: true, hbEnemy: false, hbBuild: true, hbRes: false, hbAi: true,
+  hbSelfColor: '#8bc34a', hbTribeColor: '#5a9fd4', hbEnemyColor: '#eb4d3d', hbBuildColor: '#f0932b', hbResColor: '#ffffff', hbAiColor: '#ffd84a',
+  hbPlayerOpacity: 70, hbBuildOpacity: 55, hbResOpacity: 45,
+  turretHatBar: false,    // Turret Gear recharge bar under you
+  turretDots: false,      // reload arc on placed turrets after each shot
+  turretColor: '#f0932b',
+  mapDetail: false,       // biomes, gold ore and bosses on the game's minimap
+  mapBosses: false, mapGold: false,
+  mapExpand: false,       // Expanded Map on a hotkey
+  mapKey: 'KeyM', mapKeyMode: 'hold', mapSize: 70, mapBuild: true, mapBuildHide: '',
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };
@@ -379,7 +404,9 @@ function patchGameScript(url, text) {
   if (!hit) {
     const canvasFx = config.visualsOn !== false;
     const { patchBundle } = require('./bundle-patch');
-    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, shots: canvasFx, keepShots: config.keepShots });
+    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, shots: canvasFx, keepShots: config.keepShots,
+      spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
+      spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed });
     patchedBundles.set(url, hit);
     logLine(`hp-in-canvas ${new URL(url).pathname} ${hit.patched ? 'patched ' + JSON.stringify(hit.applied) : 'not patched (code not found or not the game script)'}`);
   }
@@ -979,6 +1006,46 @@ const PANEL_KEYS = {
   focusItems: { type: 'boolean' },
   focusNetStats: { type: 'boolean' },
   focusClientHud: { type: 'boolean' },
+  structAnim: { type: 'boolean' },
+  spinMills: { type: 'boolean' }, spinSpikes: { type: 'boolean' }, spinTurrets: { type: 'boolean' }, spinOther: { type: 'boolean' },
+  spinMillsSpeed: { type: 'number', min: 0, max: 5 }, spinSpikesSpeed: { type: 'number', min: 0, max: 5 },
+  spinTurretsSpeed: { type: 'number', min: 0, max: 5 }, spinOtherSpeed: { type: 'number', min: 0, max: 5 },
+  weaponXp: { type: 'boolean' },
+  wxpMode: { type: 'string', values: ['bar', 'text', 'both'] },
+  wxpColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  buildCounts: { type: 'boolean' },
+  bcFormat: { type: 'string', values: ['placed', 'max'] },
+  bcHide: { type: 'string', pattern: /^[a-z,]{0,200}$/ },
+  ownRings: { type: 'boolean' },
+  ownFilter: { type: 'string', values: ['self', 'tribe', 'enemy', 'all'] },
+  ownSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  ownTribeColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  ownEnemyColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  ownOpacity: { type: 'number', min: 5, max: 100, int: true },
+  hitboxes: { type: 'boolean' },
+  hbSelf: { type: 'boolean' }, hbTribe: { type: 'boolean' }, hbEnemy: { type: 'boolean' },
+  hbBuild: { type: 'boolean' }, hbRes: { type: 'boolean' }, hbAi: { type: 'boolean' },
+  hbSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  hbTribeColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  hbEnemyColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  hbBuildColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  hbResColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  hbAiColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  hbPlayerOpacity: { type: 'number', min: 5, max: 100, int: true },
+  hbBuildOpacity: { type: 'number', min: 5, max: 100, int: true },
+  hbResOpacity: { type: 'number', min: 5, max: 100, int: true },
+  turretHatBar: { type: 'boolean' },
+  turretDots: { type: 'boolean' },
+  turretColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  mapDetail: { type: 'boolean' },
+  mapBosses: { type: 'boolean' },
+  mapGold: { type: 'boolean' },
+  mapExpand: { type: 'boolean' },
+  mapKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
+  mapKeyMode: { type: 'string', values: ['hold', 'toggle'] },
+  mapSize: { type: 'number', min: 30, max: 95, int: true },
+  mapBuild: { type: 'boolean' },
+  mapBuildHide: { type: 'string', pattern: /^[a-z,]{0,200}$/ },
 };
 // HUD editor positions: only known shapes of plain numbers are kept.
 function cleanLayout(v) {

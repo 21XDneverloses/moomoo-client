@@ -81,6 +81,24 @@ module.exports = function gameDataPage(initial) {
       floating.push({ x, y, value, heal, taken, at: now });
     }
     const speeds = [300, 400, 400, 300, 300, 700, 300, 100, 400, 600, 400, 700, 700, 230, 700, 1500];
+    // ---- 1.0.26: what the HUD modules read (hudmods.js), all from incoming messages ----
+    // Placed objects (buildings and resources) the server has sent us:
+    // sid -> { sid, x, y, dir, scale, type, id (item, or -1 for a resource), owner (sid or -1), shotAt }
+    const objects = new Map();
+    const itemCounts = {};               // building group id -> how many you have placed (the server's count)
+    const tribe = new Set();             // sids in your tribe (setAlliancePlayers)
+    const bosses = new Map();            // last place a boss / treasure was seen: kind name -> { x, y, at, name }
+    // Ranged weapons do not send the attack animation (only melee does), so
+    // their reload starts from the projectile the server sends instead.
+    const PROJ_WEAPON = { 0: 9, 2: 12, 3: 13, 5: 15 };   // projectile type -> weapon id
+    const PROJ_RANGE = { 0: 1000, 1: 700, 2: 1200, 3: 1200, 4: 700, 5: 1400 };
+    const TURRET_HAT = 53;
+    // Weapon XP (estimate): the server adds every resource you gather to the
+    // held weapon's XP; it never sends the XP itself. weaponVariant (sent
+    // for everyone) keeps the estimate inside the right tier.
+    const XP_TIERS = [0, 3000, 7000, 12000, 30000];   // gold, diamond, ruby, emerald (game data: emerald 3e4)
+    const wxp = { xp: {}, hitAt: -1e9, hitWeapon: -1, res: {} };
+    let selfTeam = null, mates = null;
     let stopped = false, player = null, camera = null;
     let lastFrame = performance.now(), frameId, packets = 0, errors = 0;
     let viewport = null;
@@ -106,6 +124,16 @@ module.exports = function gameDataPage(initial) {
       else if (/\.showText\(/.test(text)) kind = 'text';
       else if (/\.splice\(/.test(text) && /\.id\s*==/.test(text)) kind = 'removePlayer';
       else if (/\.inGame|classList\.remove\(["']hud["']\)/.test(text)) kind = 'death';
+      // 1.0.26: buildings, slot counts, tribe, projectiles and turret shots
+      // (see the HUD modules, hudmods.js). Read only, like the rest.
+      else if (/\.addProjectile\(/.test(text)) kind = 'projectile';
+      else if (/\.itemCounts\[[\w$]+\]\s*=/.test(text)) kind = 'itemCount';
+      else if (/\.disableBySid\(/.test(text)) kind = 'objectKilled';
+      else if (/\.removeAllItems\(/.test(text)) kind = 'objectsKilled';
+      else if (/\.add\([\w$]+\[[\w$]+\]/.test(text) && /\{sid:/.test(text)) kind = 'objectsLoad';
+      else if (/gatherWiggle/.test(text) && /\.dir\s*=/.test(text)) kind = 'turretShoot';
+      else if (/\.isOwner\s*=/.test(text) && /\.team\s*=/.test(text)) kind = 'team';
+      else if (/^function\s*[\w$]*\([\w$]+\)\{[\w$]+=[\w$]+(?:,[^{}]*)?\}$/.test(text)) kind = 'assign';
       else if (/\[\w+\]\s*=\s*\w+/.test(text)) kind = 'property';
       classifications.set(fn, kind);
       return kind;
@@ -134,13 +162,18 @@ module.exports = function gameDataPage(initial) {
       const a = args[0], b = args[1];
       if (kind === 'config' && a && Array.isArray(a.animals)) {
         players.clear(); animals.clear(); animalKinds.clear(); floating.length = 0;
+        objects.clear(); tribe.clear(); bosses.clear(); for (const k in itemCounts) delete itemCounts[k];
+        wxp.xp = {}; wxp.res = {}; selfTeam = null; mates = null;
         player = null; camera = null;
         for (const kind of a.animals) if (kind) animalKinds.set(kind.id, kind);
       } else if (kind === 'spawn' && Array.isArray(a) && a.length >= 10) {
         const entity = { id: a[0], sid: a[1], name: a[2], x: a[3], y: a[4], health: a[6], maxHealth: a[7], scale: a[8],
           visible: false, alive: true, isPlayer: true, buildIndex: -1, weapons: [], reloads: {}, reloadAt: now };
         players.set(entity.sid, entity);
-        if (b) { player = entity; camera = { x: entity.x, y: entity.y }; window.__mmcSelfSid = entity.sid; window.__mmcSelf = entity; }
+        if (b) {
+          player = entity; camera = { x: entity.x, y: entity.y }; window.__mmcSelfSid = entity.sid; window.__mmcSelf = entity;
+          wxp.xp = {}; wxp.res = {}; wxp.hitAt = -1e9; entity.team = selfTeam;
+        }
       } else if (kind === 'move' && Array.isArray(a) && Array.isArray(b)) {
         for (let i = 0; i + 3 < a.length; i += 4) {
           const entity = players.get(a[i]);
@@ -150,7 +183,9 @@ module.exports = function gameDataPage(initial) {
           const entity = players.get(b[i]);
           if (!entity) continue;
           tickReload(entity, now);
-          Object.assign(entity, { buildIndex: b[i + 1], weaponIndex: b[i + 2], team: b[i + 4], skinIndex: b[i + 6] });
+          if (entity.skinIndex === TURRET_HAT && b[i + 6] !== TURRET_HAT) entity.hatShotAt = 0;
+          Object.assign(entity, { buildIndex: b[i + 1], weaponIndex: b[i + 2], weaponVariant: b[i + 3], team: b[i + 4], skinIndex: b[i + 6] });
+          if (entity === player) { selfTeam = entity.team; anchorXp(entity.weaponIndex, entity.weaponVariant); }
         }
         for (const sid of args[2] || []) { const entity = players.get(sid); if (entity) entity.visible = false; }
       } else if (kind === 'health') {
@@ -165,12 +200,18 @@ module.exports = function gameDataPage(initial) {
       } else if (kind === 'attack' && Number.isInteger(args[2])) {
         const entity = players.get(a), weapon = args[2];
         if (entity && speeds[weapon]) {
-          tickReload(entity, now);
-          entity.reloads[weapon] = speeds[weapon] * (entity.skinIndex === 20 ? 0.78 : 1);
-          if (!entity.weapons.includes(weapon)) entity.weapons[weapon < 9 ? 0 : 1] = weapon;
+          startReload(entity, weapon, now);
+          if (entity === player && b) { wxp.hitAt = now; wxp.hitWeapon = weapon; }
         }
       } else if (kind === 'property' && player && typeof a === 'string' && ['weapons', 'buildIndex', 'weaponIndex', 'maxHealth', 'skinIndex', 'team'].includes(a)) {
+        if (a === 'buildIndex' || a === 'weaponIndex') tickReload(player, now);
         player[a] = b;
+      } else if (kind === 'property' && player && (a === 'food' || a === 'wood' || a === 'stone' || a === 'points') && Number.isFinite(b)) {
+        // playerValue: a resource went up right after one of your hits = gathered = weapon XP
+        const before = wxp.res[a];
+        wxp.res[a] = b;
+        if (before != null && b > before && now - wxp.hitAt < 250 && wxp.hitWeapon >= 0)
+          wxp.xp[wxp.hitWeapon] = (wxp.xp[wxp.hitWeapon] || 0) + (b - before);
       } else if (kind === 'animals' && Array.isArray(a)) {
         for (let i = 0; i + 7 < a.length; i += 8) {
           let entity = animals.get(a[i]);
@@ -179,11 +220,88 @@ module.exports = function gameDataPage(initial) {
           entity.scale = (kind && kind.scale) || 35; entity.isBoss = !!(kind && kind.boss); entity.diver = !!(kind && kind.diver); entity.state = a[i + 7] || 0;
           entity.maxHealth = (kind && kind.health) || entity.maxHealth;
           move(entity, a[i + 2], a[i + 3], now); entity.health = a[i + 5];
+          const nm = kind && kind.name ? String(kind.name) : '';
+          if (entity.isBoss || /treasure/i.test(nm)) {
+            let bs = bosses.get(nm || ('boss' + a[i + 1]));
+            if (!bs) bosses.set(nm || ('boss' + a[i + 1]), bs = { name: nm || 'Boss', x: 0, y: 0, at: 0, dead: false });
+            bs.x = a[i + 2]; bs.y = a[i + 3]; bs.at = now; bs.dead = !(a[i + 5] > 0);
+          }
         }
         for (const sid of b || []) { const entity = animals.get(sid); if (entity) entity.visible = false; }
       } else if (kind === 'removePlayer') { for (const [sid, entity] of players) if (entity.id === a) players.delete(sid); }
       else if (kind === 'death' && player) { player.alive = false; }
       else if (kind === 'text' && args.slice(0, 3).every(Number.isFinite)) addFloat(a, b, Math.abs(args[2]), args[2] < 0, false, now);
+      else if (kind === 'objectsLoad' && Array.isArray(a) && a.length % 8 === 0) {
+        // [sid, x, y, dir, scale, type, item id, owner sid] per object
+        for (let i = 0; i + 7 < a.length; i += 8) {
+          if (!Number.isFinite(a[i]) || !Number.isFinite(a[i + 1])) continue;
+          const o = objects.get(a[i]) || {};
+          o.sid = a[i]; o.x = a[i + 1]; o.y = a[i + 2]; o.dir = a[i + 3]; o.scale = a[i + 4]; o.type = a[i + 5];
+          o.id = Number.isFinite(a[i + 6]) ? a[i + 6] : -1; o.owner = a[i + 7] >= 0 ? a[i + 7] : -1; o.shotAt = o.shotAt || 0;
+          objects.set(a[i], o);
+        }
+        if (objects.size > 20000) { let n = objects.size - 20000; for (const k of objects.keys()) { if (n-- <= 0) break; objects.delete(k); } }
+      } else if (kind === 'objectKilled') objects.delete(a);
+      else if (kind === 'objectsKilled') { for (const [k, o] of objects) if (o.owner === a) objects.delete(k); }
+      else if (kind === 'itemCount' && Number.isFinite(a) && Number.isFinite(b)) itemCounts[a] = b;
+      else if (kind === 'turretShoot') { const o = objects.get(a); if (o) o.shotAt = now; }
+      else if (kind === 'team' && args.length <= 2) {
+        selfTeam = a == null ? null : a;
+        if (player) player.team = selfTeam;
+        if (selfTeam == null) tribe.clear();
+      } else if (kind === 'assign' && Array.isArray(a) && args.length === 1) {
+        // setAlliancePlayers: [sid, name, sid, name, ...] (the minimap pings, [x, y, ...], are left alone)
+        let pairs = a.length % 2 === 0;
+        for (let i = 0; pairs && i < a.length; i += 2) pairs = Number.isInteger(a[i]) && typeof a[i + 1] === 'string';
+        if (pairs) { tribe.clear(); for (let i = 0; i < a.length; i += 2) tribe.add(a[i]); }
+        else if (a.length % 2 === 0 && a.every(Number.isFinite)) mates = a.slice(0, 200);   // tribe members on the game's minimap
+      } else if (kind === 'projectile' && args.length >= 6 && [a, b, args[2], args[3]].every(Number.isFinite)) onProjectile(a, b, args[2], args[3], args[5], now);
+    }
+    // A weapon was used: its reload starts (attack-speed hats shorten it).
+    // The attack animation and the projectile can both arrive for one shot:
+    // the second within 120 ms is the same shot.
+    function startReload(entity, weapon, now) {
+      tickReload(entity, now);
+      if (!entity.setAt) entity.setAt = {};
+      if (now - (entity.setAt[weapon] || -1e9) < 120) return;
+      entity.setAt[weapon] = now;
+      entity.reloads[weapon] = speeds[weapon] * (entity.skinIndex === 20 ? 0.78 : 1);
+      if (!entity.weapons.includes(weapon)) entity.weapons[weapon < 9 ? 0 : 1] = weapon;
+    }
+    // projectileAdd(x, y, dir, range left, speed, type, layer, sid): the shot
+    // is traced back along its path to where it was fired, and given to the
+    // player there holding the matching ranged weapon (or wearing the Turret
+    // Gear for a turret shot; otherwise it is a placed turret's).
+    function onProjectile(x, y, dir, range, type, now) {
+      const back = Math.max(0, (PROJ_RANGE[type] || range) - range);
+      const ox = x - Math.cos(dir) * back, oy = y - Math.sin(dir) * back;
+      let best = null, bestD = 140;
+      const weapon = PROJ_WEAPON[type];
+      for (const p of players.values()) {
+        if (!p.alive || !p.visible) continue;
+        if (weapon != null ? p.weaponIndex !== weapon : p.skinIndex !== TURRET_HAT) continue;
+        sample(p, now);
+        const d = Math.hypot(p.x - ox, p.y - oy);
+        if (d < bestD) { best = p; bestD = d; }
+      }
+      if (best && weapon != null) { startReload(best, weapon, now); return; }
+      if (best) { best.hatShotAt = now; return; }
+      if (type === 1 || type === 4) {
+        let tb = null, td = 120;
+        for (const o of objects.values()) {
+          if (o.id !== 17) continue;
+          const d = Math.abs(o.x - ox) + Math.abs(o.y - oy);
+          if (d < td) { tb = o; td = d; }
+        }
+        if (tb) tb.shotAt = now;
+      }
+    }
+    // weaponVariant (0 none, 1 gold, 2 diamond, 3 ruby, 4 emerald) for the held weapon
+    function anchorXp(weapon, variant) {
+      if (!Number.isInteger(weapon) || !Number.isInteger(variant) || variant < 0 || variant >= XP_TIERS.length) return;
+      const cur = wxp.xp[weapon] || 0, lo = XP_TIERS[variant], hi = variant + 1 < XP_TIERS.length ? XP_TIERS[variant + 1] - 1 : Infinity;
+      if (cur < lo) wxp.xp[weapon] = lo;
+      else if (cur > hi) wxp.xp[weapon] = hi;
     }
     function dispatchApply(thisArg, args) {
       // The network dispatcher calls decoded handlers with an undefined receiver.
@@ -357,6 +475,21 @@ module.exports = function gameDataPage(initial) {
     hooks.add(onFrame);
     cleanups.push(() => hooks.delete(onFrame));
     frameId = setInterval(() => { const now = performance.now(); if (now - lastHook > 100 && now - lastDraw >= 8) { lastDraw = now; draw(now); } }, 8);
+    // Read-only view for the HUD modules (hudmods.js). They only draw.
+    window[Symbol.for('mmc.gameData')] = {
+      players, animals, objects, itemCounts, tribe, bosses, XP_TIERS, wxp,
+      get self() { return player; },
+      get selfTeam() { return selfTeam; },
+      get mates() { return mates; },
+      get camera() { return camera; },
+      get viewport() { return viewport; },
+      sample,
+      reloadLeft(entity, weapon, now) {
+        if (!entity || !entity.reloads || weapon == null) return 0;
+        const held = weapon === entity.weaponIndex && entity.buildIndex < 0;
+        return Math.max(0, (entity.reloads[weapon] || 0) - (held ? Math.max(0, now - entity.reloadAt) : 0));
+      },
+    };
     const controller = {
       get status() { return { installed: !stopped, packets, players: players.size, hasPlayer: !!player, errors }; },
       dispose() {

@@ -28,6 +28,12 @@
 //          Chat bubbles: window.__mmcHideChat(player, isMe) true = not drawn
 //          (the message still times out as usual). Health bars are not
 //          touched. Applied with the canvas labels (hp / fx).
+//  spin    Structure Animation Speed (1.0.26): the game turns windmills and
+//          spinning spikes by their turnSpeed each frame
+//          (this.turnSpeed&&(this.dir+=this.turnSpeed*dt)); this multiplies
+//          that by window.__mmcSpin(object) (1 = as the game does it). Only
+//          the picture turns: the server has no turning for these and
+//          collisions don't use it. Applied with the canvas labels (hp / fx).
 //
 // These change the game's code. The game checks its own functions and reports
 // changes to its server, which can then stop sending you updates (freeze).
@@ -51,6 +57,7 @@ const NAMES = /(\w+)==(\w+)&&\w+\(\)\?null:\1\.clan\);if\((\w+)\.text!=""\|\|\(\
 const BLUR_FLAG = /window\.onblur=function\(\)\{(\w+)=!1\}/g;
 const CHAT = /(\w+)\.chatCountdown<=0&&\(\1\.chatCountdown=0\);/g;
 const INTERP = /(\w+)\.settle\?1:1\.7,\1\.dt\/170/g;
+const SPIN = /this\.turnSpeed&&\(this\.dir\+=this\.turnSpeed\*([\w$]+)\)/g;
 
 function preamble(o, applied) {
   let s = '(function(){';
@@ -90,15 +97,26 @@ function preamble(o, applied) {
     s += 'window.__mmcKeepShots=' + (o.keepShots === false ? 'false' : 'true') + ';' +
       "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='cfg'&&d.key==='keepShots')window.__mmcKeepShots=!!d.value;});";
   }
+  if (applied.spin) {
+    // window.__mmcSpin(object): the speed multiplier for that structure kind
+    // (Structure Animation Speed card, live). Off = 1 (the game's own speed).
+    const keys = ['structAnim', 'spinMills', 'spinMillsSpeed', 'spinSpikes', 'spinSpikesSpeed', 'spinTurrets', 'spinTurretsSpeed', 'spinOther', 'spinOtherSpeed'];
+    const c = {};
+    for (const k of keys) c[k] = o[k];
+    s += 'var sc=window.__mmcSpinCfg=' + JSON.stringify(c) + ';' +
+      "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='cfg'&&d.key in sc)sc[d.key]=d.value;});" +
+      "var grp=function(n){n=String(n||'');return /windmill|power mill/.test(n)?'Mills':n==='spinning spikes'?'Spikes':n==='turret'?'Turrets':'Other';};" +
+      'window.__mmcSpin=function(o){if(!sc.structAnim)return 1;var g=o.__mmcSg||(o.__mmcSg=grp(o.name));if(!sc["spin"+g])return 1;var v=+sc["spin"+g+"Speed"];return v>=0&&v<=5?v:1;};';
+  }
   if (applied.smooth) {
     s += 'window.__mmcSelfSid=null;window.__mmcWin=260;window.__mmcExt=1.5;';
   }
   return s + '})();\n';
 }
 
-// o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat} }
+// o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names, shots, spin (+ the spin settings) } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat, shots, spin} }
 function patchBundle(text, o) {
-  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, shots: false };
+  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, shots: false, spin: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -187,6 +205,14 @@ function patchBundle(text, o) {
         edits.push([m[0].index + m[0][1].length, F.length, '(' + F + '||window.__mmcKeepShots)']);
         applied.shots = true;
       }
+    }
+  }
+  if (o.spin) {
+    // every copy (the game's own objects, and the sandbox's copy if there is one)
+    const m = [...text.matchAll(SPIN)];
+    if (m.length >= 1 && m.length <= 3) {
+      for (const x of m) edits.push([x.index + x[0].length - 1, 0, '*(window.__mmcSpin?window.__mmcSpin(this):1)']);
+      applied.spin = true;
     }
   }
   if (!edits.length) return { text, patched: false, applied };

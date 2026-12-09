@@ -1,0 +1,55 @@
+// Settings check (no Electron): every setting the menu uses exists in the
+// app's DEFAULTS and PANEL_KEYS, every default passes its own check (so
+// it is saved and handed to the page), and the 1.0.26 HUD modules that
+// show what the game itself doesn't start switched off.
+//   node test/settings-keys-test.js
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+const ui = fs.readFileSync(path.join(__dirname, '../src/settings-ui.js'), 'utf8');
+const slice = (name) => {
+  const i = main.indexOf('const ' + name + ' = {');
+  let d = 0, j = main.indexOf('{', i);
+  for (; j < main.length; j++) { if (main[j] === '{') d++; else if (main[j] === '}' && --d === 0) break; }
+  return main.slice(main.indexOf('{', i), j + 1);
+};
+const IS_WIN10 = false;   // eslint-disable-line no-unused-vars
+const DEFAULTS = eval('(' + slice('DEFAULTS') + ')');
+const PANEL_KEYS = eval('(' + slice('PANEL_KEYS') + ')');
+let fails = 0;
+const ok = (c, m) => { if (!c) { console.log('FAIL ' + m); fails++; } };
+const valid = (key, value) => {
+  const spec = PANEL_KEYS[key];
+  if (!spec || typeof value !== spec.type) return false;
+  if (spec.values && !spec.values.includes(value)) return false;
+  if (spec.pattern && !spec.pattern.test(value)) return false;
+  if (spec.type === 'number' && (!Number.isFinite(value) || value < spec.min || value > spec.max)) return false;
+  return true;
+};
+// every control in the menu works on a known setting
+const used = new Set();
+for (const m of ui.matchAll(/(?<![.\w])(?:toggle|slider|choice|colorPick|keyPick|groupChips)\('([a-zA-Z0-9]+)'/g)) used.add(m[1]);
+for (const m of ui.matchAll(/spinRow\('[^']*', '[^']*', '([a-zA-Z]+)'\)/g)) { used.add(m[1]); used.add(m[1] + 'Speed'); }
+for (const m of ui.matchAll(/\bkey: '([a-zA-Z0-9]+)'/g)) used.add(m[1]);
+for (const k of used) {
+  if (['statsBox', 'menuKey', 'hudLayout', 'zoom'].includes(k)) continue;
+  ok(k in PANEL_KEYS, 'menu setting ' + k + ' missing from PANEL_KEYS');
+  ok(k in DEFAULTS, 'menu setting ' + k + ' missing from DEFAULTS');
+}
+const NEW = ['structAnim', 'spinMills', 'spinMillsSpeed', 'spinSpikes', 'spinSpikesSpeed', 'spinTurrets', 'spinTurretsSpeed', 'spinOther', 'spinOtherSpeed',
+  'weaponXp', 'wxpMode', 'wxpColor', 'buildCounts', 'bcFormat', 'bcHide', 'ownRings', 'ownFilter', 'ownSelfColor', 'ownTribeColor', 'ownEnemyColor', 'ownOpacity',
+  'hitboxes', 'hbSelf', 'hbTribe', 'hbEnemy', 'hbBuild', 'hbRes', 'hbAi', 'hbSelfColor', 'hbTribeColor', 'hbEnemyColor', 'hbBuildColor', 'hbResColor', 'hbAiColor',
+  'hbPlayerOpacity', 'hbBuildOpacity', 'hbResOpacity', 'turretHatBar', 'turretDots', 'turretColor', 'mapDetail', 'mapBosses', 'mapGold', 'mapExpand', 'mapKey',
+  'mapKeyMode', 'mapSize', 'mapBuild', 'mapBuildHide'];
+for (const k of NEW) ok(valid(k, DEFAULTS[k]), 'default of ' + k + ' (' + JSON.stringify(DEFAULTS[k]) + ') fails its own check, so it would not save');
+// off by default: every module, and every part that shows what the game doesn't
+for (const k of ['structAnim', 'weaponXp', 'buildCounts', 'ownRings', 'hitboxes', 'hbEnemy', 'turretHatBar', 'turretDots', 'mapDetail', 'mapBosses', 'mapGold', 'mapExpand'])
+  ok(DEFAULTS[k] === false, k + ' must start off');
+ok(DEFAULTS.ownFilter === 'self', 'Ownership Rings start at Self Only');
+// bad values are refused
+ok(!valid('bcHide', 'walls;rm'), 'bcHide refuses anything but names and commas');
+ok(!valid('spinMillsSpeed', 9), 'speed above 5x refused');
+ok(!valid('mapKey', 'Key M'), 'map key must be a key code');
+console.log(fails ? fails + ' FAILED' : 'settings: ' + used.size + ' menu settings checked, ' + NEW.length + ' new defaults valid');
+process.exit(fails ? 1 : 0);

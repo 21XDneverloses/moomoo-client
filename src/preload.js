@@ -772,6 +772,10 @@ if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./shop'), ar
 // off live; with all three off it only passes calls through. Plain Mode (and
 // Visuals off) leave it out entirely.
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./gamedata'), args: [config] });
+// HUD modules (1.0.26: Weapon XP, Building Slots, Ownership Rings, Hitboxes,
+// Turret Reload, Detailed / Expanded Map). They only draw what gamedata.js
+// reads; every one is a live setting, all off by default.
+if (G.visuals) contextBridge.executeInMainWorld({ func: require('./hudmods'), args: [config] });
 
 // A setting changed in the panel: hand it to the page so it applies live.
 ipcRenderer.on('mmc:cfg', (_e, key, value) => {

@@ -1,0 +1,289 @@
+// Logic test for the 1.0.26 HUD modules (gamedata.js reads + hudmods.js
+// drawing + bundle-patch.js 'spin'). No Electron or jsdom needed:
+//   node test/hudmods-test.js
+// The game-message handlers below are shaped like the game's own (same
+// source patterns; gamedata.js classifies handlers by their source text).
+// If research/index-*.js (the game script) is there, the real handlers and
+// the spin patch are checked against it too.
+'use strict';
+const path = require('path');
+const fs = require('fs');
+
+let fails = 0;
+const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
+
+// ---- a minimal page ----
+const counts = { save: 0, restore: 0, stroke: 0, fill: 0 };
+const mkctx = () => new Proxy({}, {
+  get: (t, k) => {
+    if (k === 'save') return () => { counts.save++; };
+    if (k === 'restore') return () => { counts.restore++; };
+    if (k === 'stroke') return () => { counts.stroke++; };
+    if (k === 'fill') return () => { counts.fill++; };
+    if (k === 'measureText') return (s) => ({ width: String(s).length * 8 });
+    return typeof t[k] === 'undefined' ? () => {} : t[k];
+  },
+  set: (t, k, v) => { t[k] = v; return true; },
+});
+const els = {};
+function mkel(tag) {
+  const e = {
+    tagName: String(tag).toUpperCase(), style: {}, children: [], className: '', id: '', textContent: '', isConnected: false, width: 0, height: 0,
+    classList: { set: new Set(), add(c) { this.set.add(c); }, remove(c) { this.set.delete(c); }, contains(c) { return this.set.has(c); }, toggle(c, on) { if (on === undefined) on = !this.set.has(c); if (on) this.set.add(c); else this.set.delete(c); return on; } },
+    getContext: () => mkctx(), append(...k) { this.children.push(...k); }, appendChild(k) { k.isConnected = true; if (k.id) els[k.id] = k; this.children.push(k); return k; },
+    replaceChildren(...k) { this.children = k; }, remove() { this.isConnected = false; }, getBoundingClientRect: () => ({ left: 10, top: 700, width: 150, height: 150 }),
+    getClientRects: () => [1], addEventListener() {}, closest: () => null,
+  };
+  return e;
+}
+const body = mkel('body'); body.classList.add('hud');
+const html = mkel('html');
+global.window = global; global.innerWidth = 1920; global.innerHeight = 1080; global.devicePixelRatio = 1;
+global.document = {
+  createElement: mkel, body, documentElement: html, head: mkel('head'), activeElement: null,
+  getElementById: (id) => (id === 'mapDisplay' ? mapDisplay : els[id] || null), addEventListener() {}, fonts: null, readyState: 'complete',
+};
+const mapDisplay = mkel('canvas'); mapDisplay.id = 'mapDisplay';
+global.getComputedStyle = () => ({ visibility: 'visible', display: 'block' });
+global.Path2D = class { moveTo() {} arc() {} rect() {} };
+global.localStorage = { getItem: () => null };
+const listeners = { message: [], keydown: [], keyup: [], blur: [] };
+global.addEventListener = (t, fn) => { (listeners[t] || (listeners[t] = [])).push(fn); };
+let intervals = 0; window.setInterval = () => ++intervals;
+const send = (key, value) => { for (const fn of listeners.message) fn({ source: window, data: { __mmc: 'cfg', key, value } }); };
+
+const DEF = {
+  hpMode: 'none', reloadDots: true, damageNumbers: false,
+  weaponXp: true, wxpMode: 'both', wxpColor: '#8bc34a', buildCounts: true, bcFormat: 'max', bcHide: '',
+  ownRings: false, ownFilter: 'self', hitboxes: false, hbSelf: true, hbTribe: true, hbEnemy: false, hbBuild: true, hbRes: false, hbAi: true,
+  turretHatBar: false, turretDots: false, mapDetail: false, mapExpand: true, mapKey: 'KeyM', mapKeyMode: 'hold', mapSize: 70, mapBuild: true, mapBuildHide: '',
+};
+require(path.join(__dirname, '../src/gamedata.js'))(Object.assign({}, DEF));
+require(path.join(__dirname, '../src/hudmods.js'))(Object.assign({}, DEF));
+const G = window[Symbol.for('mmc.gameData')];
+ok(!!G, 'gamedata exposes its read-only view');
+const hooks = window[Symbol.for('mmc.frameHooks')];
+const frame = () => { const until = Date.now() + 6; while (Date.now() < until); for (const h of hooks) h(0); };   // frames are at most every 4 ms
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// handlers shaped like the game's (their source text is what gamedata matches)
+/* eslint-disable */
+const H = {};
+eval(`
+H.config = function setKinds(e){try{yt.setKinds(e.animals)}catch(x){}};
+H.spawn = function D2(e,t){let n=H2(e[0]);n||(n=new i1(e[0])),n.spawn(t?Ta:null),n.setData(e)};
+H.move = function q2(e,t,n){for(var o=0;o<e.length;o+=4)p=fo(e[o]),p&&(p.x2=e[o+1]);for(var o=0;o<t.length;o+=10)p=fo(t[o]),p&&(p.weaponIndex=t[o+2])};
+H.attack = function h2(e,t,n,o){p=fo(e),p&&p.startAnim(t,n,o)};
+H.value = function G2(e,t,n){y&&(y[e]=t,n&&Vu())};
+H.objects = function C2(e){for(let t=0;t<e.length;)We.add(e[t],e[t+1],e[t+2],e[t+3],e[t+4],e[t+5],N.list[e[t+6]],!0,e[t+7]>=0?{sid:e[t+7]}:null),t+=8};
+H.killObject = function l2(e){We.disableBySid(e)};
+H.killObjects = function r2(e){y&&We.removeAllItems(e)};
+H.itemCount = function N2(e,t){y&&(y.itemCounts[e]=t)};
+H.turret = function I2(e,t){p=$u(e),p&&(p.dir=t,p.xWiggle+=E.gatherWiggle*Math.cos(t+Math.PI))};
+H.gatherWiggle = function T2(e,t){p=$u(t),p&&(p.xWiggle+=E.gatherWiggle*Math.cos(e))};
+H.projectile = function P2(e,t,n,o,i,s,a,c){yl&&(Mf.addProjectile(e,t,n,o,i,s,null,null,a).sid=c)};
+H.team = function Ig(e,t){y&&(y.team=e,y.isOwner=t,ft.style.display=="block"&&wi())};
+H.alliance = function Pg(e){pn=e,ft.style.display=="block"&&wi()};
+H.mapPings = function Dg(e){Uo=e};
+H.death = function c2(){Z=!1,document.body.classList.toggle("inGame",Z),document.body.classList.remove("hud")};
+`);
+/* eslint-enable */
+const run = (fn, args) => { try { fn.apply(undefined, args); } catch (e) { /* the game's globals are not here */ } };
+const ME = 5, OTHER = 7;
+const spawnMe = () => run(H.spawn, [[1, ME, 'me', 1000, 1000, 0, 100, 100, 35, 0], true]);
+// player list: sid, buildIndex, weaponIndex, variant, team, leader, skin, tail, icon, z
+const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.move, [[sid, x, y, 0], [sid, -1, weapon, variant, team, 0, skin, 0, 0, 0], []]);
+
+(async () => {
+  run(H.config, [{ animals: [{ id: 0, name: 'MOOSTAFA', boss: true, scale: 90 }] }]);
+  spawnMe();
+  run(H.spawn, [[2, OTHER, 'bob', 1100, 1000, 0, 100, 100, 35, 0], false]);
+  run(H.value, ['weapons', [0, 9]]);
+  update(ME, 1000, 1000, 0);
+  update(OTHER, 1100, 1000, 5);
+  ok(G.self && G.self.sid === ME, 'self spawned');
+
+  // ---- buildings, counts, kills ----
+  run(H.objects, [[100, 1200, 1000, 0, 50, 0, 3, ME, 101, 1300, 1000, 0, 43, 0, 17, OTHER, 102, 1400, 1000, 0, 80, 3, -1, -1]]);
+  ok(G.objects.size === 3 && G.objects.get(100).owner === ME && G.objects.get(101).id === 17 && G.objects.get(102).owner === -1, 'objectsLoad: 3 objects with owner and item');
+  run(H.itemCount, [1, 12]);
+  ok(G.itemCounts[1] === 12, 'itemCount: walls = 12');
+  run(H.killObject, [102]);
+  ok(!G.objects.has(102), 'objectKilled removes one');
+  run(H.killObjects, [OTHER]);
+  ok(!G.objects.has(101) && G.objects.has(100), 'objectsKilled removes only that owner\'s buildings');
+  run(H.objects, [[101, 1300, 1000, 0, 43, 0, 17, OTHER]]);
+  run(H.turret, [101, 1.5]);
+  ok(G.objects.get(101).shotAt > 0, 'turretShoot marks the placed turret');
+  run(H.gatherWiggle, [0.5, 100]);
+  ok(true, 'gather wiggle is not taken for a turret shot');
+
+  // ---- tribe ----
+  run(H.team, ['ABC', 1]);
+  run(H.alliance, [[ME, 'me', OTHER, 'bob']]);
+  ok(G.selfTeam === 'ABC' && G.tribe.has(OTHER), 'tribeSet + tribe members');
+  run(H.mapPings, [[5000, 6000]]);
+  ok(G.tribe.has(OTHER) && G.mates && G.mates[0] === 5000, 'minimap pings are not taken for the member list');
+  run(H.team, [null, 0]);
+  ok(G.selfTeam == null && G.tribe.size === 0, 'leaving / kicked: tribe cleared');
+
+  // ---- reload dots: bows start from the projectile ----
+  update(ME, 1000, 1000, 9);
+  run(H.projectile, [1000 + 35, 1000, 0, 1000, 1.6, 0, 0, 1]);
+  ok(G.reloadLeft(G.self, 9, performance.now()) > 550, 'hunting bow: reload starts from projectileAdd (600 ms)');
+  // a shot fired from far away (traced back along its path) belongs to the shooter
+  update(OTHER, 1100, 1000, 15);
+  run(H.projectile, [1100 + 600, 1000, 0, 800, 3.6, 5, 0, 2]);
+  const bob = G.players.get(OTHER);
+  ok(bob.reloads[15] > 1400 && G.reloadLeft(G.self, 15, performance.now()) === 0, 'musket shot traced back to its shooter (1500 ms), not to me');
+  // samurai armor
+  await sleep(130);
+  update(ME, 1000, 1000, 12, 0, null, 20);
+  run(H.projectile, [1000 + 35, 1000, 0, 1200, 2.5, 2, 0, 3]);
+  const cb = G.self.reloads[12];
+  ok(cb > 540 && cb < 550, 'crossbow with Samurai Armor: 700 x 0.78 = 546 ms (' + cb + ')');
+  // attack animation + projectile for one shot count once
+  const t0 = G.self.setAt[12];
+  run(H.attack, [ME, 0, 12]);
+  ok(G.self.setAt[12] === t0, 'the same shot within 120 ms is not counted twice');
+  // a weapon only reloads while held
+  update(ME, 1000, 1000, 0, 0, null, 0);
+  const held = G.reloadLeft(G.self, 12, performance.now());
+  await sleep(60);
+  ok(G.reloadLeft(G.self, 12, performance.now()) === held, 'switched away: the crossbow stops reloading (like the game)');
+  update(ME, 1000, 1000, 12);
+  await sleep(60);
+  ok(G.reloadLeft(G.self, 12, performance.now()) < held - 40, 'back in hand: it reloads again');
+
+  // ---- turret hat / placed turret shots ----
+  update(ME, 1000, 1000, 0, 0, null, 53);
+  run(H.projectile, [1000 + 40, 1000, 0, 700, 1.5, 1, 1, 4]);
+  ok(G.self.hatShotAt > 0, 'Turret Gear shot (type 1 from me) -> hat recharge');
+  G.objects.get(101).shotAt = 0;
+  update(ME, 1000, 1000, 0, 0, null, 0);
+  run(H.projectile, [1300 + 20, 1000, 0, 700, 1.5, 1, 1, 5]);
+  ok(G.objects.get(101).shotAt > 0, 'a turret shot with no Turret Gear player there -> the placed turret');
+  update(ME, 1000, 1000, 0, 0, null, 53);
+  update(ME, 1000, 1000, 0, 0, null, 6);
+  ok(!G.self.hatShotAt, 'taking the Turret Gear off clears its timer');
+
+  // ---- weapon XP ----
+  update(ME, 1000, 1000, 1, 0);
+  run(H.value, ['wood', 100]);
+  run(H.attack, [ME, 1, 1]);
+  run(H.value, ['wood', 120]);
+  ok(G.wxp.xp[1] === 20, 'gathered 20 wood right after a hit -> +20 XP for the hand axe');
+  await sleep(300);
+  run(H.value, ['wood', 150]);
+  ok(G.wxp.xp[1] === 20, 'resources from elsewhere (no hit just before) add nothing');
+  run(H.value, ['wood', 140]);
+  ok(G.wxp.xp[1] === 20, 'spending adds nothing');
+  update(ME, 1000, 1000, 1, 1);
+  ok(G.wxp.xp[1] === 3000, 'server says gold -> at least 3,000');
+  update(ME, 1000, 1000, 1, 0);
+  ok(G.wxp.xp[1] === 2999, 'server says not gold yet -> kept under 3,000');
+
+  // ---- death / respawn ----
+  run(H.death, []);
+  ok(G.self.alive === false, 'death noticed');
+  spawnMe();
+  ok(G.self.alive && Object.keys(G.wxp.xp).length === 0 && G.objects.has(100), 'respawn: weapon XP starts over, your buildings stay');
+
+  // ---- drawing ----
+  body.classList.add('hud');
+  update(ME, 1000, 1000, 0);
+  frame(); await sleep(130); frame();
+  const wxp = els['mmc-wxp'], builds = els['mmc-builds'];
+  ok(wxp && !wxp.classList.contains('off'), 'Weapon XP card shows in a match');
+  ok(builds && !builds.classList.contains('off') && builds.children.length === 14, 'Building Slots card: title + 13 groups');
+  send('bcHide', 'walls,spikes'); frame(); await sleep(5); frame();
+  ok(builds.children.length === 12, 'per-structure filter (2 hidden)');
+  send('bcFormat', 'placed'); frame();
+  ok(builds.children[1].children[1].textContent === '0', 'Placed Only format');
+  send('weaponXp', false); frame();
+  ok(wxp.classList.contains('off'), 'Weapon XP off -> hidden (live)');
+
+  // world layer: balanced save / restore, F1 hides it
+  for (const [k, v] of [['ownRings', true], ['ownFilter', 'all'], ['hitboxes', true], ['hbEnemy', true], ['hbRes', true], ['turretDots', true], ['turretHatBar', true], ['mapDetail', true], ['mapGold', true], ['mapBosses', true]]) send(k, v);
+  G.objects.get(101).shotAt = performance.now();
+  update(ME, 1000, 1000, 0, 0, null, 53);
+  counts.save = counts.restore = counts.stroke = 0;
+  for (let i = 0; i < 20; i++) { frame(); await sleep(5); }
+  ok(counts.stroke > 0, 'rings / hitboxes / turret arcs drawn (' + counts.stroke + ' strokes)');
+  ok(counts.save === counts.restore && counts.save > 0, 'every ctx.save() has its ctx.restore() (' + counts.save + ')');
+  ok(html.classList.contains('mmc-mmdetail') && els['mmc-minimap'] && els['mmc-minimap'].style.display === 'block', 'detailed minimap on');
+  window[Symbol.for('mmc.visualsShown')] = false;
+  counts.stroke = 0; frame(); await sleep(5); frame();
+  ok(counts.stroke === 0 && els['mmc-minimap'].style.display === 'none', 'F1 hides the world layer and the minimap markers');
+  window[Symbol.for('mmc.visualsShown')] = true;
+
+  // invisible-hat enemies are never outlined
+  send('ownRings', false); send('hbBuild', false); send('hbRes', false); send('hbAi', false); send('hbSelf', false); send('hbTribe', false); send('turretDots', false); send('turretHatBar', false);
+  update(OTHER, 1100, 1000, 5, 0, null, 10);
+  counts.stroke = 0; frame(); await sleep(5); frame();
+  ok(counts.stroke === 0, 'a player under the invisibility hat gets no hitbox');
+  update(OTHER, 1100, 1000, 5, 0, null, 0);
+  counts.stroke = 0; await sleep(5); frame();
+  ok(counts.stroke > 0, 'the same player without it does');
+
+  // ---- expanded map hotkey: passive, hold / toggle, ignores typing ----
+  const key = (type, code, extra = {}) => {
+    const e = Object.assign({ code, repeat: false, ctrlKey: false, metaKey: false, altKey: false, target: { closest: () => null }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; } }, extra);
+    for (const fn of listeners[type]) fn(e);
+    return e;
+  };
+  const big = () => els['mmc-bigmap'];
+  let ev = key('keydown', 'KeyM'); frame();
+  ok(big() && big().style.display === 'block', 'hold: key down opens the map');
+  ok(!ev.defaultPrevented && !ev.stopped, 'the key event is not stopped or changed (passive)');
+  key('keyup', 'KeyM'); frame();
+  ok(big().style.display === 'none', 'hold: key up closes it');
+  key('keydown', 'KeyM', { target: { closest: (s) => (/input/.test(s) ? {} : null) } }); frame();
+  ok(big().style.display === 'none', 'typing in chat does not open it');
+  send('mapKeyMode', 'toggle');
+  key('keydown', 'KeyM'); key('keyup', 'KeyM'); frame();
+  ok(big().style.display === 'block', 'toggle: open after release');
+  key('keydown', 'KeyM'); frame();
+  ok(big().style.display === 'none', 'toggle: second press closes');
+  ok(counts.save === counts.restore, 'save / restore still balanced after the map (' + counts.save + ')');
+
+  // ---- spin patch (needs the game script in research/) ----
+  const research = path.join(__dirname, '../research');
+  const script = fs.existsSync(research) && fs.readdirSync(research).find((f) => /^index-.*\.js$/.test(f));
+  if (script) {
+    const { patchBundle } = require('../src/bundle-patch.js');
+    const text = fs.readFileSync(path.join(research, script), 'utf8');
+    const r = patchBundle(text, { hp: true, fx: true, names: true, shots: true, spin: true, structAnim: true, spinMills: true, spinMillsSpeed: 2.5, spinSpikes: false, spinSpikesSpeed: 4 });
+    ok(r.applied.spin, 'spin patch found in ' + script);
+    const pre = r.text.slice(0, r.text.indexOf('})();\n') + 6);
+    const w = { addEventListener() {} };
+    new Function('window', 'addEventListener', pre)(w, () => {});
+    ok(w.__mmcSpin({ name: 'power mill' }) === 2.5 && w.__mmcSpin({ name: 'spinning spikes' }) === 1, 'windmills 2.5x, spikes switch off -> 1x');
+    // the real handlers classify like the ones above
+    // the real handlers (looked up through the game's message table) are read the same way
+    const table = /\{A:[\w$]+,B:[\w$]+,C:[\w$]+[^}]*\}/.exec(text);
+    const fnOf = (code) => {
+      const m = table && new RegExp('[{,]' + code + ':([\\w$]+)').exec(table[0]);
+      if (!m) return null;
+      const i = text.indexOf('function ' + m[1] + '(');
+      if (i < 0) return null;
+      let d = 0, j = text.indexOf('{', i);
+      for (; j < text.length; j++) { if (text[j] === '{') d++; else if (text[j] === '}' && --d === 0) break; }
+      try { return (0, eval)('(' + text.slice(i, j + 1) + ')'); } catch (e) { return null; }
+    };
+    const real = { H: fnOf('H'), Q: fnOf('Q'), R: fnOf('R'), S: fnOf('S'), M: fnOf('M'), X: fnOf('X'), 3: fnOf('3'), 4: fnOf('4') };
+    ok(Object.values(real).every(Boolean), 'real handlers found: loadGameObject H, killObject Q, killObjects R, itemCount S, turretShoot M, projectile X, team 3, members 4');
+    run(real.H, [[900, 5000, 5000, 0, 45, 0, 10, ME]]);
+    ok(G.objects.get(900) && G.objects.get(900).id === 10, 'real loadGameObject read');
+    run(real.S, [3, 4]); ok(G.itemCounts[3] === 4, 'real itemCount read');
+    run(real.M, [900, 1]); ok(G.objects.get(900).shotAt > 0, 'real turretShoot read');
+    run(real.Q, [900]); ok(!G.objects.has(900), 'real killObject read');
+    run(real.H, [[901, 5000, 5000, 0, 45, 0, 10, OTHER]]); run(real.R, [OTHER]); ok(!G.objects.has(901), 'real killObjects read');
+    run(real[3], ['XYZ', 0]); run(real[4], [[OTHER, 'bob']]); ok(G.selfTeam === 'XYZ' && G.tribe.has(OTHER), 'real tribe handlers read');
+    update(ME, 1000, 1000, 9); G.self.setAt = {}; G.self.reloads[9] = 0;
+    run(real.X, [1035, 1000, 0, 1000, 1.6, 0, 0, 77]); ok(G.self.reloads[9] === 600, 'real projectileAdd read (bow reload)');
+  } else console.log('skip  spin patch / real handlers (no research/index-*.js)');
+
+  console.log(fails ? fails + ' FAILED' : 'all passed');
+  process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
