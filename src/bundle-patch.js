@@ -110,13 +110,15 @@ function preamble(o, applied) {
   if (applied.spin) {
     // window.__mmcSpin(object): the speed multiplier for that structure kind
     // (Structure Animation Speed card, live). Off = 1 (the game's own speed).
+    // The game reuses object slots (a broken spike's slot can become a windmill),
+    // so the group is looked up again whenever the object's name changes.
     const keys = ['structAnim', 'spinMills', 'spinMillsSpeed', 'spinSpikes', 'spinSpikesSpeed', 'spinTurrets', 'spinTurretsSpeed', 'spinOther', 'spinOtherSpeed'];
     const c = {};
     for (const k of keys) c[k] = o[k];
     s += 'var sc=window.__mmcSpinCfg=' + JSON.stringify(c) + ';' +
       "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='cfg'&&d.key in sc)sc[d.key]=d.value;});" +
       "var grp=function(n){n=String(n||'');return /windmill|power mill/.test(n)?'Mills':n==='spinning spikes'?'Spikes':n==='turret'?'Turrets':'Other';};" +
-      'window.__mmcSpin=function(o){if(!sc.structAnim)return 1;var g=o.__mmcSg||(o.__mmcSg=grp(o.name));if(!sc["spin"+g])return 1;var v=+sc["spin"+g+"Speed"];return v>=0&&v<=5?v:1;};';
+      'window.__mmcSpin=function(o){if(!sc.structAnim)return 1;var g=o.__mmcSn===o.name?o.__mmcSg:(o.__mmcSn=o.name,o.__mmcSg=grp(o.name));if(!sc["spin"+g])return 1;var v=+sc["spin"+g+"Speed"];return v>=0&&v<=5?v:1;};';
   }
   if (applied.world) s += 'window.__mmcWorldHooked=true;';
   if (applied.smooth) {

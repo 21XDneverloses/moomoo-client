@@ -335,6 +335,8 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
     const w = { addEventListener() {} };
     new Function('window', 'addEventListener', pre)(w, () => {});
     ok(w.__mmcSpin({ name: 'power mill' }) === 2.5 && w.__mmcSpin({ name: 'spinning spikes' }) === 1, 'windmills 2.5x, spikes switch off -> 1x');
+    const reused = { name: 'spinning spikes' }; w.__mmcSpinCfg.spinSpikes = true; w.__mmcSpin(reused); reused.name = 'windmill';
+    ok(w.__mmcSpin(reused) === 2.5, 'a reused spike slot that is now a windmill follows the windmill speed');
     // the real handlers classify like the ones above
     // the real handlers (looked up through the game's message table) are read the same way
     const table = /\{A:[\w$]+,B:[\w$]+,C:[\w$]+[^}]*\}/.exec(text);
