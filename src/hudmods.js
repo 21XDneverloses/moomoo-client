@@ -282,11 +282,16 @@ module.exports = function hudModsPage(initial) {
     15: 50, 16: 45, 17: 43, 18: 43, 19: 45, 20: 45, 21: 45, 22: 45 };
   const ITEM_PLACE = { 10: 5, 11: 5, 12: 5, 13: 0, 14: -15 };   // others -5
   // Your aim, as the game works it out (angle from the screen centre to the
-  // mouse). Read only, after the game and the shop's aim lock had the move.
+  // mouse, from clientX / clientY and the window size). Read only. Capture
+  // phase: the game's own canvas mousemove handler stops propagation, so a
+  // bubbling window listener would never hear a move.
   let aimDir = null, heldDir = null;
-  window.addEventListener('mousemove', (e) => {
+  const readAim = (e) => {
+    if (typeof e.clientX !== 'number') return;
     aimDir = Math.atan2(e.clientY - window.innerHeight / 2, e.clientX - window.innerWidth / 2);
-  }, { passive: true });
+  };
+  window.addEventListener('mousemove', readAim, { capture: true, passive: true });
+  window.addEventListener('pointermove', readAim, { capture: true, passive: true });
   function heldSpot(p) {
     const id = p.buildIndex;
     if (!Number.isInteger(id) || !ITEM_SIZE[id]) return null;

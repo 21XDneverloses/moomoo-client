@@ -49,7 +49,8 @@ global.Path2D = class { constructor() { this.arcs = []; Path2D.all.push(this); }
 Path2D.all = [];
 global.localStorage = { getItem: () => null };
 const listeners = { message: [], keydown: [], keyup: [], blur: [] };
-global.addEventListener = (t, fn) => { (listeners[t] || (listeners[t] = [])).push(fn); };
+const listenOpts = {};
+global.addEventListener = (t, fn, o) => { (listeners[t] || (listeners[t] = [])).push(fn); (listenOpts[t] || (listenOpts[t] = [])).push(o); };
 let intervals = 0; window.setInterval = () => ++intervals;
 const send = (key, value) => { for (const fn of listeners.message) fn({ source: window, data: { __mmc: 'cfg', key, value } }); };
 
@@ -298,6 +299,7 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   ok(gl.stack === 0, 'game renderer: its save / restore stack is left balanced');
   // held structure: its hitbox where the game would place it (centre + 35 + size + offset along the aim)
   send('hbHeld', true);
+  ok((listenOpts.mousemove || []).some((o) => o && o.capture === true), 'held: aim is read in the capture phase (the game stops mousemove propagation)');
   const gMe = { sid: ME, x: 1500, y: 1700, scale: 35, visible: true, health: 100, team: null, skinIndex: 0, buildIndex: 6, dir: 0 };
   for (const fn of listeners.mousemove || []) fn({ clientX: 960, clientY: 1080 });   // aim straight down
   const heldGl = () => { gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {}); return gl.calls.filter((c) => c[0] === 'circle'); };
