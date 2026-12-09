@@ -634,11 +634,22 @@ module.exports = function hudModsPage(initial) {
     bigAt = 0;
     if (!v) big.style.display = 'none';
   }
+  // Typing a chat message (or in any text box, or the mod menu) never opens the map.
+  const TEXT = 'input,textarea,select,[contenteditable=""],[contenteditable="true"]';
+  const shown = (id) => {
+    const n = document.getElementById(id);
+    if (!n) return false;
+    if (n.style.display === 'none') return false;
+    if (n.style.display) return true;
+    return getComputedStyle(n).display !== 'none';
+  };
   const typing = (e) => {
-    const t = e.target;
-    if (t && t.closest && t.closest('input,textarea,select,[contenteditable="true"]')) return true;
+    const t = (e.composedPath && e.composedPath()[0]) || e.target;
+    if (t && t.closest && (t.closest(TEXT) || t.closest('#mmc-settings-host'))) return true;
     const a = document.activeElement;
-    return !!(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable));
+    if (a && a.closest && (a.closest(TEXT) || a.closest('#mmc-settings-host'))) return true;
+    if (a && a.isContentEditable) return true;
+    return shown('chatHolder');   // the game's chat box is open
   };
   // Passive: the key still reaches the game; nothing is prevented or sent.
   window.addEventListener('keydown', (e) => {

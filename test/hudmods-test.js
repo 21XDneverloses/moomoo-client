@@ -389,6 +389,15 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   ok(big().style.display === 'none', 'hold: key up closes it');
   key('keydown', 'KeyM', { target: { closest: (s) => (/input/.test(s) ? {} : null) } }); frame();
   ok(big().style.display === 'none', 'typing in chat does not open it');
+  els.chatHolder = { style: { display: 'block' } };
+  key('keydown', 'KeyM'); frame();
+  ok(big().style.display === 'none', 'chat box open: typing M in a message does not open it');
+  els.chatHolder.style.display = 'none';
+  key('keydown', 'KeyM', { target: { closest: (s) => (s === '#mmc-settings-host' ? {} : null) } }); frame();
+  ok(big().style.display === 'none', 'typing in the mod menu does not open it');
+  key('keydown', 'KeyM'); frame();
+  ok(big().style.display === 'block', 'chat closed again: the key opens it');
+  key('keyup', 'KeyM'); frame();
   send('mapKeyMode', 'toggle');
   key('keydown', 'KeyM'); key('keyup', 'KeyM'); frame();
   ok(big().style.display === 'block', 'toggle: open after release');
