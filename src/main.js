@@ -267,6 +267,9 @@ const DEFAULTS = {
   shopRightThrough: true, // right-clicks go through the shop to the game, as if it were closed
   startRes: true,         // "Start with 100 resources": the game's own follow-unlock flag (localStorage moofoll)
   zoom: 100,              // page zoom, % (25-300), like the browser's Ctrl +/-
+  zoomKeys: true,         // plain zoom hotkeys (no Cmd/Ctrl) in the game, rebindable
+  zoomInKey: 'Equal',     // KeyboardEvent.code, = by default
+  zoomOutKey: 'Minus',    // KeyboardEvent.code, - by default
   // THEME (all live, CSS only; see theme.js): dark translucent panels for the
   // game's page HUD and the client's own UI.
   themeOn: true,
@@ -1033,6 +1036,9 @@ const PANEL_KEYS = {
   hideLeaderboard: { type: 'boolean' },
   hudSnap: { type: 'boolean' },
   zoom: { type: 'number', min: 25, max: 300, int: true },
+  zoomKeys: { type: 'boolean' },
+  zoomInKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
+  zoomOutKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
   hudLayout: { type: 'object' },
   startRes: { type: 'boolean' },
   shopMods: { type: 'boolean' },
@@ -1272,6 +1278,8 @@ ipcMain.on('mmc:set', (_e, key, value) => {
   if (!applySetting(key, value)) return;
   pushCap(); // also rebuilds the menu
 });
+// Zoom In / Zoom Out hotkeys from the page (settings-ui.js): one step, like Cmd/Ctrl + / -.
+ipcMain.on('mmc:zoom-step', (_e, dir) => { if (dir === 1 || dir === -1) stepZoom(dir); });
 ipcMain.on('mmc:reload', () => { if (win) win.webContents.reload(); });
 ipcMain.on('mmc:in-match', (_e, value) => {
   const next = !!value;
