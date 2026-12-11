@@ -287,6 +287,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     board: '<path d="M8 21h8M12 16v5M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/>',
     blur: '<circle cx="15" cy="12" r="6"/><path d="M2 8h5M1 12h6M2 16h5"/>',
     river: '<path d="M2 8c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0M2 13c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0M2 18c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0"/>',
+    vignette: '<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><ellipse cx="12" cy="12" rx="5.5" ry="4"/>',
     eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     heart: '<path d="M12 20s-7.5-4.6-9.3-9.2A5 5 0 0 1 12 7a5 5 0 0 1 9.3 3.8C19.5 15.4 12 20 12 20z"/><path d="M7 12h3l1-2 2 4 1-2h3"/>',
     dots: '<circle cx="7.5" cy="13" r="3.5"/><circle cx="16.5" cy="13" r="3.5"/><path d="M3 7.5a11 11 0 0 1 18 0"/>',
@@ -594,7 +595,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       key: 'focusOn',
       options: () => [
         note('Shortcut', (isMac ? '⌘⇧F' : 'Ctrl+Shift+F') + ', or Performance > Focus Mode. Only in a match; it only changes what you see.'),
-        row('Player Names', 'Hide = no name, clan tag or crown. Anonymous = "anon" instead of the name, no clan tag. Drawn inside the game\'s own frame, so it needs Visuals on.',
+        row('Player Names', 'Hide = no name, clan tag or crown. Anonymous = "anon" instead of the name, no clan tag. Drawn inside the game\'s own frame.',
           choice('focusNameMode', [['hide', 'Hide'], ['anon', 'Anonymous'], ['show', 'Show']])),
         row('Keep My Name', 'Your own name and chat bubble stay as they are.', toggle('focusKeepOwn')),
         row('Animal Names', 'Hide the names above cows, wolves and other animals.', toggle('focusAnimalNames')),
@@ -671,7 +672,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       options: () => [
         el('div', { class: 'info' }, 'Timed from the shots the server sends you (Turret Gear every 2.5 s, placed turrets every 2.2 s). Only what you can already see firing.'),
         row('Turret Gear Reload', 'Shown once you own the Turret Gear (dimmed while you wear another hat). Nothing to fill yourself: the hat shoots on its own at enemies within 700, it empties, then fills back up over 2.5 s and turns green / coloured when it can shoot again.', toggle('turretHatBar')),
-        row('Style', 'Bar = under the Autohit label. Circle = a third dot next to your weapon reload dots (needs Visuals on; restart after turning Visuals on).', choice('turretHatStyle', [['bar', 'Bar'], ['dot', 'Circle']])),
+        row('Style', 'Bar = under the Autohit label. Circle = a third dot next to your weapon reload dots.', choice('turretHatStyle', [['bar', 'Bar'], ['dot', 'Circle']])),
         row('Placed Turrets', 'An arc on every turret on screen that fills until its next shot.', toggle('turretDots')),
         row('Colour', '', colorPick('turretColor', '#f0932b'))] },
     { id: 'hurt', name: 'Hurt Flash', icon: 'burst', cats: ['visual', 'combat'], desc: 'The edges of your screen flash red when you take damage.',
@@ -706,7 +707,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Bold', 'Thicker numbers.', toggle('dmgBold'))] },
     { id: 'shots', name: 'Shots While Unfocused', icon: 'aim', cats: ['combat'], desc: 'Arrows, bullets and turret shots still show after you click another window.',
       key: 'keepShots',
-      options: () => [el('div', { class: 'info' }, 'The game throws away new projectiles while its window is not focused, so shots fired then never appear. This lets them through. It only changes what you see, and needs Visuals on.')] },
+      options: () => [el('div', { class: 'info' }, 'The game throws away new projectiles while its window is not focused, so shots fired then never appear. This lets them through. It only changes what you see.')] },
     { id: 'aim', name: 'Aim Line', icon: 'aim', cats: ['combat', 'visual'], desc: 'Short line from your player towards the mouse.',
       key: 'aimLine' },
     { id: 'autohit', name: 'Autohit Label', icon: 'sword', cats: ['combat'], desc: '"Autohit" under you, red while auto-gather (E) is on.',
@@ -732,7 +733,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     { id: 'structanim', name: 'Structure Animation', icon: 'gauge', cats: ['visual'], desc: 'How fast windmills and spinning spikes turn (only the picture).',
       key: 'structAnim',
       options: () => [
-        el('div', { class: 'info' }, 'Only changes how fast they turn on your screen: the server has no turning for them and hits, collisions and gold are not affected. Needs Visuals on. Each kind uses its speed while its switch is on, the game\'s speed while it is off.'),
+        el('div', { class: 'info' }, 'Only changes how fast they turn on your screen: the server has no turning for them and hits, collisions and gold are not affected. Each kind uses its speed while its switch is on, the game\'s speed while it is off.'),
         ...spinRow('Windmills', 'Windmill, faster windmill and power mill.', 'spinMills'),
         ...spinRow('Spinning Spikes', '', 'spinSpikes'),
         ...spinRow('Turrets', 'In today\'s game turrets don\'t spin: they snap to their target when they fire, so this only matters if the game gives them a spin.', 'spinTurrets'),
@@ -749,7 +750,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     { id: 'hitboxes', name: 'Hitboxes', icon: 'aim', cats: ['visual', 'combat'], desc: 'Collision circles for players, buildings, resources and animals.',
       key: 'hitboxes',
       options: () => [
-        el('div', { class: 'info' }, 'Circles at the game\'s own collision sizes (players 35, buildings by size and collision divider, trees and bushes at 0.6 of their size), drawn inside the game\'s own picture with its camera, so they sit exactly on what you see (needs Visuals on; restart after turning Visuals on). Traps, boost pads, healing pads and teleporters never block: their dashed circle is where a player\'s centre sets them off. Platforms, spawn pads and blockers can\'t be touched and have none. Only things already on your screen; players under the invisibility hat stay hidden.'),
+        el('div', { class: 'info' }, 'Circles at the game\'s own collision sizes (players 35, buildings by size and collision divider, trees and bushes at 0.6 of their size), drawn inside the game\'s own picture with its camera, so they sit exactly on what you see. Traps, boost pads, healing pads and teleporters never block: their dashed circle is where a player\'s centre sets them off. Platforms, spawn pads and blockers can\'t be touched and have none. Only things already on your screen; players under the invisibility hat stay hidden.'),
         row('Me', '', toggle('hbSelf')), row('My Colour', '', colorPick('hbSelfColor', '#8bc34a')),
         row('Tribe', '', toggle('hbTribe')), row('Tribe Colour', '', colorPick('hbTribeColor', '#5a9fd4')),
         row('Enemies', 'Other players\' collision circles.', toggle('hbEnemy')), row('Enemy Colour', '', colorPick('hbEnemyColor', '#eb4d3d')),
@@ -779,11 +780,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Structures', 'Windmills, spinning spikes and structures shaking when hit.', toggle('motionBlurObjects')),
         row('Projectiles', 'Arrows, bullets and turret shots.', toggle('motionBlurShots')),
         row('Camera Movement', 'Structures and projectiles also smear while your camera moves.', toggle('motionBlurScenery'))] },
-    { id: 'visuals', name: 'Visuals', icon: 'eye', cats: ['visual'], desc: 'The client\'s map visuals. F1 hides them while you play.',
-      key: 'visualsOn', apply: 'reload',
+    { id: 'vignette', name: 'Vignette', icon: 'vignette', cats: ['visual'], desc: 'Darker screen edges.',
+      value: () => (Number(state.vignette) > 0 ? Math.round(Number(state.vignette) * 100) + '%' : 'Off'),
       options: () => [
-        el('div', { class: 'info' }, 'Switching Visuals on or off applies after a reload. F1 hides / shows them while you play (on a Mac, fn + F1).'),
-        row('Vignette', 'Darker screen edges. 0 = off.', slider('vignette', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'))] },
+        row('Strength', 'How dark the screen edges get. 0 = off. Applies right away.', slider('vignette', 0, 1, 0.05, (v) => (v > 0 ? Math.round(v * 100) + '%' : 'Off')))] },
     { id: 'menu', name: 'Custom Main Menu', icon: 'home', cats: ['visual'], desc: 'The main menu in the MooMoo Client look.',
       key: 'customMenu' },
     { id: 'zoom', name: 'Zoom', icon: 'zoom', cats: ['visual'], desc: 'Bigger or smaller menus, chat, shop and overlays.',
@@ -1177,9 +1177,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           row('Smooth Over Server Pauses', 'Other players and mobs glide between server updates over 0.26 s instead of 0.17 s, and keep gliding longer when an update is late. Only covers short pauses. Restart to apply.', toggle('smoothNet', 'restart'), true)),
         section('TROUBLESHOOTING',
           el('div', { class: 'info' }, 'Turn these off one at a time to find what causes a problem. Plain Mode overrides all of them.'),
-          row('Plain Mode', 'Plays exactly like the browser: no FPS unlock, no frame pacing, no resolution change, no visuals, no lighter UI, no ad blocker, no network monitor, no in-canvas labels. Escape still opens the client menu, with Switch to Client Mode. Restart to apply.', toggle('plainMode', 'restart'), true),
+          row('Plain Mode', 'Plays exactly like the browser: no FPS unlock, no frame pacing, no resolution change, no map visuals or mods, no lighter UI, no ad blocker, no network monitor, no in-canvas labels. Escape still opens the client menu, with Switch to Client Mode. Restart to apply.', toggle('plainMode', 'restart'), true),
           row('FPS Unlock', 'Lifts the browser engine\'s 60 Hz / screen-refresh limit. Restart to apply.', toggle('fpsUnlock', 'restart'), true),
-          row('Visuals', 'All of the client\'s map visuals at once. Reload to apply.', toggle('visualsOn', 'reload', () => repaintCards()), true),
           row('Network Monitor', 'Counts server messages for the Ping / Updates readout and the log (from outside the page). Applies right away.', toggle('netMonitor')))),
     };
   }
