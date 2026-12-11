@@ -53,6 +53,13 @@ ok(DEFAULTS.ownFilter === 'self', 'Ownership Rings start at Self Only');
 ok(!valid('bcHide', 'walls;rm'), 'bcHide refuses anything but names and commas');
 ok(!valid('spinMillsSpeed', 9), 'speed above 5x refused');
 ok(!valid('mapKey', 'Key M'), 'map key must be a key code');
+// zoom hotkeys: on by default, = zooms in, - zooms out, both rebindable key codes
+ok(DEFAULTS.zoomKeys === true, 'zoom hotkeys start on');
+ok(DEFAULTS.zoomInKey === 'Equal' && valid('zoomInKey', 'Equal'), 'zoom in key defaults to =');
+ok(DEFAULTS.zoomOutKey === 'Minus' && valid('zoomOutKey', 'Minus'), 'zoom out key defaults to -');
+ok(valid('zoomInKey', 'KeyZ') && !valid('zoomOutKey', 'Key -'), 'zoom keys must be key codes');
+ok(/keyPick\('zoomInKey', 'Equal'\)/.test(ui) && /keyPick\('zoomOutKey', 'Minus'\)/.test(ui), 'zoom keys are rebindable in the Zoom card');
+ok(/'mmc:zoom-step'/.test(ui) && /ipcMain\.on\('mmc:zoom-step'/.test(main), 'zoom hotkeys step the zoom in the main process');
 ok(!valid('motionBlurQuality', 'ultra'), 'motion blur quality is low / balanced / high');
 ok(!('motionBlurStrength' in DEFAULTS), 'the old frame-trail strength is gone');
 // every motion blur setting reaches the page (bundle-patch preamble)

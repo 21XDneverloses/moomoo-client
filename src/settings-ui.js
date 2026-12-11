@@ -789,7 +789,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     { id: 'zoom', name: 'Zoom', icon: 'zoom', cats: ['visual'], desc: 'Bigger or smaller menus, chat, shop and overlays.',
       value: () => (state.zoom || 100) + '%',
       options: () => [
-        row('Zoom', 'Like the browser\'s zoom; you still see the same part of the map. Cmd/Ctrl + / − / 0 work too. For the sharpest picture after a change, reload.', zoomControl())] },
+        row('Zoom', 'Like the browser\'s zoom; you still see the same part of the map. Cmd/Ctrl + / − / 0 work too. For the sharpest picture after a change, reload.', zoomControl()),
+        row('Zoom Hotkeys', 'Zoom in and out with one key, no Cmd/Ctrl. Does nothing while you type in chat.', toggle('zoomKeys')),
+        row('Zoom In Key', 'Click, then press a key (Escape cancels).', keyPick('zoomInKey', 'Equal')),
+        row('Zoom Out Key', 'Click, then press a key (Escape cancels).', keyPick('zoomOutKey', 'Minus'))] },
 
     { id: 'fps', name: 'FPS Cap', icon: 'gauge', cats: ['performance'], desc: 'Match, lobby and F8 frame-rate caps.',
       value: () => capLabel(state.fpsCap) + (state.fpsCap > 0 ? ' FPS' : ''),
@@ -1499,6 +1502,17 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (panelOpen) closeAll(); else showPanel();
+      return;
+    }
+    // Zoom In / Zoom Out hotkeys (= and - by default, rebindable in the Zoom card).
+    // (state is only read once the menu has been opened; until then the launch settings hold.)
+    const zc = state || launchCfg || {};
+    const zIn = zc.zoomInKey || 'Equal', zOut = zc.zoomOutKey || 'Minus';
+    if (zc.zoomKeys !== false && (e.code === zIn || e.code === zOut) && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey &&
+        !typingIn(e) && !gameCapturing()) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      ipcRenderer.send('mmc:zoom-step', e.code === zIn ? 1 : -1);
       return;
     }
     const open = panelOpen || escOpen;
