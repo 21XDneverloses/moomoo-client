@@ -53,6 +53,10 @@ ok(DEFAULTS.ownFilter === 'self', 'Ownership Rings start at Self Only');
 ok(!valid('bcHide', 'walls;rm'), 'bcHide refuses anything but names and commas');
 ok(!valid('spinMillsSpeed', 9), 'speed above 5x refused');
 ok(!valid('mapKey', 'Key M'), 'map key must be a key code');
+// 1.0.33: no Visuals master switch (it hid every visual mod); Vignette is its own card
+ok(!/toggle\('visualsOn'/.test(ui) && !/key: 'visualsOn'/.test(ui), 'the Visuals switch is gone from the menu');
+ok(/id: 'vignette'/.test(ui) && /slider\('vignette'/.test(ui), 'Vignette has its own card');
+ok(/saved\.visualsOn = true;/.test(main), 'old configs with Visuals off are switched back on');
 // zoom hotkeys: on by default, = zooms in, - zooms out, both rebindable key codes
 ok(DEFAULTS.zoomKeys === true, 'zoom hotkeys start on');
 ok(DEFAULTS.zoomInKey === 'Equal' && valid('zoomInKey', 'Equal'), 'zoom in key defaults to =');

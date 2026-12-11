@@ -240,7 +240,7 @@ const DEFAULTS = {
   // Troubleshooting
   plainMode: false,       // behave exactly like the browser (no page changes, no unlock, no ad blocker, no monitor)
   fpsUnlock: true,        // engine switches that lift the 60 Hz/vsync limit (app restart)
-  visualsOn: true,        // the VISUALS layers (page reload)
+  visualsOn: true,        // always on since 1.0.33 (no switch; Plain Mode still turns the visual mods off)
   netMonitor: true,       // count server messages for the Network Readout (live)
   blockAds: true,
   showOnlineCount: true,  // "N playing on MooMoo Client" in the launcher and main menu (anonymous ping, live)
@@ -279,7 +279,7 @@ const DEFAULTS = {
   themeAccent: '#7ee559', // highlights, toggles, sliders, XP bar fill
   themeRadius: 8,         // corner radius, px
   // FOCUS MODE card (all live; see focus.js): Cmd/Ctrl+Shift+F hides what is
-  // switched on below. Names / chat bubbles need the in-canvas patch (Visuals on).
+  // switched on below. Names / chat bubbles need the in-canvas patch (off in Plain Mode).
   focusOn: false,
   focusNameMode: 'hide',  // other players' names: 'hide' | 'anon' | 'show'
   focusKeepOwn: false, focusAnimalNames: true, focusChatBubbles: true,
@@ -360,6 +360,10 @@ function loadConfig() {
     // game's own canvas (no setting any more); Plain Mode still turns it off.
     saved.hpInCanvas = true;
     saved.fxInCanvas = true;
+    // 1.0.33: the Visuals master switch is gone (it silently turned off every
+    // visual / HUD mod while their own cards still said Enabled). Plain Mode
+    // still turns them all off.
+    saved.visualsOn = true;
     // 1.0.31: Motion Blur is the MoomooVisuals per-sprite blur; the old
     // frame-trail strength (0.1-1) has no meaning there.
     delete saved.motionBlurStrength;
