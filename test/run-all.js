@@ -5,6 +5,7 @@ const { spawnSync } = require('child_process');
 const path = require('path');
 const T = [
   ['hudmods-test.js', (out) => /all passed/.test(out)],
+  ['motionblur-test.js', (out) => /all passed/.test(out)],
   ['settings-keys-test.js', (out) => !/FAIL/.test(out)],
   ['dmg-test.js', (out) => !/FAIL/.test(out)],
   ['gd-test.js', (out) => /extra clears: 0 /.test(out)],

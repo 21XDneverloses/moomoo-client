@@ -40,6 +40,10 @@
 //          players, animals, objectLayers) (hudmods.js), so those are drawn
 //          in its own canvas with its own camera and positions. Only draws.
 //          Applied with the canvas labels (hp / fx).
+//  motion  Motion Blur (1.0.31, its own setting, default off, restart to
+//          switch on): the MoomooVisuals per-sprite blur in the game's own
+//          WebGL renderer, see motionblur.js. Only changes how sprites are
+//          drawn. All of the renderer changes or none.
 //
 // These change the game's code. The game checks its own functions and reports
 // changes to its server, which can then stop sending you updates (freeze).
@@ -128,15 +132,16 @@ function preamble(o, applied) {
       'window.__mmcSpin=function(o){if(!sc.structAnim)return 1;var g=o.__mmcSn===o.name?o.__mmcSg:(o.__mmcSn=o.name,o.__mmcSg=grp(o.name));if(!sc["spin"+g])return 1;var v=+sc["spin"+g+"Speed"];return v>=0&&v<=5?v:1;};';
   }
   if (applied.world) s += 'window.__mmcWorldHooked=true;';
+  if (applied.motion) s += require('./motionblur').motionPreamble(o);
   if (applied.smooth) {
     s += 'window.__mmcSelfSid=null;window.__mmcWin=260;window.__mmcExt=1.5;';
   }
   return s + '})();\n';
 }
 
-// o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names, shots, spin (+ the spin settings) } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat, shots, spin} }
+// o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names, shots, spin (+ the spin settings), motion (+ the motionBlur* settings) } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat, shots, spin} }
 function patchBundle(text, o) {
-  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, shots: false, spin: false, world: false };
+  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, shots: false, spin: false, world: false, motion: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -241,6 +246,13 @@ function patchBundle(text, o) {
       const ctx = m[0][1], camX = f[4], camY = f[5];
       edits.push([f.index, 0, 'window.__mmcWorldDraw&&window.__mmcWorldDraw(' + [ctx, camX, camY, u[0][1], u[0][2], l[0][1]].join(',') + '),']);
       applied.world = true;
+    }
+  }
+  if (o.motion) {
+    const u = [...text.matchAll(UNITS)];
+    if (u.length === 1) {
+      const r = require('./motionblur').motionEdits(text, [u[0][1], u[0][2]]);
+      if (r.applied) { edits.push(...r.edits); applied.motion = true; applied.motionParts = r.parts; }
     }
   }
   if (!edits.length) return { text, patched: false, applied };

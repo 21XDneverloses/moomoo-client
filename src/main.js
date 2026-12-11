@@ -219,8 +219,19 @@ const DEFAULTS = {
   reflectionStrength: 0.45,
   reflectionSpeed: 1,
   vignette: 0.6,          // dark screen edges, 0-1
-  motionBlur: false,      // moving things leave a short trail (Visuals)
-  motionBlurStrength: 0.5, // trail length, 0.1-1 (x 80 ms)
+  // Motion Blur (1.0.31, MoomooVisuals' per-sprite blur, motionblur.js): OPT-IN,
+  // switching it on applies after a restart (it rewrites the game's script
+  // as it loads); every part below is live.
+  motionBlur: false,
+  motionBlurAmount: 10,         // strength, 1-30 (MoomooVisuals' scale; 10 = its default)
+  motionBlurQuality: 'low',     // samples per pixel: low 3, balanced 5, high 9
+  motionBlurMax: 40,            // longest trail, px
+  motionBlurSelf: true,         // your own player
+  motionBlurOthers: true,       // other players and animals
+  motionBlurSwing: true,        // weapon swings / turning
+  motionBlurObjects: true,      // spinning and shaking structures
+  motionBlurShots: true,        // arrows, bullets, turret shots
+  motionBlurScenery: false,     // the world smears while your camera moves
   aimLine: true,          // short line from your player towards the mouse
   keepShots: true,        // show projectiles that arrive while the window is not focused (bundle-patch.js 'shots', live)
   autohitLabel: true,     // "Autohit" under your player, red while auto-gather is on
@@ -346,6 +357,9 @@ function loadConfig() {
     // game's own canvas (no setting any more); Plain Mode still turns it off.
     saved.hpInCanvas = true;
     saved.fxInCanvas = true;
+    // 1.0.31: Motion Blur is the MoomooVisuals per-sprite blur; the old
+    // frame-trail strength (0.1-1) has no meaning there.
+    delete saved.motionBlurStrength;
     saved.configVersion = DEFAULTS.configVersion;
     config = { ...DEFAULTS, ...saved };
     if (movedBackend) saveConfig();
@@ -430,7 +444,7 @@ async function loadBlocker() {
 const patchedBundles = new Map();
 const bundlePatchWanted = () => {
   if (config.plainMode) return false;
-  return config.visualsOn !== false || !!config.skipIdle || !!config.smoothNet;
+  return config.visualsOn !== false || !!config.skipIdle || !!config.smoothNet || !!config.motionBlur;
 };
 const GAME_SCRIPT_PATTERNS = [
   { urlPattern: 'https://moomoo.io/assets/index-*.js*', resourceType: 'Script', requestStage: 'Response' },
@@ -441,9 +455,11 @@ function patchGameScript(url, text) {
   if (!hit) {
     const canvasFx = config.visualsOn !== false;
     const { patchBundle } = require('./bundle-patch');
+    const { MOTION_KEYS } = require('./motionblur');
     hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, shots: canvasFx, keepShots: config.keepShots,
       world: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
-      spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed });
+      spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed,
+      motion: !!config.motionBlur, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) });
     patchedBundles.set(url, hit);
     logLine(`hp-in-canvas ${new URL(url).pathname} ${hit.patched ? 'patched ' + JSON.stringify(hit.applied) : 'not patched (code not found or not the game script)'}`);
   }
@@ -987,7 +1003,15 @@ const PANEL_KEYS = {
   reflectionSpeed: { type: 'number', min: 0, max: 3 },
   vignette: { type: 'number', min: 0, max: 1 },
   motionBlur: { type: 'boolean' },
-  motionBlurStrength: { type: 'number', min: 0.1, max: 1 },
+  motionBlurAmount: { type: 'number', min: 1, max: 30, int: true },
+  motionBlurQuality: { type: 'string', values: ['low', 'balanced', 'high'] },
+  motionBlurMax: { type: 'number', min: 10, max: 80, int: true },
+  motionBlurSelf: { type: 'boolean' },
+  motionBlurOthers: { type: 'boolean' },
+  motionBlurSwing: { type: 'boolean' },
+  motionBlurObjects: { type: 'boolean' },
+  motionBlurShots: { type: 'boolean' },
+  motionBlurScenery: { type: 'boolean' },
   aimLine: { type: 'boolean' },
   keepShots: { type: 'boolean' },
   autohitLabel: { type: 'boolean' },
@@ -1152,7 +1176,7 @@ function applySetting(key, value, save = true) {
 // GPU, the always-on canvas hooks, the menu key).
 const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'discordPresence', 'showOnlineCount']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
-const RESTART_KEYS = ['skipIdle', 'smoothNet', 'fpsUnlock'];
+const RESTART_KEYS = ['skipIdle', 'smoothNet', 'fpsUnlock', 'motionBlur'];
 const RELOAD_KEYS = ['visualsOn', 'renderPct', 'hideGrid'];
 const PRESETS = {
   Default: { label: 'Client Defaults', desc: 'Every setting back to how the client starts.', values: () => Object.fromEntries(PROFILE_KEYS().map((k) => [k, DEFAULTS[k]])) },

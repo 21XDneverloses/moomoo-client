@@ -42,15 +42,20 @@ const NEW = ['structAnim', 'spinMills', 'spinMillsSpeed', 'spinSpikes', 'spinSpi
   'hitboxes', 'hbSelf', 'hbTribe', 'hbEnemy', 'hbBuild', 'hbHeld', 'hbRes', 'hbAi', 'hbSelfColor', 'hbTribeColor', 'hbEnemyColor', 'hbBuildColor', 'hbResColor', 'hbAiColor',
   'hbPlayerOpacity', 'hbBuildOpacity', 'hbResOpacity', 'turretHatBar', 'turretDots', 'turretColor', 'turretHatStyle', 'mapDetail', 'mapBosses', 'mapGold', 'mapTrees', 'mapRocks', 'mapBushes', 'mapCacti', 'mapExpand', 'mapKey',
   'mapKeyMode', 'mapSize', 'mapBuild', 'mapBuildHide',
-  'hurtFlash', 'hurtStyle', 'hurtColor', 'hurtStrength', 'hurtSize', 'hurtDuration', 'hurtScale', 'hurtMin', 'hurtLow', 'hurtLowPct'];
+  'hurtFlash', 'hurtStyle', 'hurtColor', 'hurtStrength', 'hurtSize', 'hurtDuration', 'hurtScale', 'hurtMin', 'hurtLow', 'hurtLowPct',
+  'motionBlur', 'motionBlurAmount', 'motionBlurQuality', 'motionBlurMax', 'motionBlurSelf', 'motionBlurOthers', 'motionBlurSwing', 'motionBlurObjects', 'motionBlurShots', 'motionBlurScenery'];
 for (const k of NEW) ok(valid(k, DEFAULTS[k]), 'default of ' + k + ' (' + JSON.stringify(DEFAULTS[k]) + ') fails its own check, so it would not save');
 // off by default: every module, and every part that shows what the game doesn't
-for (const k of ['structAnim', 'weaponXp', 'buildCounts', 'ownRings', 'hitboxes', 'hbEnemy', 'turretHatBar', 'turretDots', 'mapDetail', 'mapBosses', 'mapGold', 'mapTrees', 'mapRocks', 'mapBushes', 'mapCacti', 'mapExpand', 'hurtFlash'])
+for (const k of ['structAnim', 'weaponXp', 'buildCounts', 'ownRings', 'hitboxes', 'hbEnemy', 'turretHatBar', 'turretDots', 'mapDetail', 'mapBosses', 'mapGold', 'mapTrees', 'mapRocks', 'mapBushes', 'mapCacti', 'mapExpand', 'hurtFlash', 'motionBlur'])
   ok(DEFAULTS[k] === false, k + ' must start off');
 ok(DEFAULTS.ownFilter === 'self', 'Ownership Rings start at Self Only');
 // bad values are refused
 ok(!valid('bcHide', 'walls;rm'), 'bcHide refuses anything but names and commas');
 ok(!valid('spinMillsSpeed', 9), 'speed above 5x refused');
 ok(!valid('mapKey', 'Key M'), 'map key must be a key code');
+ok(!valid('motionBlurQuality', 'ultra'), 'motion blur quality is low / balanced / high');
+ok(!('motionBlurStrength' in DEFAULTS), 'the old frame-trail strength is gone');
+// every motion blur setting reaches the page (bundle-patch preamble)
+for (const k of require('../src/motionblur').MOTION_KEYS) ok(k in DEFAULTS && k in PANEL_KEYS, 'motion blur setting ' + k + ' known');
 console.log(fails ? fails + ' FAILED' : 'settings: ' + used.size + ' menu settings checked, ' + NEW.length + ' new defaults valid');
 process.exit(fails ? 1 : 0);
