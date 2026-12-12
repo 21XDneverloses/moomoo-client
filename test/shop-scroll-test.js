@@ -1,0 +1,83 @@
+// Hat shop Scroll Speed (no Electron): a tiny fake page runs src/shop.js and
+// checks that each mouse-wheel step moves exactly shopScrollLines rows,
+// instantly, the same with every other shop setting, and that the browser
+// never scrolls the shop itself (no smooth scroll).
+//   node test/shop-scroll-test.js
+'use strict';
+let fails = 0;
+const ok = (c, m) => { if (!c) { console.log('FAIL ' + m); fails++; } };
+const ROW = 60, ROWS = 20, VIEW = 250;
+function run(cfg) {
+  const listeners = {};
+  let now = 0;
+  const mk = (tag) => ({ tag, children: [], style: { setProperty() {}, removeProperty() {} }, classList: { toggle() {}, remove() {}, contains: () => false },
+    appendChild(c) { this.children.push(c); c.isConnected = true; }, closest: () => null, querySelectorAll: () => [], getClientRects: () => [1] });
+  const holder = mk('div');
+  holder.id = 'storeHolder'; holder.clientHeight = VIEW; holder.scrollHeight = ROW * ROWS;
+  let st = 0;
+  Object.defineProperty(holder, 'scrollTop', { get: () => st, set: (v) => { st = Math.max(0, Math.min(holder.scrollHeight - holder.clientHeight, v)); } });
+  holder.getBoundingClientRect = () => ({ left: 0, right: 300, top: 100, bottom: 100 + VIEW });
+  holder.contains = () => true;
+  const items = [];
+  for (let i = 0; i < ROWS; i++) {
+    const it = mk('div'); it.className = 'storeItem';
+    it.getBoundingClientRect = () => ({ left: 0, right: 300, top: 100 + 5 + i * ROW - st, bottom: 100 + 5 + i * ROW - st + ROW - 4 });
+    items.push(it);
+  }
+  holder.querySelectorAll = (sel) => (/storeItem/.test(sel) ? items : []);
+  const head = mk('head');
+  global.document = { readyState: 'complete', head, documentElement: head, body: mk('body'), createElement: mk, getElementById: (id) => (id === 'storeHolder' ? holder : null), addEventListener() {} };
+  global.window = { addEventListener: (t, f) => (listeners[t] = listeners[t] || []).push(f) };
+  document.addEventListener = (t, f) => (listeners['doc' + t] = listeners['doc' + t] || []).push(f);
+  global.MutationObserver = class { observe() {} disconnect() {} };
+  global.performance = { now: () => now };
+  global.setTimeout = () => 0;
+  delete require.cache[require.resolve('../src/shop.js')];
+  require('../src/shop.js')(cfg);
+  const css = head.children.map((c) => c.textContent).join('\n');
+  const wheel = (dy, target = holder, at = 150, dt = 100) => {
+    now += dt;
+    const e = { deltaY: dy, deltaMode: 0, clientX: 50, clientY: at, target, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} };
+    for (const f of listeners.wheel) f(e);
+    return e;
+  };
+  return { holder, wheel, css, get top() { return st; }, set top(v) { st = v; } };
+}
+const base = { shopMods: true, shopScrollAnywhere: true, shopScrollLines: 2 };
+for (const extra of [{}, { shopClickThrough: true }, { shopRightThrough: true }, { shopRightThrough: false, shopClickThrough: false }, { shopHide: true, shopClear: true }]) {
+  const name = JSON.stringify(extra);
+  const p = run(Object.assign({}, base, extra));
+  ok(/#storeHolder\{scroll-behavior:auto!important\}/.test(p.css), name + ': shop never smooth-scrolls');
+  // a big and a tiny wheel event both move exactly 2 rows: the step does not depend on the OS / mouse delta
+  let e = p.wheel(100);
+  ok(e.prevented && p.top === 2 * ROW, name + ': one 100px step = 2 rows (got ' + p.top + ')');
+  e = p.wheel(4);
+  ok(p.top === 4 * ROW, name + ': one tiny step = 2 rows too (got ' + p.top + ')');
+  p.wheel(-300);
+  ok(p.top === 2 * ROW, name + ': up = 2 rows back (got ' + p.top + ')');
+  // over the game (Scroll Shop Anywhere) it scrolls the same
+  p.wheel(100, { closest: () => null }, 600);
+  ok(p.top === 4 * ROW, name + ': Scroll Anywhere scrolls the same (got ' + p.top + ')');
+}
+{
+  const p = run(Object.assign({}, base, { shopScrollLines: 1 }));
+  p.wheel(100); ok(p.top === ROW, '1 row per step');
+  p.top = 0;
+  // a trackpad's burst of events (every 5 ms) is at most one step per 35 ms
+  let all = true;
+  for (let i = 0; i < 20; i++) all = p.wheel(3, undefined, 150, 5).prevented && all;   // 100 ms of 5 ms events
+  ok(all && p.top === 2 * ROW, 'trackpad bursts: one step per 35 ms (100 ms, 35 ms after the last step) (got ' + p.top / ROW + ' rows)');
+}
+{
+  const p = run(Object.assign({}, base, { shopScrollLines: 5 }));
+  for (let i = 0; i < 10; i++) p.wheel(100);
+  ok(p.top === ROW * ROWS - VIEW, 'stops at the bottom');
+  p.wheel(-100);
+  ok(p.top === 11 * ROW, 'leaving the bottom lands on a row, 5 rows up from the row below the top (got ' + p.top / ROW + ')');
+}
+{
+  const p = run(Object.assign({}, base, { shopScrollLines: 'x' }));
+  p.wheel(100); ok(p.top === 2 * ROW, 'a bad value falls back to 2 rows');
+}
+console.log(fails ? fails + ' FAILED' : 'shop scroll: all passed');
+process.exit(fails ? 1 : 0);

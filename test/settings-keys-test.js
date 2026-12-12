@@ -68,5 +68,9 @@ ok(!valid('motionBlurQuality', 'ultra'), 'motion blur quality is low / balanced 
 ok(!('motionBlurStrength' in DEFAULTS), 'the old frame-trail strength is gone');
 // every motion blur setting reaches the page (bundle-patch preamble)
 for (const k of require('../src/motionblur').MOTION_KEYS) ok(k in DEFAULTS && k in PANEL_KEYS, 'motion blur setting ' + k + ' known');
+// hat shop Scroll Speed: rows per wheel step, saved like the other shop settings
+ok(DEFAULTS.shopScrollLines === 2 && valid('shopScrollLines', 2), 'Scroll Speed starts at 2 rows and saves');
+ok(!valid('shopScrollLines', 0) && !valid('shopScrollLines', 11), 'Scroll Speed is 1-10 rows');
+ok(/slider\('shopScrollLines', 1, 10, 1/.test(ui), 'Scroll Speed is a slider in the Shop card');
 console.log(fails ? fails + ' FAILED' : 'settings: ' + used.size + ' menu settings checked, ' + NEW.length + ' new defaults valid');
 process.exit(fails ? 1 : 0);

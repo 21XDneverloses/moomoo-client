@@ -18,6 +18,9 @@
 //                     this is the only way: a left click on the Unequip button does nothing
 //   shopScrollAnywhere while the shop is open, the mouse wheel scrolls it wherever the mouse is
 //                     (off: only with the mouse over the shop, as before)
+//   shopScrollLines   Scroll Speed: rows of hats per mouse-wheel step (1-10, default 2). Every wheel step
+//                     moves exactly that many rows, instantly (no smooth scroll), whatever the other shop
+//                     settings are; 4-Hat Pages turns pages instead
 //   shopMods          master switch (the Shop card in the mod menu): off = none of the above, sub-settings kept
 // CSS / DOM only. The only thing that can reach the server is what the game's
 // own Buy / Equip / Unequip button sends: we call that button's own onclick with the
@@ -31,10 +34,13 @@ module.exports = function shopModules(initial) {
   window[KEY] = true;
   const cfg = Object.assign({}, initial);
   const PAGE_SIZE = 4, BOTTOM_CLEARANCE = 18;
-  let holder = null, observer = null, page = 0, positions = [], updating = false, lastWheel = 0, paged = false;
+  let holder = null, observer = null, page = 0, positions = [], updating = false, lastWheel = 0, paged = false, lastStep = -Infinity;
+  const STEP_GAP = 35;   // ms: one step per wheel event, at most one per 35 ms (a trackpad sends dozens a second)
 
   const style = document.createElement('style');
   const CSS = {
+    // Always (while the Shop card is on): the shop never smooth-scrolls.
+    shopMods: `#storeHolder{scroll-behavior:auto!important}`,
     shopClear: `#storeMenu,#storeHolder{background:transparent!important;background-image:none!important;border:none!important;outline:none!important;box-shadow:none!important}
       #storeHolder .storeItem{background:transparent!important;background-image:none!important;border:none!important;outline:none!important;box-shadow:none!important}`,
     // Hide Shop Completely: invisible, but it still works (opacity, not
@@ -64,14 +70,13 @@ module.exports = function shopModules(initial) {
   };
   const on = (k) => cfg.shopMods !== false && !!cfg[k];
   function paintCss() {
-    const pick = { seeThrough: rightOnly, clickThrough: () => on('shopClickThrough') };
+    const pick = { shopMods: () => cfg.shopMods !== false, seeThrough: rightOnly, clickThrough: () => on('shopClickThrough') };
     style.textContent = Object.keys(CSS).filter((k) => (pick[k] ? pick[k]() : on(k))).map((k) => CSS[k]).join('\n');
     if (!style.isConnected && (document.head || document.documentElement)) (document.head || document.documentElement).appendChild(style);
   }
 
   const shown = (el) => !!el && el.getClientRects().length > 0;
   const items = () => (holder ? [...holder.querySelectorAll('.storeItem')].filter(shown) : []);
-  const seeThrough = () => on('shopClickThrough') || on('shopRightThrough');
   // Right-Click Through applies while Click-Through is off (Click-Through
   // keeps the script's own rule: hats you can equip still take clicks).
   function rightOnly() { return on('shopRightThrough') && !on('shopClickThrough'); }
@@ -157,11 +162,41 @@ module.exports = function shopModules(initial) {
       goToPage(page + Math.sign(e.deltaY));
       return;
     }
-    // Over the list itself (and the list takes the mouse) the browser scrolls it already.
-    if (!seeThrough() && holder.contains(e.target)) return;
+    // Scroll Speed: the browser never scrolls the shop itself (its step size
+    // and smooth scrolling differ by OS, mouse and whether the list takes the
+    // mouse); every wheel step moves the same number of rows, instantly.
     e.preventDefault(); e.stopImmediatePropagation();
-    holder.scrollTop += e.deltaMode === 1 ? e.deltaY * 30 : e.deltaMode === 2 ? e.deltaY * holder.clientHeight : e.deltaY;
+    if (!e.deltaY) return;
+    const now = performance.now();
+    if (now - lastStep < STEP_GAP) return;
+    lastStep = now;
+    scrollRows(Math.sign(e.deltaY) * lines());
   }, { capture: true, passive: false });
+  const lines = () => { const n = Math.round(Number(cfg.shopScrollLines)); return Number.isFinite(n) ? Math.max(1, Math.min(10, n)) : 2; };
+  // The top of each row of hats, as a scrollTop (hats side by side share a row).
+  function rowTops() {
+    const base = holder.getBoundingClientRect().top - holder.scrollTop, tops = [];
+    for (const it of items()) {
+      const t = Math.round(it.getBoundingClientRect().top - base);
+      if (!tops.some((v) => Math.abs(v - t) < 4)) tops.push(t);
+    }
+    tops.sort((a, b) => a - b);
+    return tops.map((t) => t - tops[0]);
+  }
+  function scrollRows(n) {
+    const tops = rowTops(), max = holder.scrollHeight - holder.clientHeight;
+    let top;
+    if (tops.length < 2) top = holder.scrollTop + n * 40;
+    else {
+      // the row now at the top (the last row that starts at or above it)
+      let i = 0;
+      while (i + 1 < tops.length && tops[i + 1] <= holder.scrollTop + 2) i++;
+      // scrolled to the very bottom between two rows: going up starts from the row below
+      if (n < 0 && tops[i] < holder.scrollTop - 2 && holder.scrollTop >= max - 2) i++;
+      top = tops[Math.max(0, Math.min(tops.length - 1, i + n))];
+    }
+    holder.scrollTop = Math.max(0, Math.min(max, top));
+  }
   // Lock Aim Over Shop: while the shop is see-through (Click-Through or
   // Right-Click Through), mouse moves over it do not turn you, as with the
   // game's own shop (which blocks them).
