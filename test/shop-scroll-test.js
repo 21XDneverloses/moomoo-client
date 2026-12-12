@@ -77,7 +77,7 @@ for (const extra of [{}, { shopClickThrough: true }, { shopRightThrough: true },
 }
 {
   const p = run(Object.assign({}, base, { shopScrollLines: 'x' }));
-  p.wheel(100); ok(p.top === 2 * ROW, 'a bad value falls back to 2 rows');
+  p.wheel(100); ok(p.top === 4 * ROW, 'a bad value falls back to 4 rows');
 }
 console.log(fails ? fails + ' FAILED' : 'shop scroll: all passed');
 process.exit(fails ? 1 : 0);

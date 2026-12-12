@@ -18,7 +18,7 @@
 //                     this is the only way: a left click on the Unequip button does nothing
 //   shopScrollAnywhere while the shop is open, the mouse wheel scrolls it wherever the mouse is
 //                     (off: only with the mouse over the shop, as before)
-//   shopScrollLines   Scroll Speed: rows of hats per mouse-wheel step (1-10, default 2). Every wheel step
+//   shopScrollLines   Scroll Speed: rows of hats per mouse-wheel step (1-10, default 4). Every wheel step
 //                     moves exactly that many rows, instantly (no smooth scroll), whatever the other shop
 //                     settings are; 4-Hat Pages turns pages instead
 //   shopMods          master switch (the Shop card in the mod menu): off = none of the above, sub-settings kept
@@ -172,7 +172,7 @@ module.exports = function shopModules(initial) {
     lastStep = now;
     scrollRows(Math.sign(e.deltaY) * lines());
   }, { capture: true, passive: false });
-  const lines = () => { const n = Math.round(Number(cfg.shopScrollLines)); return Number.isFinite(n) ? Math.max(1, Math.min(10, n)) : 2; };
+  const lines = () => { const n = Math.round(Number(cfg.shopScrollLines)); return Number.isFinite(n) ? Math.max(1, Math.min(10, n)) : 4; };
   // The top of each row of hats, as a scrollTop (hats side by side share a row).
   function rowTops() {
     const base = holder.getBoundingClientRect().top - holder.scrollTop, tops = [];
