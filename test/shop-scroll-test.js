@@ -7,7 +7,7 @@
 let fails = 0;
 const ok = (c, m) => { if (!c) { console.log('FAIL ' + m); fails++; } };
 const ROW = 60, ROWS = 20, VIEW = 250;
-function run(cfg) {
+function run(cfg, syncTimers) {
   const listeners = {};
   let now = 0;
   const mk = (tag) => ({ tag, children: [], style: { setProperty() {}, removeProperty() {} }, classList: { toggle() {}, remove() {}, contains: () => false },
@@ -21,6 +21,7 @@ function run(cfg) {
   const items = [];
   for (let i = 0; i < ROWS; i++) {
     const it = mk('div'); it.className = 'storeItem';
+    it.offsetTop = 5 + i * ROW; it.offsetHeight = ROW - 4;
     it.getBoundingClientRect = () => ({ left: 0, right: 300, top: 100 + 5 + i * ROW - st, bottom: 100 + 5 + i * ROW - st + ROW - 4 });
     items.push(it);
   }
@@ -31,7 +32,7 @@ function run(cfg) {
   document.addEventListener = (t, f) => (listeners['doc' + t] = listeners['doc' + t] || []).push(f);
   global.MutationObserver = class { observe() {} disconnect() {} };
   global.performance = { now: () => now };
-  global.setTimeout = () => 0;
+  global.setTimeout = syncTimers ? (f) => { f(); return 0; } : () => 0;
   delete require.cache[require.resolve('../src/shop.js')];
   require('../src/shop.js')(cfg);
   const css = head.children.map((c) => c.textContent).join('\n');
@@ -78,6 +79,20 @@ for (const extra of [{}, { shopClickThrough: true }, { shopRightThrough: true },
 {
   const p = run(Object.assign({}, base, { shopScrollLines: 'x' }));
   p.wheel(100); ok(p.top === 4 * ROW, 'a bad value falls back to 4 rows');
+}
+{
+  // 4-Hat Pages: one page per wheel event, with only the 35 ms trackpad gap
+  // (it used to drop every event within 160 ms of the last page turn).
+  const p = run(Object.assign({}, base, { shopPages: true }), true);
+  const PAGE = 4 * ROW;
+  p.wheel(100, undefined, 150, 100);
+  ok(p.top === PAGE, 'pages: one notch = one page (got ' + p.top / ROW + ' rows)');
+  p.wheel(100, undefined, 150, 40);
+  p.wheel(100, undefined, 150, 40);
+  ok(p.top === 3 * PAGE, 'pages: fast notches 40 ms apart each turn a page (got ' + p.top / PAGE + ' pages)');
+  let all = true;
+  for (let i = 0; i < 8; i++) all = p.wheel(-3, undefined, 150, 5).prevented && all;   // 40 ms of trackpad events
+  ok(all && p.top === 2 * PAGE, 'pages: trackpad burst = one page per 35 ms (got ' + p.top / PAGE + ' pages)');
 }
 console.log(fails ? fails + ' FAILED' : 'shop scroll: all passed');
 process.exit(fails ? 1 : 0);

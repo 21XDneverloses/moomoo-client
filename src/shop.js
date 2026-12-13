@@ -34,8 +34,8 @@ module.exports = function shopModules(initial) {
   window[KEY] = true;
   const cfg = Object.assign({}, initial);
   const PAGE_SIZE = 4, BOTTOM_CLEARANCE = 18;
-  let holder = null, observer = null, page = 0, positions = [], updating = false, lastWheel = 0, paged = false, lastStep = -Infinity;
-  const STEP_GAP = 35;   // ms: one step per wheel event, at most one per 35 ms (a trackpad sends dozens a second)
+  let holder = null, observer = null, page = 0, positions = [], updating = false, paged = false, lastStep = -Infinity;
+  const STEP_GAP = 35;   // ms: one step (rows, or a page with 4-Hat Pages) per wheel event, at most one per 35 ms (a trackpad sends dozens a second)
 
   const style = document.createElement('style');
   const CSS = {
@@ -156,9 +156,11 @@ module.exports = function shopModules(initial) {
     if (on('shopPages') && positions.length) {
       e.preventDefault(); e.stopImmediatePropagation();
       if (!e.deltaY) return;
+      // Same rule as Scroll Speed: one page per wheel event, only the 35 ms
+      // trackpad gap (no longer a 160 ms lock that dropped fast notches).
       const now = performance.now();
-      if (now - lastWheel < 160) return;
-      lastWheel = now;
+      if (now - lastStep < STEP_GAP) return;
+      lastStep = now;
       goToPage(page + Math.sign(e.deltaY));
       return;
     }
