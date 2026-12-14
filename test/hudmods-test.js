@@ -350,10 +350,15 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   const sides = lines.filter((c) => c[1] === 500 && c[2] === 200).map(tipAng);
   ok(sides.length === 2 && sides.every((a) => Math.abs(Math.abs(a) - Math.PI / 2.6) < 1e-6), 'hit range: two edges at the game\'s swing angle (PI / 2.6) each side of your aim');
   ok(gl.stack === 0 && !window.__mmcWorldErr, 'hit range: save / restore balanced, no error');
-  send('hrBuild', true);
+  const hrArcs = () => { gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
+    const f = gl.calls.filter((c) => c[0] === 'line' && !(c[1] === 500 && c[2] === 200)).map(far);
+    return [142, 170].map((r) => f.some((x) => Math.abs(x - r) < 0.01)).join(); };
+  ok(hrArcs() === 'true,true', 'hit range: Both: players 170 and buildings 142');
+  send('hrMode', 'players'); ok(hrArcs() === 'false,true', 'hit range: Players only');
+  send('hrMode', 'objects'); ok(hrArcs() === 'true,false', 'hit range: Buildings & Resources only');
+  send('hrMode', 'both');
   gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
-  ok(gl.calls.some((c) => c[0] === 'line' && Math.abs(far(c) - 142) < 0.01), 'hit range: Buildings & Resources adds an arc at the plain range');
-  send('hrBuild', false);
+  ok(gl.calls.some((c) => c[0] === 'line' && Math.abs(far(c) - 142) < 0.01), 'hit range: buildings arc at the plain range');
   // Outline What You Can Hit, with the numbers of a real screenshot: Short
   // Sword (110), a size 165 tree whose centre is 247 away, up and to the right
   { gMe.weaponIndex = 3; send('hrMark', true);

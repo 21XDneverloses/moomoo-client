@@ -355,7 +355,7 @@ module.exports = function hudModsPage(initial) {
   // and the direction to the target's centre within gatherAngle (PI / 2.6)
   // each side of where you face. So a player (scale 35) is hit as soon as
   // their body is within range + 0.8 * 35 of your centre: that is the arc.
-  // Buildings & Resources (option): a dashed arc at the plain range.
+  // Buildings / resources: a dashed arc at the plain range. Show (hrMode) picks.
   // Ranged weapons: the shot starts 2 * scale in front of you and flies its
   // projectile's range, x 1.3 with the Marksman Cap (hat 1, aMlt).
   const MELEE_RANGE = { 0: 65, 1: 70, 2: 75, 3: 110, 4: 118, 5: 142, 6: 110, 7: 65, 8: 70, 10: 75, 14: 125 };
@@ -542,12 +542,17 @@ module.exports = function hudModsPage(initial) {
           if (GL) dashLine(ctx, sx, sy, ex, ey, 10 * K);
           else { ctx.setLineDash([10 * K, 8 * K]); ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke(); ctx.setLineDash([]); }
         } else {
-          const a0 = dir - SWING, a1 = dir + SWING;
-          const x0 = x + Math.cos(a0) * r, y0 = y + Math.sin(a0) * r, x1 = x + Math.cos(a1) * r, y1 = y + Math.sin(a1) * r;
-          if (GL) { glArc(ctx, x, y, r, a0, a1, false); ctx.line(x, y, x0, y0); ctx.line(x, y, x1, y1); }
-          else { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.lineTo(x1, y1); ctx.arc(x, y, r, a1, a0, true); ctx.stroke(); }
-          if (cfg.hrBuild) {   // buildings / resources: the plain range
-            const rb = ranges[i + 5] * K;
+          // solid: a player whose edge touches it gets hit; dashed: the same for a building / resource
+          const mode = cfg.hrMode || 'both', rb = ranges[i + 5] * K;
+          const a0 = dir - SWING, a1 = dir + SWING, ro = mode === 'objects' ? rb : r;
+          const x0 = x + Math.cos(a0) * ro, y0 = y + Math.sin(a0) * ro, x1 = x + Math.cos(a1) * ro, y1 = y + Math.sin(a1) * ro;
+          if (GL) { ctx.line(x, y, x0, y0); ctx.line(x, y, x1, y1); }
+          else { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.lineTo(x1, y1); ctx.stroke(); }
+          if (mode !== 'objects') {
+            if (GL) glArc(ctx, x, y, r, a0, a1, false);
+            else { ctx.beginPath(); ctx.arc(x, y, r, a0, a1); ctx.stroke(); }
+          }
+          if (mode !== 'players') {
             if (GL) glArc(ctx, x, y, rb, a0, a1, true);
             else { ctx.setLineDash([8 * K, 6 * K]); ctx.beginPath(); ctx.arc(x, y, rb, a0, a1); ctx.stroke(); ctx.setLineDash([]); }
           }
