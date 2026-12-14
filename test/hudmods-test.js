@@ -343,18 +343,34 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
   let lines = gl.calls.filter((c) => c[0] === 'line');
   const far = (c) => Math.max(Math.hypot(c[1] - 500, c[2] - 200), Math.hypot(c[3] - 500, c[4] - 200));
-  ok(lines.length > 8 && lines.every((c) => far(c) < 142.01) && lines.some((c) => Math.abs(far(c) - 142) < 0.01), 'hit range: Polearm arc reaches exactly 142 from your centre');
+  ok(lines.length > 8 && lines.every((c) => far(c) < 170.01) && lines.some((c) => Math.abs(far(c) - 170) < 0.01), 'hit range: Polearm arc at 170 = 142 + 0.8 * 35, where a player\'s edge gets hit');
+  // the game's own test for a player: distance - 35 * 1.8 <= range. Body touching the arc = the same distance.
+  ok(Math.abs((170 + 35) - (142 + 35 * 1.8)) < 1e-9, 'hit range: the arc agrees with the game\'s hit test');
   const tipAng = (c) => Math.atan2(c[4] - 200, c[3] - 500);
   const sides = lines.filter((c) => c[1] === 500 && c[2] === 200).map(tipAng);
   ok(sides.length === 2 && sides.every((a) => Math.abs(Math.abs(a) - Math.PI / 2.6) < 1e-6), 'hit range: two edges at the game\'s swing angle (PI / 2.6) each side of your aim');
   ok(gl.stack === 0 && !window.__mmcWorldErr, 'hit range: save / restore balanced, no error');
+  send('hrBuild', true);
+  gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
+  ok(gl.calls.some((c) => c[0] === 'line' && Math.abs(far(c) - 142) < 0.01), 'hit range: Buildings & Resources adds an arc at the plain range');
+  send('hrBuild', false);
+  gMe.weaponIndex = 14;   // McGrabby: 125
+  gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
+  ok(Math.abs(Math.max(...gl.calls.filter((c) => c[0] === 'line').map(far)) - 153) < 0.01, 'hit range: McGrabby 125 + 28');
+  gMe.weaponIndex = 11;   // Wooden Shield: can't hit
+  gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
+  ok(gl.calls.filter((c) => c[0] === 'line').length === 0, 'hit range: no arc for the shield');
   gMe.weaponIndex = 9;   // Hunting Bow
   gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
   ok(gl.calls.filter((c) => c[0] === 'line').length === 0, 'hit range: bow with Ranged Weapons off: nothing');
   send('hrRanged', true);
   gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
   lines = gl.calls.filter((c) => c[0] === 'line');
-  ok(lines.length > 10 && Math.abs(Math.max(...lines.map((c) => c[3])) - 1500) <= 10, 'hit range: bow shot line, dashed, 1000 to the right');
+  ok(lines.length > 10 && Math.abs(Math.max(...lines.map((c) => c[3])) - 1570) <= 10 && Math.min(...lines.map((c) => c[1])) === 570, 'hit range: bow shot line, dashed, from 70 in front of you, 1000 long');
+  { const hat = gMe.skinIndex; gMe.skinIndex = 1;
+    gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
+    ok(Math.abs(Math.max(...gl.calls.filter((c) => c[0] === 'line').map((c) => c[3])) - 1870) <= 10, 'hit range: Marksman Cap: 1.3 x as far');
+    gMe.skinIndex = hat; }
   gMe.weaponIndex = 5; gMe.buildIndex = 6;
   gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
   ok(gl.calls.length === 0, 'hit range: nothing while holding a building');
