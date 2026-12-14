@@ -48,7 +48,7 @@ ok(S.listUrl('sandbox') === 'https://api-sandbox2.moomoo.io/servers?v=1.31&r=2',
 const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
 const pat = main.match(/pickServer: \{ type: 'string', pattern: (\/.*\/) \}/);
 ok(pat && pat[1] === String(S.PICK_RE), 'main.js pickServer pattern matches servers.PICK_RE');
-ok(/pickServer: '',/.test(main) && /pickSandboxServer: '',/.test(main), 'both default to Auto');
+ok(/pickServer: '',/.test(main), 'defaults to Auto');
 const fnSrc = main.slice(main.indexOf('function linkToGameUrl'), main.indexOf('const linkFromArgv'));
 const ALLOWED_HOST = /(^|\.)moomoo\.io$/i, PROTOCOL = 'moomooclient', SANDBOX_URL = 'https://sandbox.moomoo.io/'; // eslint-disable-line no-unused-vars
 const isSandboxHost = (h) => /^sandbox\.moomoo\.io$/i.test(h || ''); // eslint-disable-line no-unused-vars

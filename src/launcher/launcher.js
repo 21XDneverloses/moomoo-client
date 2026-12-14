@@ -77,77 +77,61 @@ $('#aboutVer').onclick = () => {
 };
 
 // ---- server picker (moomoo.io's own server list, read by the app) ----
-// Saved per site: '' = Auto (the game picks, as before), 'region:' = best
-// server in that region, 'region:name' = that server. PLAY / SANDBOX open
-// the game's own ?server= link for it; a pasted link still wins.
-const PICK_KEY = { normal: 'pickServer', sandbox: 'pickSandboxServer' };
-const SITE = { normal: 'https://moomoo.io/', sandbox: 'https://sandbox.moomoo.io/' };
-const lists = { normal: null, sandbox: null };   // { ok, regions, error, at }
-let pickSite = 'normal';
-const pickOf = (site) => (typeof cfg[PICK_KEY[site]] === 'string' ? cfg[PICK_KEY[site]] : '');
-const splitPick = (p) => { const i = p.indexOf(':'); return i < 0 ? ['', ''] : [p.slice(0, i), p.slice(i + 1)]; };
-function pickLink(site) {
-  const p = pickOf(site);
-  return p ? SITE[site] + '?server=' + encodeURIComponent(p) : null;
+// One dropdown for PLAY: '' = Auto (the game picks, as before), 'region:' =
+// best server in that region, 'region:name' = that server. PLAY opens the
+// game's own ?server= link for it. SANDBOX and a pasted link work as before.
+let servers = null;   // { ok, regions, error, at, loading }
+const pickOf = () => (typeof cfg.pickServer === 'string' ? cfg.pickServer : '');
+const pickLink = () => (pickOf() ? 'https://moomoo.io/?server=' + encodeURIComponent(pickOf()) : null);
+function opt(parent, value, text, disabled) {
+  const o = document.createElement('option'); o.value = value; o.textContent = text; o.disabled = !!disabled; parent.append(o); return o;
 }
-function opt(sel, value, text, disabled) {
-  const o = document.createElement('option'); o.value = value; o.textContent = text; o.disabled = !!disabled; sel.append(o); return o;
-}
-function pickLabel(site) {
-  const [region, name] = splitPick(pickOf(site));
-  if (!region) return 'Auto';
-  const l = lists[site], r = l && l.ok && l.regions.find((x) => x.id === region);
-  return (r ? r.name : region) + (name ? ' ' + name : ' (best server)');
+function pickLabel() {
+  const p = pickOf(), i = p.indexOf(':');
+  if (!p) return '';
+  const region = p.slice(0, i), name = p.slice(i + 1);
+  const r = servers && servers.ok && servers.regions.find((x) => x.id === region);
+  return (r ? r.name : region) + (name ? ' ' + name : '');
 }
 function paintPicker() {
-  $$('#pickSite button').forEach((b) => b.classList.toggle('on', b.dataset.site === pickSite));
-  const l = lists[pickSite];
-  const [region, name] = splitPick(pickOf(pickSite));
-  const rSel = $('#pickRegion'), nSel = $('#pickName');
-  rSel.innerHTML = ''; nSel.innerHTML = '';
-  opt(rSel, '', 'Auto (the game picks)');
-  const regions = l && l.ok ? l.regions : [];
-  for (const r of regions) opt(rSel, r.id, `${r.name} · ${r.players.toLocaleString('en-US')} playing`);
-  if (region && !regions.some((r) => r.id === region)) opt(rSel, region, `${region} (saved)`);
-  rSel.value = region;
-  const reg = regions.find((r) => r.id === region);
-  nSel.disabled = !region;
-  opt(nSel, '', region ? 'Best server in the region' : 'Pick a region first');
-  if (reg) {
-    for (const sv of reg.servers) {
-      const tags = [sv.full ? 'full' : '', sv.restarting ? 'restarting' : '', sv.auth ? 'signed-in only' : ''].filter(Boolean).join(', ');
-      opt(nSel, sv.name, `${reg.name} ${sv.name} · ${sv.players}/${sv.capacity || '?'}${tags ? ' · ' + tags : ''}`, sv.full && sv.name !== name);
+  const sel = $('#pickServer');
+  const p = pickOf();
+  sel.innerHTML = '';
+  opt(sel, '', 'Auto (the game picks)');
+  const regions = servers && servers.ok ? servers.regions : [];
+  for (const r of regions) {
+    const g = document.createElement('optgroup');
+    g.label = `${r.name} · ${r.players.toLocaleString('en-US')} playing`;
+    opt(g, r.id + ':', `Best in ${r.name}`);
+    for (const sv of r.servers) {
+      const tag = sv.full ? ' · full' : sv.restarting ? ' · restarting' : sv.auth ? ' · sign-in' : '';
+      opt(g, r.id + ':' + sv.name, `${r.name} ${sv.name} · ${sv.players}/${sv.capacity || '?'}${tag}`, sv.full && r.id + ':' + sv.name !== p);
     }
+    sel.append(g);
   }
-  if (name && !(reg && reg.servers.some((sv) => sv.name === name))) opt(nSel, name, `${name} (saved, not in the list right now)`);
-  nSel.value = name;
-  const note = $('#pickNote');
-  const btn = pickSite === 'sandbox' ? 'SANDBOX' : 'PLAY';
-  let text = region ? `${btn} joins ${pickLabel(pickSite)}.` : `${btn} lets the game pick the server.`;
-  if (l && !l.ok) text += ` Couldn't load the server list (${l.error || 'offline'}).`;
-  else if (!l) text += ' Loading servers…';
-  note.textContent = text;
-  note.classList.toggle('err', !!(l && !l.ok));
+  if (p && !$$('option', sel).some((o) => o.value === p)) opt(sel, p, pickLabel() + ' (saved)');
+  if (servers && !servers.ok && !regions.length) opt(sel, '#', "Couldn't load servers", true);
+  else if (!servers || (servers.loading && !regions.length)) opt(sel, '#', 'Loading servers…', true);
+  sel.value = p;
+  $('.field.pick').classList.toggle('off', !!$('#serverLink').value.trim());
 }
-async function loadServers(site, force) {
-  const l = lists[site];
-  if (!force && l && (l.loading || Date.now() - l.at < 15000)) return;
-  lists[site] = { ...(l || { ok: false, regions: [] }), loading: true, at: Date.now() };
-  if (site === pickSite) $('#pickRefresh').classList.add('spin');
+async function loadServers(force) {
+  if (servers && servers.loading) return;
+  if (!force && servers && Date.now() - servers.at < 15000) return;
+  const last = servers;
+  servers = { ...(last || { ok: false, regions: [] }), loading: true, at: Date.now() };
   let r;
-  try { r = await mmc.servers(site); } catch (e) { r = { ok: false, error: String(e && e.message || e) }; }
-  // keep the last good list if a refresh fails
-  lists[site] = r.ok ? { ok: true, regions: r.regions, at: Date.now() } : (l && l.ok ? { ...l, at: Date.now() } : { ok: false, regions: [], error: r.error, at: Date.now() });
-  if (site === pickSite) { $('#pickRefresh').classList.remove('spin'); paintPicker(); }
+  try { r = await mmc.servers('normal'); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+  // a failed refresh keeps the last good list
+  servers = r.ok ? { ok: true, regions: r.regions, at: Date.now() } : (last && last.ok ? { ...last, at: Date.now() } : { ok: false, regions: [], error: r.error, at: Date.now() });
+  paintPicker();
 }
-$$('#pickSite button').forEach((b) => { b.onclick = () => { pickSite = b.dataset.site; paintPicker(); loadServers(pickSite); }; });
-$('#pickRegion').onchange = (e) => set(PICK_KEY[pickSite], e.target.value ? e.target.value + ':' : '');
-$('#pickName').onchange = (e) => { const [region] = splitPick(pickOf(pickSite)); if (region) set(PICK_KEY[pickSite], region + ':' + e.target.value); };
-$('#pickRefresh').onclick = () => loadServers(pickSite, true);
+$('#pickServer').onchange = (e) => { if (e.target.value !== '#') set('pickServer', e.target.value); };
+// fresh counts whenever the list is opened, and every 30 s on Home
+$('#pickServer').addEventListener('mousedown', () => loadServers());
 paintPicker();
-loadServers('normal');
-// refresh the counts while the launcher is open and showing Home
-setInterval(() => { if (!document.hidden && $('#page-home').classList.contains('active')) loadServers(pickSite); }, 30000);
+loadServers(true);
+setInterval(() => { if (!document.hidden && $('#page-home').classList.contains('active')) loadServers(); }, 30000);
 
 // ---- play ----
 function setStatus(text, err) { const s = $('#status'); s.textContent = text || ''; s.classList.toggle('err', !!err); }
@@ -165,13 +149,13 @@ function start(mode) {
     setStatus(mode === 'sandbox' ? 'That link is for the normal game: use PLAY, or clear it.' : 'That link is for the sandbox: use SANDBOX, or clear it.', true);
     return;
   }
-  setStatus((mode === 'sandbox' ? 'Starting the sandbox' : 'Starting') + (!link && pickOf(mode) ? ' on ' + pickLabel(mode) : '') + '…');
-  mmc.play(link || pickLink(mode) || null, mode);
+  setStatus((mode === 'sandbox' ? 'Starting the sandbox' : 'Starting') + (!link && mode === 'normal' && pickOf() ? ' on ' + pickLabel() : '') + '…');
+  mmc.play(link || (mode === 'normal' ? pickLink() : null) || null, mode);
   setTimeout(() => setStatus(''), 1500);
 }
 $('#play').onclick = () => start('normal');
 $('#sandbox').onclick = () => start('sandbox');
-$('#serverLink').addEventListener('input', () => { $('#picker').classList.toggle('dim', !!$('#serverLink').value.trim()); });
+$('#serverLink').addEventListener('input', () => { $('.field.pick').classList.toggle('off', !!$('#serverLink').value.trim()); });
 $('#serverLink').addEventListener('keydown', (e) => { if (e.key === 'Enter') start(isSandboxLink($('#serverLink').value.trim()) ? 'sandbox' : 'normal'); });
 
 // ---- updates ----

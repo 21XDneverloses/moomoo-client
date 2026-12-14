@@ -197,8 +197,7 @@ const DEFAULTS = {
   betaChannel: false,    // hidden: also offer beta versions (owner only)
   updatePin: null,       // a version picked in the launcher: no automatic updates until 'Follow latest'
   showLauncher: true,    // open the launcher first (off = straight into the game)
-  pickServer: '',        // launcher server picker, PLAY: '' = Auto (the game picks), 'region:' or 'region:name'
-  pickSandboxServer: '', // the same for SANDBOX
+  pickServer: '',        // launcher server picker (PLAY): '' = Auto (the game picks), 'region:' or 'region:name'
   customMenu: true,      // restyled main menu (CSS only)
   damageNumbers: false,  // floating damage numbers (game data)
   // Damage Numbers card options (all live)
@@ -989,7 +988,6 @@ const PANEL_KEYS = {
   betaChannel: { type: 'boolean' },
   showLauncher: { type: 'boolean' },
   pickServer: { type: 'string', pattern: /^(|[\w-]{1,40}:([\w.-]{1,40})?)$/ },   // = servers.PICK_RE
-  pickSandboxServer: { type: 'string', pattern: /^(|[\w-]{1,40}:([\w.-]{1,40})?)$/ },   // = servers.PICK_RE
   customMenu: { type: 'boolean' },
   damageNumbers: { type: 'boolean' },
   dmgSize: { type: 'number', min: 50, max: 200, int: true },
@@ -1194,7 +1192,7 @@ function applySetting(key, value, save = true) {
 // ---- Profiles + presets ----
 // App-wide switches stay out of profiles (updates, launcher, Plain Mode,
 // GPU, the always-on canvas hooks, the menu key).
-const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'pickSandboxServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'discordPresence', 'showOnlineCount']);
+const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'discordPresence', 'showOnlineCount']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
 const RESTART_KEYS = ['skipIdle', 'smoothNet', 'fpsUnlock', 'motionBlur'];
 const RELOAD_KEYS = ['visualsOn', 'renderPct', 'hideGrid'];

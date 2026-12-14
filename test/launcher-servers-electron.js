@@ -1,6 +1,6 @@
 // Launcher server picker in a real Electron window (mocked app side and
-// server list): pick a region and a server, press PLAY / SANDBOX, check the
-// link the launcher hands the app. A pasted link still wins. Saves a
+// server list): pick from the Server dropdown, press PLAY, check the link the
+// launcher hands the app. A pasted link still wins. Saves a
 // screenshot to MMC_SHOT_DIR when set.
 //   npx electron test/launcher-servers-electron.js
 'use strict';
@@ -20,7 +20,7 @@ const LIST = {
   ],
   sandbox: [{ region: 'us-west', name: '5', playerCount: 3, playerCapacity: 40 }],
 };
-const cfg = { fpsCap: 0, lobbyCap: 60, hpMode: 'percent', pickServer: '', pickSandboxServer: '' };
+const cfg = { fpsCap: 0, lobbyCap: 60, hpMode: 'percent', pickServer: '' };
 const plays = [];
 let win;
 ipcMain.on('launcher:info', (e) => { e.returnValue = { version: '1.0.37', platform: process.platform, config: { ...cfg }, update: { state: 'none', version: '1.0.37' } }; });
@@ -45,52 +45,37 @@ app.whenReady().then(async () => {
   console.log('loaded');
   const js = (code) => win.webContents.executeJavaScript(code);
   await wait(500);
-  const regions = await js(`[...document.querySelectorAll('#pickRegion option')].map(o => o.value + '|' + o.textContent)`);
-  ok(regions.length === 4 && regions[0].startsWith('|Auto') && regions[1] === 'us-east|Miami · 83 playing', 'regions listed: ' + JSON.stringify(regions));
-  ok(await js(`document.getElementById('pickName').disabled`), 'server box waits for a region');
+  const pick = (v) => js(`var s = document.getElementById('pickServer'); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event('change'))`).then(() => wait(100));
+  const opts = await js(`[...document.querySelectorAll('#pickServer option')].map(o => (o.parentElement.label ? o.parentElement.label + ' > ' : '') + o.value + '|' + o.textContent + (o.disabled ? '|off' : ''))`);
+  console.log(JSON.stringify(opts, null, 1));
+  ok(opts[0] === '|Auto (the game picks)', 'Auto first');
+  ok(opts[1] === 'Miami · 83 playing > us-east:|Best in Miami', 'region group with Best in region');
+  ok(opts.some((o) => /us-east:2\|Miami 2 · 40\/40 · full\|off$/.test(o)), 'full server greyed out');
+  ok(opts.some((o) => /us-east:3\|.* · sign-in$/.test(o)), 'sign-in server marked');
+  ok(!opts.some((o) => /us-west/.test(o)), 'no sandbox servers in the PLAY list');
+  ok((await js(`document.querySelectorAll('#pickSite, #pickRefresh, #pickRegion, #pickName, #pickNote').length`)) === 0, 'old extra controls gone');
   await js(`document.getElementById('play').click()`);
   ok(plays.at(-1)[0] === null && plays.at(-1)[1] === 'normal', 'Auto: PLAY sends no link (as before)');
 
-  await js(`var r = document.getElementById('pickRegion'); r.value = 'us-east'; r.dispatchEvent(new Event('change'))`);
-  await wait(100);
+  await pick('us-east:');
   ok(cfg.pickServer === 'us-east:', 'region saved: ' + cfg.pickServer);
-  const names = await js(`[...document.querySelectorAll('#pickName option')].map(o => o.value + '|' + o.textContent + (o.disabled ? '|off' : ''))`);
-  ok(names.length === 4 && names[2].endsWith('|off') && /signed-in only/.test(names[3]), 'servers listed, full one disabled: ' + JSON.stringify(names));
   await js(`document.getElementById('play').click()`);
-  ok(plays.at(-1)[0] === 'https://moomoo.io/?server=us-east%3A', 'region only: ' + plays.at(-1)[0]);
+  ok(plays.at(-1)[0] === 'https://moomoo.io/?server=us-east%3A', 'best in region: ' + plays.at(-1)[0]);
 
-  await js(`var n = document.getElementById('pickName'); n.value = '1'; n.dispatchEvent(new Event('change'))`);
-  await wait(100);
+  await pick('us-east:1');
   ok(cfg.pickServer === 'us-east:1', 'server saved: ' + cfg.pickServer);
-  ok(/PLAY joins Miami 1/.test(await js(`document.getElementById('pickNote').textContent`)), 'note says where PLAY goes');
   await js(`document.getElementById('play').click()`);
   ok(plays.at(-1)[0] === 'https://moomoo.io/?server=us-east%3A1', 'PLAY joins the picked server: ' + plays.at(-1)[0]);
   ok(/Starting on Miami 1/.test(await js(`document.getElementById('status').textContent`)), 'status names the server');
   if (process.env.MMC_SHOT_DIR) fs.writeFileSync(path.join(process.env.MMC_SHOT_DIR, 'picker-play.png'), (await win.webContents.capturePage()).toPNG());
 
+  await js(`document.getElementById('sandbox').click()`);
+  ok(plays.at(-1)[0] === null && plays.at(-1)[1] === 'sandbox', 'SANDBOX unchanged (game picks)');
   await js(`document.getElementById('serverLink').value = 'https://moomoo.io/?server=eu-west:1'; document.getElementById('play').click()`);
   ok(plays.at(-1)[0] === 'https://moomoo.io/?server=eu-west:1', 'a pasted link still wins');
   await js(`document.getElementById('serverLink').value = ''`);
 
-  await js(`document.querySelector('#pickSite [data-site="sandbox"]').click()`);
-  await wait(300);
-  ok((await js(`document.getElementById('pickRegion').value`)) === '', 'sandbox has its own pick (Auto)');
-  await js(`document.getElementById('sandbox').click()`);
-  ok(plays.at(-1)[0] === null && plays.at(-1)[1] === 'sandbox', 'SANDBOX on Auto sends no link');
-  await js(`var r = document.getElementById('pickRegion'); r.value = 'us-west'; r.dispatchEvent(new Event('change'))`);
-  await wait(100);
-  await js(`var n = document.getElementById('pickName'); n.value = '5'; n.dispatchEvent(new Event('change'))`);
-  await wait(100);
-  await js(`document.getElementById('sandbox').click()`);
-  ok(/Starting the sandbox on Silicon Valley 5/.test(await js(`document.getElementById('status').textContent`)), 'sandbox status names the server');
-  ok(plays.at(-1)[0] === 'https://sandbox.moomoo.io/?server=us-west%3A5' && cfg.pickServer === 'us-east:1', 'SANDBOX joins its pick, PLAY pick kept');
-  await js(`document.getElementById('play').click()`);
-  ok(plays.at(-1)[0] === 'https://moomoo.io/?server=us-east%3A1', 'PLAY still uses its own pick');
-  if (process.env.MMC_SHOT_DIR) fs.writeFileSync(path.join(process.env.MMC_SHOT_DIR, 'picker-sandbox.png'), (await win.webContents.capturePage()).toPNG());
-
-  // back to Auto clears the server
-  await js(`document.querySelector('#pickSite [data-site="normal"]').click(); var r = document.getElementById('pickRegion'); r.value = ''; r.dispatchEvent(new Event('change'))`);
-  await wait(100);
+  await pick('');
   ok(cfg.pickServer === '', 'Auto clears the pick');
   console.log(fails ? fails + ' failed' : 'all passed');
   app.exit(fails ? 1 : 0);
