@@ -12,6 +12,10 @@ const config = ipcRenderer.sendSync('mmc:config');
 // lobby's password. Always installed, whatever the other settings say.
 require('./prompt/page')(contextBridge, ipcRenderer);
 
+// Logs moomoo's "Checking you're human" box (open, text, how long) to
+// diagnostics.log. Watches only; always on.
+require('./humancheck')(ipcRenderer);
+
 function pageTweaks(cfg) {
   'use strict';
 

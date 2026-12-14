@@ -533,6 +533,29 @@ function installBundlePatch(w) {
     .catch((e) => logLine('hp-in-canvas unavailable: ' + e.message));
 }
 
+// Cloudflare's human check (Turnstile, challenges.cloudflare.com): log any
+// request that fails or is refused, so a stuck "Checking you're human" box can
+// be traced in diagnostics.log. Record only; requests are not changed. The 401
+// on /pat/ is expected (Private Access Tokens aren't available here) and not logged.
+let cfLogged = 0, cfWindow = 0;
+function logChallengeRequest(d, what) {
+  const now = Date.now();
+  if (now - cfWindow > 60000) { cfWindow = now; cfLogged = 0; }
+  if (++cfLogged > 20) return;
+  let p = d.url;
+  try { const u = new URL(d.url); p = u.hostname + u.pathname.split('/').slice(0, 6).join('/'); } catch { /* keep url */ }
+  logLine(`human-check request ${what} ${d.method} ${p} type=${d.resourceType}`);
+}
+function watchChallengeRequests() {
+  const filter = { urls: ['*://challenges.cloudflare.com/*'] };
+  const ses = session.defaultSession;
+  ses.webRequest.onCompleted(filter, (d) => {
+    if (d.statusCode < 400 || (d.statusCode === 401 && /\/pat\//.test(d.url))) return;
+    logChallengeRequest(d, `status=${d.statusCode}`);
+  });
+  ses.webRequest.onErrorOccurred(filter, (d) => logChallengeRequest(d, `error=${d.error}${adsOn() ? ' (ad blocker on)' : ''}`));
+}
+
 const adsOn = () => !!config.blockAds && !config.plainMode;
 function applyAdBlocking() {
   const ses = session.defaultSession;
@@ -1452,6 +1475,7 @@ ipcMain.on('launcher:open', (_e, url) => {
 });
 
 if (gotLock) app.whenReady().then(async () => {
+  watchChallengeRequests();
   if (process.defaultApp) {
     app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1])]);
   } else {
