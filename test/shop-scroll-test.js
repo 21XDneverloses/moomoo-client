@@ -7,7 +7,7 @@
 let fails = 0;
 const ok = (c, m) => { if (!c) { console.log('FAIL ' + m); fails++; } };
 const ROW = 60, ROWS = 20, VIEW = 250;
-function run(cfg, syncTimers) {
+function run(cfg, syncTimers, k = 1) {   // k: screen px per list px (Shop Size)
   const listeners = {};
   let now = 0;
   const mk = (tag) => ({ tag, children: [], style: { setProperty() {}, removeProperty() {} }, classList: { toggle() {}, remove() {}, contains: () => false },
@@ -16,13 +16,14 @@ function run(cfg, syncTimers) {
   holder.id = 'storeHolder'; holder.clientHeight = VIEW; holder.scrollHeight = ROW * ROWS;
   let st = 0;
   Object.defineProperty(holder, 'scrollTop', { get: () => st, set: (v) => { st = Math.max(0, Math.min(holder.scrollHeight - holder.clientHeight, v)); } });
-  holder.getBoundingClientRect = () => ({ left: 0, right: 300, top: 100, bottom: 100 + VIEW });
+  holder.offsetHeight = VIEW;
+  holder.getBoundingClientRect = () => ({ left: 0, right: 300 * k, top: 100, bottom: 100 + VIEW * k, height: VIEW * k });
   holder.contains = () => true;
   const items = [];
   for (let i = 0; i < ROWS; i++) {
     const it = mk('div'); it.className = 'storeItem';
     it.offsetTop = 5 + i * ROW; it.offsetHeight = ROW - 4;
-    it.getBoundingClientRect = () => ({ left: 0, right: 300, top: 100 + 5 + i * ROW - st, bottom: 100 + 5 + i * ROW - st + ROW - 4 });
+    it.getBoundingClientRect = () => ({ left: 0, right: 300 * k, top: 100 + (5 + i * ROW - st) * k, bottom: 100 + (5 + i * ROW - st + ROW - 4) * k });
     items.push(it);
   }
   holder.querySelectorAll = (sel) => (/storeItem/.test(sel) ? items : []);
@@ -94,5 +95,15 @@ for (const extra of [{}, { shopClickThrough: true }, { shopRightThrough: true },
   for (let i = 0; i < 8; i++) all = p.wheel(-3, undefined, 150, 5).prevented && all;   // 40 ms of trackpad events
   ok(all && p.top === 2 * PAGE, 'pages: trackpad burst = one page per 35 ms (got ' + p.top / PAGE + ' pages)');
 }
+// Shop Size: CSS zoom on the shop only, and Scroll Speed still moves whole rows at any size
+for (const k of [0.5, 1.5, 2]) {
+  const p = run(Object.assign({}, base, { shopZoom: k * 100 }), false, k);
+  ok(p.css.includes('#storeMenu{zoom:' + k + '!important}'), 'Shop Size ' + k * 100 + ' %: zooms the shop');
+  p.wheel(100); ok(p.top === 2 * ROW, 'Shop Size ' + k * 100 + ' %: one step = 2 rows (got ' + p.top / ROW + ')');
+  p.wheel(-100); ok(p.top === 0, 'Shop Size ' + k * 100 + ' %: back up to the top (got ' + p.top / ROW + ')');
+}
+ok(!/zoom/.test(run(base).css), 'Shop Size 100 % (default): no zoom CSS at all');
+ok(!/zoom/.test(run(Object.assign({}, base, { shopZoom: 150, shopMods: false })).css), 'Shop card off: no zoom');
+ok(run(Object.assign({}, base, { shopZoom: 999 })).css.includes('zoom:2!important'), 'Shop Size is capped at 200 %');
 console.log(fails ? fails + ' FAILED' : 'shop scroll: all passed');
 process.exit(fails ? 1 : 0);

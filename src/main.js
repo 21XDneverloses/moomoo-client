@@ -267,6 +267,7 @@ const DEFAULTS = {
   shopAimLock: false,     // no longer read: Lock Aim Over Shop is now simply Click-Through Shop off
   shopRightThrough: true, // right-clicks go through the shop to the game, as if it were closed
   shopScrollLines: 4,     // hat shop: rows scrolled per mouse-wheel step, the same for everyone (no smooth scroll)
+  shopZoom: 100,          // hat shop size, % (50-200), CSS zoom on the shop only (the Zoom card zooms the whole page)
   startRes: true,         // "Start with 100 resources": the game's own follow-unlock flag (localStorage moofoll)
   zoom: 100,              // page zoom, % (25-300), like the browser's Ctrl +/-
   zoomKeys: true,         // plain zoom hotkeys (no Cmd/Ctrl) in the game, rebindable
@@ -1061,6 +1062,7 @@ const PANEL_KEYS = {
   shopMiddleUnequip: { type: 'boolean' },
   shopRightThrough: { type: 'boolean' },
   shopScrollLines: { type: 'number', min: 1, max: 10, int: true },
+  shopZoom: { type: 'number', min: 50, max: 200, int: true },
   themeOn: { type: 'boolean' },
   themePanel: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   themeOpacity: { type: 'number', min: 0, max: 100, int: true },
