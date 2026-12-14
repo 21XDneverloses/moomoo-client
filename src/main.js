@@ -327,9 +327,9 @@ const DEFAULTS = {
   cursorHotspot: 'center',  // 'center' | 'tip' (top left) for your own picture
   // Weapon Hit Range (hudmods.js, live): the swing arc of a melee weapon
   hitRange: false,
-  hrSelf: true, hrEnemy: false, hrRanged: false,
+  hrSelf: true, hrEnemy: false, hrRanged: false, hrMark: true,
+  hrMode: 'both',          // 'both' | 'players' (solid arc) | 'objects' (dashed arc: buildings / resources)
   hrSelfColor: '#ffffff', hrEnemyColor: '#eb4d3d', hrOpacity: 60,
-  hrMode: 'both',          // 'both' | 'players' (outer arc only) | 'objects' (buildings / resources only)
   // Custom Chat Colours (bundle-patch.js 'chatColor' + hudmods.js, live)
   chatColors: false,
   chatSelfColor: '#7ee559', chatTribeColor: '#5a9fd4', chatOtherColor: '#ffffff',
@@ -1168,11 +1168,11 @@ const PANEL_KEYS = {
   cursorImage: { type: 'string', pattern: /^(data:image\/png;base64,[A-Za-z0-9+/]{1,60000}={0,2})?$/ },
   cursorHotspot: { type: 'string', values: ['center', 'tip'] },
   hitRange: { type: 'boolean' },
-  hrSelf: { type: 'boolean' }, hrEnemy: { type: 'boolean' }, hrRanged: { type: 'boolean' },
+  hrSelf: { type: 'boolean' }, hrEnemy: { type: 'boolean' }, hrRanged: { type: 'boolean' }, hrMark: { type: 'boolean' },
+  hrMode: { type: 'string', values: ['both', 'players', 'objects'] },
   hrSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   hrEnemyColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   hrOpacity: { type: 'number', min: 5, max: 100, int: true },
-  hrMode: { type: 'string', values: ['both', 'players', 'objects'] },
   chatColors: { type: 'boolean' },
   chatSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   chatTribeColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },

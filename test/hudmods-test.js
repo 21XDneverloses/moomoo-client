@@ -326,31 +326,53 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
   let lines = gl.calls.filter((c) => c[0] === 'line');
   const far = (c) => Math.max(Math.hypot(c[1] - 500, c[2] - 200), Math.hypot(c[3] - 500, c[4] - 200));
-  ok(lines.length > 8 && lines.every((c) => far(c) < 205.01) && lines.some((c) => Math.abs(far(c) - 205) < 0.01), 'hit range: Polearm solid arc at 142 + 35 x 1.8 = 205 (where a player\'s centre gets hit)');
-  ok(lines.some((c) => Math.abs(Math.hypot(c[1] - 500, c[2] - 200) - 142) < 0.01), 'hit range: dashed inner arc at 142 (where a building\'s edge gets hit)');
-  send('hrMode', 'objects');
-  gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
-  ok(gl.calls.filter((c) => c[0] === 'line').every((c) => far(c) < 142.01), 'hit range: Buildings & Resources only: just the 142 arc');
-  send('hrMode', 'both');
-  gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
-  lines = gl.calls.filter((c) => c[0] === 'line');
+  ok(lines.length > 8 && lines.every((c) => far(c) < 170.01) && lines.some((c) => Math.abs(far(c) - 170) < 0.01), 'hit range: Polearm arc at 170 = 142 + 0.8 * 35, where a player\'s edge gets hit');
+  // the game's own test for a player: distance - 35 * 1.8 <= range. Body touching the arc = the same distance.
+  ok(Math.abs((170 + 35) - (142 + 35 * 1.8)) < 1e-9, 'hit range: the arc agrees with the game\'s hit test');
   const tipAng = (c) => Math.atan2(c[4] - 200, c[3] - 500);
   const sides = lines.filter((c) => c[1] === 500 && c[2] === 200).map(tipAng);
   ok(sides.length === 2 && sides.every((a) => Math.abs(Math.abs(a) - Math.PI / 2.6) < 1e-6), 'hit range: two edges at the game\'s swing angle (PI / 2.6) each side of your aim');
   ok(gl.stack === 0 && !window.__mmcWorldErr, 'hit range: save / restore balanced, no error');
-  gMe.weaponIndex = 11;   // Wooden Shield: the game gives it no range
+  const hrArcs = () => { gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
+    const f = gl.calls.filter((c) => c[0] === 'line' && !(c[1] === 500 && c[2] === 200)).map(far);
+    return [142, 170].map((r) => f.some((x) => Math.abs(x - r) < 0.01)).join(); };
+  ok(hrArcs() === 'true,true', 'hit range: Both: players 170 and buildings 142');
+  send('hrMode', 'players'); ok(hrArcs() === 'false,true', 'hit range: Players only');
+  send('hrMode', 'objects'); ok(hrArcs() === 'true,false', 'hit range: Buildings & Resources only');
+  send('hrMode', 'both');
   gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
-  ok(gl.calls.length === 0, 'hit range: Wooden Shield can\'t hit, so no arc');
-  gMe.weaponIndex = 14;   // McGrabby 125
+  ok(gl.calls.some((c) => c[0] === 'line' && Math.abs(far(c) - 142) < 0.01), 'hit range: buildings arc at the plain range');
+  // Outline What You Can Hit, with the numbers of a real screenshot: Short
+  // Sword (110), a size 165 tree whose centre is 247 away, up and to the right
+  { gMe.weaponIndex = 3; send('hrMark', true);
+    const tree = (d, a) => ({ sid: 9001, active: true, type: 0, x: 1500 + d * Math.cos(a), y: 1700 + d * Math.sin(a), scale: 165 });
+    const marked = (o) => { gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], { 0: [o] }); return gl.calls.some((c) => c[0] === 'circle' && c[3] === 165); };
+    ok(marked(tree(247, -0.97)), 'can hit: the tree in the screenshot is outlined');
+    ok(marked(tree(274.9, 0)) && !marked(tree(275.1, 0)), 'can hit: up to 110 + the tree size, no further');
+    ok(marked(tree(247, 1.2)) && !marked(tree(247, 1.22)), 'can hit: only within the swing angle');
+    ok(!marked(Object.assign(tree(247, 0), { active: false })), 'can hit: not a broken one');
+    const foeAt = (d, team) => ({ sid: OTHER, x: 1500 + d, y: 1700, scale: 35, visible: true, health: 100, team, skinIndex: 0, buildIndex: -1, weaponIndex: 4, dir: 0 });
+    const foeMarked = (d) => { gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe, foeAt(d, null)], [], {}); return gl.calls.some((c) => c[0] === 'circle' && c[3] === 35); };
+    ok(foeMarked(172.9) && !foeMarked(173.1), 'can hit: a player up to 110 + 35 * 1.8');
+    send('hrMark', false);
+    ok(!marked(tree(247, 0)), 'can hit: off draws none'); }
+  gMe.weaponIndex = 14;   // McGrabby: 125
   gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
-  ok(gl.calls.filter((c) => c[0] === 'line').some((c) => Math.abs(far(c) - 188) < 0.01), 'hit range: McGrabby reaches 125 (+63 for players)');
+  ok(Math.abs(Math.max(...gl.calls.filter((c) => c[0] === 'line').map(far)) - 153) < 0.01, 'hit range: McGrabby 125 + 28');
+  gMe.weaponIndex = 11;   // Wooden Shield: can't hit
+  gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
+  ok(gl.calls.filter((c) => c[0] === 'line').length === 0, 'hit range: no arc for the shield');
   gMe.weaponIndex = 9;   // Hunting Bow
   gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
   ok(gl.calls.filter((c) => c[0] === 'line').length === 0, 'hit range: bow with Ranged Weapons off: nothing');
   send('hrRanged', true);
   gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
   lines = gl.calls.filter((c) => c[0] === 'line');
-  ok(lines.length > 10 && Math.abs(Math.max(...lines.map((c) => c[3])) - 1500) <= 10, 'hit range: bow shot line, dashed, 1000 to the right');
+  ok(lines.length > 10 && Math.abs(Math.max(...lines.map((c) => c[3])) - 1570) <= 10 && Math.min(...lines.map((c) => c[1])) === 570, 'hit range: bow shot line, dashed, from 70 in front of you, 1000 long');
+  { const hat = gMe.skinIndex; gMe.skinIndex = 1;
+    gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
+    ok(Math.abs(Math.max(...gl.calls.filter((c) => c[0] === 'line').map((c) => c[3])) - 1870) <= 10, 'hit range: Marksman Cap: 1.3 x as far');
+    gMe.skinIndex = hat; }
   gMe.weaponIndex = 5; gMe.buildIndex = 6;
   gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
   ok(gl.calls.length === 0, 'hit range: nothing while holding a building');

@@ -348,30 +348,33 @@ module.exports = function hudModsPage(initial) {
   const hasWorld = () => !!(cfg.ownRings || cfg.hitboxes || cfg.turretDots || (cfg.hitRange && (cfg.hrSelf || cfg.hrEnemy)));
 
   // ---- Weapon Hit Range (1.0.37) ----
-  // From the game's own hit check (player.gather, Dec 2026 script): a swing
-  // hits whatever is within the weapon's range AND within gatherAngle
-  // (PI / 2.6) each side of where you face, the angle taken to the target's
-  // CENTRE. The distance is measured differently by target:
-  //   players / animals: centre distance - scale * 1.8 <= range, so a normal
-  //                      player (35) is hit when their CENTRE is within
-  //                      range + 63 of yours (outer arc);
-  //   buildings / resources: centre distance - scale <= range, so when their
-  //                      EDGE is within range (inner, dashed arc).
-  // Ranges from the game's weapons list (the Wooden Shield has none: it can't
-  // hit). Ranged weapons: how far their shot flies.
+  // Melee weapon range by weapon id (game items list: weapons[i].range; the
+  // Wooden Shield has none, it can't hit). The game's hit test (player.gather):
+  //   players / animals:     distance - scale * 1.8 <= range
+  //   buildings / resources: distance - scale       <= range
+  // and the direction to the target's centre within gatherAngle (PI / 2.6)
+  // each side of where you face. So a player (scale 35) is hit as soon as
+  // their body is within range + 0.8 * 35 of your centre: that is the arc.
+  // Buildings / resources: a dashed arc at the plain range. Show (hrMode) picks.
+  // Ranged weapons: the shot starts 2 * scale in front of you and flies its
+  // projectile's range, x 1.3 with the Marksman Cap (hat 1, aMlt).
   const MELEE_RANGE = { 0: 65, 1: 70, 2: 75, 3: 110, 4: 118, 5: 142, 6: 110, 7: 65, 8: 70, 10: 75, 14: 125 };
-  const PLAYER_REACH = PLAYER_R * 1.8;
+  const PLAYER_EXTRA = 0.8 * PLAYER_R;
+  const MARKSMAN_HAT = 1, MARKSMAN = 1.3;
   const SHOT_RANGE = { 9: 1000, 12: 1200, 13: 1200, 15: 1400 };
   const SWING = Math.PI / 2.6;
-  // -> [kind ('melee' | 'shot'), facing, range] or null
+  // -> [kind ('melee' | 'shot'), facing, range, start (shots)] or null
   function rangeOf(p, mine) {
     if (!(p.buildIndex == null || p.buildIndex < 0)) return null;   // holding a building
     const w = p.weaponIndex;
     if (!Number.isInteger(w)) return null;
     let dir = p.dir || 0;
     if (mine && aimDir != null && !p.lockDir) dir = aimDir;
-    if (MELEE_RANGE[w] != null) return ['melee', dir, MELEE_RANGE[w]];
-    if (cfg.hrRanged && SHOT_RANGE[w] != null) return ['shot', dir, SHOT_RANGE[w]];
+    if (MELEE_RANGE[w] != null) return ['melee', dir, MELEE_RANGE[w], 0];
+    if (cfg.hrRanged && SHOT_RANGE[w] != null) {
+      const from = 2 * (p.scale || PLAYER_R);
+      return ['shot', dir, from + SHOT_RANGE[w] * (p.skinIndex === MARKSMAN_HAT ? MARKSMAN : 1), from];
+    }
     return null;
   }
 
@@ -437,7 +440,35 @@ module.exports = function hudModsPage(initial) {
         if (!mine && p.skinIndex === 10) continue;   // invisibility hat: the game hides them too
         if (!src.live) { G.sample(p, now); if (src.out(p.x, p.y)) continue; }
         const r = rangeOf(p, mine);
-        if (r) ranges.push(mine, p.x, p.y, r[0], r[1], r[2]);
+        if (r) ranges.push(mine, p.x, p.y, r[0], r[1], r[2], r[3]);
+      }
+    }
+    // Outline What You Can Hit: the game's own test (see rangeOf), for you
+    // only. A tree's hit circle goes through its points, so it is bigger than
+    // the star looks between them: the outline is that circle.
+    const marks = [];
+    if (cfg.hitRange && cfg.hrSelf && cfg.hrMark) {
+      let m = null;
+      for (const p of src.players) if (p.sid === me.sid && p.visible && p.health > 0) { m = p; break; }
+      const r = m && rangeOf(m, true);
+      if (r && r[0] === 'melee') {
+        const can = (o, f) => {
+          const dx = o.x - m.x, dy = o.y - m.y;
+          if (Math.hypot(dx, dy) - o.scale * f > r[2]) return false;
+          const d = Math.abs(Math.atan2(dy, dx) - r[1]) % (Math.PI * 2);
+          return Math.min(d, Math.PI * 2 - d) <= SWING;
+        };
+        for (const o of src.objects) if (!(src.live && !o.active) && !o.dontGather && can(o, 1)) marks.push(o.x, o.y, o.scale);
+        for (const p of src.players) {
+          if (p === m || !p.visible || !(p.health > 0) || p.skinIndex === 10 || isTribe(G, p.sid) || (p.team != null && p.team === G.selfTeam)) continue;
+          if (!src.live) G.sample(p, now);
+          if (can(p, 1.8)) marks.push(p.x, p.y, p.scale || PLAYER_R);
+        }
+        for (const a of src.animals) {
+          if (!a.visible || !(a.health > 0) || (src.live ? !a.active : (a.diver && a.state))) continue;
+          if (!src.live) G.sample(a, now);
+          if (can(a, 1.8)) marks.push(a.x, a.y, a.scale || PLAYER_R);
+        }
       }
     }
     if (hb && cfg.hbAi) {
@@ -488,32 +519,42 @@ module.exports = function hudModsPage(initial) {
       else { ctx.beginPath(); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke(); }
       drawn = true;
     }
+    if (marks.length) {
+      ctx.strokeStyle = hexA(cfg.hrSelfColor || '#ffffff', pct(cfg.hrOpacity, 60));
+      ctx.lineWidth = Math.max(2, 4 * K);
+      for (let i = 0; i < marks.length; i += 3) {
+        const x = marks[i] * K + AX, y = marks[i + 1] * K + AY, r = marks[i + 2] * K;
+        if (GL) ctx.circle(x, y, Math.round(r), false, true);
+        else { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); }
+      }
+      drawn = true;
+    }
     // weapon hit range: the swing arc (melee) or the shot line (ranged)
     if (ranges.length) {
       const hrA = pct(cfg.hrOpacity, 60);
-      for (let i = 0; i < ranges.length; i += 6) {
-        const mine = ranges[i], x = ranges[i + 1] * K + AX, y = ranges[i + 2] * K + AY, kind = ranges[i + 3], dir = ranges[i + 4], r = ranges[i + 5] * K;
+      for (let i = 0; i < ranges.length; i += 7) {
+        const mine = ranges[i], x = ranges[i + 1] * K + AX, y = ranges[i + 2] * K + AY, kind = ranges[i + 3], dir = ranges[i + 4], r = (ranges[i + 5] + (kind === 'melee' ? PLAYER_EXTRA : 0)) * K;
         ctx.strokeStyle = hexA(mine ? (cfg.hrSelfColor || '#ffffff') : (cfg.hrEnemyColor || '#eb4d3d'), hrA);
         ctx.lineWidth = Math.max(1, 2 * K);
         if (kind === 'shot') {
+          const s = ranges[i + 6] * K, sx = x + Math.cos(dir) * s, sy = y + Math.sin(dir) * s;
           const ex = x + Math.cos(dir) * r, ey = y + Math.sin(dir) * r;
-          if (GL) dashLine(ctx, x, y, ex, ey, 10 * K);
-          else { ctx.setLineDash([10 * K, 8 * K]); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey); ctx.stroke(); ctx.setLineDash([]); }
+          if (GL) dashLine(ctx, sx, sy, ex, ey, 10 * K);
+          else { ctx.setLineDash([10 * K, 8 * K]); ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke(); ctx.setLineDash([]); }
         } else {
-          const mode = cfg.hrMode || 'both';
-          const a0 = dir - SWING, a1 = dir + SWING;
-          // outer: where a player's centre gets hit; inner (dashed): where a building's edge does
-          const outer = mode === 'objects' ? r : r + PLAYER_REACH * K;
-          const x0 = x + Math.cos(a0) * outer, y0 = y + Math.sin(a0) * outer, x1 = x + Math.cos(a1) * outer, y1 = y + Math.sin(a1) * outer;
-          if (GL) { glArc(ctx, x, y, outer, a0, a1, mode === 'objects'); ctx.line(x, y, x0, y0); ctx.line(x, y, x1, y1); }
-          else {
-            if (mode === 'objects') ctx.setLineDash([8 * K, 6 * K]);
-            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.lineTo(x1, y1); ctx.arc(x, y, outer, a1, a0, true); ctx.stroke();
-            ctx.setLineDash([]);
+          // solid: a player whose edge touches it gets hit; dashed: the same for a building / resource
+          const mode = cfg.hrMode || 'both', rb = ranges[i + 5] * K;
+          const a0 = dir - SWING, a1 = dir + SWING, ro = mode === 'objects' ? rb : r;
+          const x0 = x + Math.cos(a0) * ro, y0 = y + Math.sin(a0) * ro, x1 = x + Math.cos(a1) * ro, y1 = y + Math.sin(a1) * ro;
+          if (GL) { ctx.line(x, y, x0, y0); ctx.line(x, y, x1, y1); }
+          else { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.lineTo(x1, y1); ctx.stroke(); }
+          if (mode !== 'objects') {
+            if (GL) glArc(ctx, x, y, r, a0, a1, false);
+            else { ctx.beginPath(); ctx.arc(x, y, r, a0, a1); ctx.stroke(); }
           }
-          if (mode === 'both') {
-            if (GL) glArc(ctx, x, y, r, a0, a1, true);
-            else { ctx.setLineDash([8 * K, 6 * K]); ctx.beginPath(); ctx.arc(x, y, r, a0, a1); ctx.stroke(); ctx.setLineDash([]); }
+          if (mode !== 'players') {
+            if (GL) glArc(ctx, x, y, rb, a0, a1, true);
+            else { ctx.setLineDash([8 * K, 6 * K]); ctx.beginPath(); ctx.arc(x, y, rb, a0, a1); ctx.stroke(); ctx.setLineDash([]); }
           }
         }
         drawn = true;
