@@ -166,8 +166,11 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   run(H.projectile, [1300 + 20, 1000, 0, 700, 1.5, 1, 1, 5]);
   ok(G.objects.get(101).shotAt > 0, 'a turret shot with no Turret Gear player there -> the placed turret');
   update(ME, 1000, 1000, 0, 0, null, 53);
+  const shotAt = G.self.hatShotAt;
   update(ME, 1000, 1000, 0, 0, null, 6);
-  ok(!G.self.hatShotAt, 'taking the Turret Gear off clears its timer');
+  ok(G.self.hatShotAt === shotAt, 'taking the Turret Gear off keeps its recharge timer');
+  update(ME, 1000, 1000, 0, 0, null, 53);
+  ok(G.self.hatShotAt === shotAt, 'a quick swap back on does not reset it either');
 
   // ---- weapon XP ----
   update(ME, 1000, 1000, 1, 0);
@@ -343,6 +346,19 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   run(H.projectile, [1000 + 30, 1000, 0, 700, 1.5, 1, 1, 77]);
   const td3 = window.__mmcTurretDot();
   ok(td3 && td3.worn && td3.f < 0.2, 'a Turret Gear shot from your spot counts even if your hat reads wrong: dark, reloading (' + JSON.stringify(td3) + ')');
+  // quick hat swap right after a shot: the dot stays dark until the real 2.5 s are up
+  update(ME, 1000, 1000, 0, 0, null, 53);
+  G.self.hatShotAt = performance.now() - 300;
+  update(ME, 1000, 1000, 0, 0, null, 6);
+  const tdOff = window.__mmcTurretDot();
+  ok(tdOff && tdOff.f < 0.2, 'swapped to another hat right after a shot: still reloading (' + JSON.stringify(tdOff) + ')');
+  update(ME, 1000, 1000, 0, 0, null, 53);
+  const tdBack = window.__mmcTurretDot();
+  ok(tdBack && tdBack.worn && tdBack.f < 0.2, 'swapped straight back: still reloading, not ready (' + JSON.stringify(tdBack) + ')');
+  G.self.hatShotAt = performance.now() - 2600;
+  const tdDone = window.__mmcTurretDot();
+  ok(tdDone && tdDone.f === 1, 'ready once 2.5 s have passed since the shot');
+  update(ME, 1000, 1000, 0, 0, null, 6);
   G.self.hatShotAt = 0;
   send('turretHatStyle', 'bar'); frame(); await sleep(5); frame();
   ok(tb.style.display === 'block' && tb.style.opacity === '0.45', 'and the bar too, dimmed');

@@ -197,7 +197,10 @@ module.exports = function gameDataPage(initial) {
           const entity = players.get(b[i]);
           if (!entity) continue;
           tickReload(entity, now);
-          if (entity.skinIndex === TURRET_HAT && b[i + 6] !== TURRET_HAT) entity.hatShotAt = 0;
+          // The Turret Gear's 2.5 s recharge runs from its last shot: taking the
+          // hat off and putting it back on does not refill it, so hatShotAt is
+          // kept through hat swaps (it used to be cleared here, which made a
+          // quick swap show the dot as reloaded).
           Object.assign(entity, { buildIndex: b[i + 1], weaponIndex: b[i + 2], weaponVariant: b[i + 3], team: b[i + 4], skinIndex: b[i + 6] });
           if (entity === player) { selfTeam = entity.team; anchorXp(entity.weaponIndex, entity.weaponVariant); }
         }

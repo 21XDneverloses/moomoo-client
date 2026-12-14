@@ -464,7 +464,8 @@ module.exports = function hudModsPage(initial) {
     // worn = the hat your player update says, or it fired in the last 2.5 s
     const worn = me.skinIndex === TURRET_HAT || (me.hatShotAt > 0 && now - me.hatShotAt < HAT_RATE + 100);
     if (!worn && !(G.ownedHats && G.ownedHats.has(TURRET_HAT))) return null;
-    const f = worn && me.hatShotAt ? Math.min(1, (now - me.hatShotAt) / HAT_RATE) : 1;
+    // progress since the last shot, worn or not: swapping hats never refills it
+    const f = me.hatShotAt > 0 ? Math.min(1, (now - me.hatShotAt) / HAT_RATE) : 1;
     return { f, worn };
   }
   const turretColor = () => (/^#[0-9a-f]{6}$/i.test(cfg.turretColor || '') ? cfg.turretColor : '#f0932b');
