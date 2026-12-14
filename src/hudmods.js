@@ -348,11 +348,19 @@ module.exports = function hudModsPage(initial) {
   const hasWorld = () => !!(cfg.ownRings || cfg.hitboxes || cfg.turretDots || (cfg.hitRange && (cfg.hrSelf || cfg.hrEnemy)));
 
   // ---- Weapon Hit Range (1.0.37) ----
-  // Melee weapon range by weapon id (game items list: weapons[i].range). The
-  // server hits what is within that range of your centre (measured to the
-  // target's edge) and within the game's swing angle (gatherAngle = PI / 2.6
-  // each side of where you face). Ranged weapons: how far their shot flies.
-  const MELEE_RANGE = { 0: 65, 1: 70, 2: 75, 3: 110, 4: 118, 5: 142, 6: 110, 7: 65, 8: 70, 10: 75, 11: 55, 14: 70 };
+  // From the game's own hit check (player.gather, Dec 2026 script): a swing
+  // hits whatever is within the weapon's range AND within gatherAngle
+  // (PI / 2.6) each side of where you face, the angle taken to the target's
+  // CENTRE. The distance is measured differently by target:
+  //   players / animals: centre distance - scale * 1.8 <= range, so a normal
+  //                      player (35) is hit when their CENTRE is within
+  //                      range + 63 of yours (outer arc);
+  //   buildings / resources: centre distance - scale <= range, so when their
+  //                      EDGE is within range (inner, dashed arc).
+  // Ranges from the game's weapons list (the Wooden Shield has none: it can't
+  // hit). Ranged weapons: how far their shot flies.
+  const MELEE_RANGE = { 0: 65, 1: 70, 2: 75, 3: 110, 4: 118, 5: 142, 6: 110, 7: 65, 8: 70, 10: 75, 14: 125 };
+  const PLAYER_REACH = PLAYER_R * 1.8;
   const SHOT_RANGE = { 9: 1000, 12: 1200, 13: 1200, 15: 1400 };
   const SWING = Math.PI / 2.6;
   // -> [kind ('melee' | 'shot'), facing, range] or null
@@ -492,10 +500,21 @@ module.exports = function hudModsPage(initial) {
           if (GL) dashLine(ctx, x, y, ex, ey, 10 * K);
           else { ctx.setLineDash([10 * K, 8 * K]); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey); ctx.stroke(); ctx.setLineDash([]); }
         } else {
+          const mode = cfg.hrMode || 'both';
           const a0 = dir - SWING, a1 = dir + SWING;
-          const x0 = x + Math.cos(a0) * r, y0 = y + Math.sin(a0) * r, x1 = x + Math.cos(a1) * r, y1 = y + Math.sin(a1) * r;
-          if (GL) { glArc(ctx, x, y, r, a0, a1, false); ctx.line(x, y, x0, y0); ctx.line(x, y, x1, y1); }
-          else { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.lineTo(x1, y1); ctx.arc(x, y, r, a1, a0, true); ctx.stroke(); }
+          // outer: where a player's centre gets hit; inner (dashed): where a building's edge does
+          const outer = mode === 'objects' ? r : r + PLAYER_REACH * K;
+          const x0 = x + Math.cos(a0) * outer, y0 = y + Math.sin(a0) * outer, x1 = x + Math.cos(a1) * outer, y1 = y + Math.sin(a1) * outer;
+          if (GL) { glArc(ctx, x, y, outer, a0, a1, mode === 'objects'); ctx.line(x, y, x0, y0); ctx.line(x, y, x1, y1); }
+          else {
+            if (mode === 'objects') ctx.setLineDash([8 * K, 6 * K]);
+            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.lineTo(x1, y1); ctx.arc(x, y, outer, a1, a0, true); ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          if (mode === 'both') {
+            if (GL) glArc(ctx, x, y, r, a0, a1, true);
+            else { ctx.setLineDash([8 * K, 6 * K]); ctx.beginPath(); ctx.arc(x, y, r, a0, a1); ctx.stroke(); ctx.setLineDash([]); }
+          }
         }
         drawn = true;
       }

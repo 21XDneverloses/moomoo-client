@@ -329,6 +329,7 @@ const DEFAULTS = {
   hitRange: false,
   hrSelf: true, hrEnemy: false, hrRanged: false,
   hrSelfColor: '#ffffff', hrEnemyColor: '#eb4d3d', hrOpacity: 60,
+  hrMode: 'both',          // 'both' | 'players' (outer arc only) | 'objects' (buildings / resources only)
   // Custom Chat Colours (bundle-patch.js 'chatColor' + hudmods.js, live)
   chatColors: false,
   chatSelfColor: '#7ee559', chatTribeColor: '#5a9fd4', chatOtherColor: '#ffffff',
@@ -1171,6 +1172,7 @@ const PANEL_KEYS = {
   hrSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   hrEnemyColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   hrOpacity: { type: 'number', min: 5, max: 100, int: true },
+  hrMode: { type: 'string', values: ['both', 'players', 'objects'] },
   chatColors: { type: 'boolean' },
   chatSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   chatTribeColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },

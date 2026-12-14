@@ -795,10 +795,11 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Resources', 'Trees, bushes, cacti, stone and gold.', toggle('hbRes')), row('Resource Colour', '', colorPick('hbResColor', '#ffffff')),
         row('Animals & Bosses', '', toggle('hbAi')), row('Animal Colour', '', colorPick('hbAiColor', '#ffd84a')),
         row('Resources & Animals Opacity', '', slider('hbResOpacity', 5, 100, 5, (v) => v + '%'))] },
-    { id: 'hitrange', name: 'Weapon Hit Range', icon: 'sword', cats: ['combat', 'visual'], desc: 'The swing arc of the melee weapon you hold: what it can reach.',
+    { id: 'hitrange', name: 'Weapon Hit Range', icon: 'sword', cats: ['combat', 'visual'], desc: 'Where the melee weapon you hold can hit.',
       key: 'hitRange',
       options: () => [
-        el('div', { class: 'info' }, 'The arc is the weapon\'s range from the game\'s item list (Tool Hammer 65, Short Sword 110, Katana 118, Polearm 142 ...) over the game\'s swing angle, 69° each side of where you aim. A hit lands when the target\'s edge is inside it. Drawn inside the game\'s own picture; nothing while you hold a building. Only changes what you see.'),
+        el('div', { class: 'info' }, 'Matches the game\'s own hit check: the swing hits within the weapon\'s range and 69° each side of where you aim (to the target\'s centre). Players are reached further: the game takes 1.8× their size off the distance, so the solid arc is where an enemy\'s CENTRE gets hit. Buildings and resources only count their size, so the dashed arc is where their EDGE gets hit. Ranges are the game\'s (Polearm 142, McGrabby 125, Katana 118 ...); the Wooden Shield can\'t hit. Nothing while you hold a building. Only changes what you see.'),
+        row('Show', 'Both = solid arc for players, dashed for buildings.', choice('hrMode', [['both', 'Both'], ['players', 'Players'], ['objects', 'Buildings & Resources']])),
         row('Me', 'Follows your mouse, like your aim.', toggle('hrSelf')), row('My Colour', '', colorPick('hrSelfColor', '#ffffff')),
         row('Enemies', 'The weapon each enemy on screen holds, where they face. Tribe members are left out.', toggle('hrEnemy')), row('Enemy Colour', '', colorPick('hrEnemyColor', '#eb4d3d')),
         row('Ranged Weapons', 'Bows, crossbows and the musket: a dashed line as far as their shot flies.', toggle('hrRanged')),
