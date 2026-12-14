@@ -72,5 +72,9 @@ for (const k of require('../src/motionblur').MOTION_KEYS) ok(k in DEFAULTS && k 
 ok(DEFAULTS.shopScrollLines === 4 && valid('shopScrollLines', 4), 'Scroll Speed starts at 4 rows and saves');
 ok(!valid('shopScrollLines', 0) && !valid('shopScrollLines', 11), 'Scroll Speed is 1-10 rows');
 ok(/slider\('shopScrollLines', 1, 10, 1/.test(ui), 'Scroll Speed is a slider in the Shop card');
+// hat shop Shop Size: 50-200 %, 100 = the game's own size
+ok(DEFAULTS.shopZoom === 100 && valid('shopZoom', 150), 'Shop Size starts at 100 % and saves');
+ok(!valid('shopZoom', 40) && !valid('shopZoom', 210) && !valid('shopZoom', 1.5), 'Shop Size is 50-200 %, whole numbers');
+ok(/slider\('shopZoom', 50, 200, 5/.test(ui), 'Shop Size is a slider in the Shop card');
 console.log(fails ? fails + ' FAILED' : 'settings: ' + used.size + ' menu settings checked, ' + NEW.length + ' new defaults valid');
 process.exit(fails ? 1 : 0);

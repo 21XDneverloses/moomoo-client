@@ -716,7 +716,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       key: 'startRes',
       options: () => [el('div', { class: 'info' }, 'Sets the game\'s own follow-unlock flag (the one its "follow us" link sets); the game reports it when you spawn. Off removes it (fully after a reload).')] },
 
-    { id: 'shop', name: 'Shop', icon: 'hat', cats: ['shop'], desc: 'Hat shop tweaks: hide, pages, click-through, right-click through, names.',
+    { id: 'shop', name: 'Shop', icon: 'hat', cats: ['shop'], desc: 'Hat shop tweaks: size, hide, pages, click-through, right-click through, names.',
       key: 'shopMods',
       options: () => [
         el('div', { class: 'info' }, 'The bar at the top switches all of these together; each keeps its own setting.'),
@@ -725,6 +725,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Hat Names', 'Short names and colours for hats in the shop.', toggle('hatNames')),
         row('Hide Hat Names', 'Only the pictures, prices and buttons (overrides Hat Names).', toggle('shopNoNames')),
         row('Scroll Shop Anywhere', 'While the shop is open, the mouse wheel scrolls it wherever your mouse is. Off: only with the mouse over the shop.', toggle('shopScrollAnywhere')),
+        row('Shop Size', 'Makes the hat shop bigger or smaller, without changing the game or the rest of the page (that is the Zoom card). 100 % is the game\'s own size.', slider('shopZoom', 50, 200, 5, (v) => v + ' %')),
         row('Scroll Speed', 'Rows of hats the shop moves per mouse-wheel step. The same for everyone, whatever your other shop settings, and never smooth-scrolled.', slider('shopScrollLines', 1, 10, 1, (v) => v + (v === 1 ? ' row' : ' rows'))),
         row('4-Hat Pages', 'The shop shows 4 hats at a time; each mouse-wheel notch turns one page (instead of Scroll Speed).', toggle('shopPages')),
         row('Click-Through Shop', 'On: clicking a hat you own equips it and Buy still buys, without hitting. Clicking anywhere on the hat you wear, or between hats, hits in the game. Your aim never turns while the mouse is over the shop.', toggle('shopClickThrough')),

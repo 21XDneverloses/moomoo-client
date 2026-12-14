@@ -21,6 +21,8 @@
 //   shopScrollLines   Scroll Speed: rows of hats per mouse-wheel step (1-10, default 4). Every wheel step
 //                     moves exactly that many rows, instantly (no smooth scroll), whatever the other shop
 //                     settings are; 4-Hat Pages turns pages instead
+//   shopZoom          Shop Size: 50-200 % (default 100), CSS zoom on the shop only, so the
+//                     hats, buttons and the space it takes all scale (the Zoom card zooms the page)
 //   shopMods          master switch (the Shop card in the mod menu): off = none of the above, sub-settings kept
 // CSS / DOM only. The only thing that can reach the server is what the game's
 // own Buy / Equip / Unequip button sends: we call that button's own onclick with the
@@ -69,9 +71,12 @@ module.exports = function shopModules(initial) {
       #storeHolder .storeItem.mm-equipped-hat,#storeHolder .storeItem.mm-equipped-hat *,#storeHolder .storeItem.mm-other-page{pointer-events:none!important}`,
   };
   const on = (k) => cfg.shopMods !== false && !!cfg[k];
+  const shopZoom = () => { const n = Math.round(Number(cfg.shopZoom)); return Number.isFinite(n) ? Math.max(50, Math.min(200, n)) : 100; };
   function paintCss() {
     const pick = { shopMods: () => cfg.shopMods !== false, seeThrough: rightOnly, clickThrough: () => on('shopClickThrough') };
-    style.textContent = Object.keys(CSS).filter((k) => (pick[k] ? pick[k]() : on(k))).map((k) => CSS[k]).join('\n');
+    const z = shopZoom();
+    style.textContent = Object.keys(CSS).filter((k) => (pick[k] ? pick[k]() : on(k))).map((k) => CSS[k])
+      .concat(cfg.shopMods !== false && z !== 100 ? [`#storeMenu{zoom:${z / 100}!important}`] : []).join('\n');
     if (!style.isConnected && (document.head || document.documentElement)) (document.head || document.documentElement).appendChild(style);
   }
 
@@ -176,10 +181,14 @@ module.exports = function shopModules(initial) {
   }, { capture: true, passive: false });
   const lines = () => { const n = Math.round(Number(cfg.shopScrollLines)); return Number.isFinite(n) ? Math.max(1, Math.min(10, n)) : 4; };
   // The top of each row of hats, as a scrollTop (hats side by side share a row).
+  // Measured on screen, then turned into the list's own pixels (scrollTop's),
+  // which differ from screen pixels while Shop Size is not 100 %.
   function rowTops() {
-    const base = holder.getBoundingClientRect().top - holder.scrollTop, tops = [];
+    const r = holder.getBoundingClientRect();
+    const k = holder.offsetHeight > 0 && r.height > 0 ? r.height / holder.offsetHeight : 1;
+    const tops = [];
     for (const it of items()) {
-      const t = Math.round(it.getBoundingClientRect().top - base);
+      const t = Math.round((it.getBoundingClientRect().top - r.top) / k + holder.scrollTop);
       if (!tops.some((v) => Math.abs(v - t) < 4)) tops.push(t);
     }
     tops.sort((a, b) => a - b);
