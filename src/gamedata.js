@@ -197,7 +197,10 @@ module.exports = function gameDataPage(initial) {
           const entity = players.get(b[i]);
           if (!entity) continue;
           tickReload(entity, now);
-          if (entity.skinIndex === TURRET_HAT && b[i + 6] !== TURRET_HAT) entity.hatShotAt = 0;
+          // The Turret Gear's 2.5 s recharge runs from its last shot: taking the
+          // hat off and putting it back on does not refill it, so hatShotAt is
+          // kept through hat swaps (it used to be cleared here, which made a
+          // quick swap show the dot as reloaded).
           Object.assign(entity, { buildIndex: b[i + 1], weaponIndex: b[i + 2], weaponVariant: b[i + 3], team: b[i + 4], skinIndex: b[i + 6] });
           if (entity === player) { selfTeam = entity.team; anchorXp(entity.weaponIndex, entity.weaponVariant); }
         }
@@ -302,12 +305,31 @@ module.exports = function gameDataPage(initial) {
         if (!p.alive || !p.visible) continue;
         // a turret shot from right where YOU are is yours even if your hat
         // reads as something else (placed turrets are checked below)
-        if (weapon != null ? p.weaponIndex !== weapon : (p.skinIndex !== TURRET_HAT && p !== player)) continue;
+        // A ranged shot can come from a player whose last update still shows
+        // the melee weapon: swap to the bow / musket and fire inside one
+        // server tick (111 ms) and the shot arrives before the update that
+        // says you switched. So the weapon in their second slot counts too
+        // (or an unknown second slot), just a little behind one held now.
+        let pen = 0;
+        if (weapon != null && p.weaponIndex !== weapon) {
+          const second = p.weapons && p.weapons[1];
+          if (second === weapon) pen = 20;
+          else if (second == null && p !== player && p.weaponIndex < 9) pen = 40;
+          else continue;
+        } else if (weapon == null && p.skinIndex !== TURRET_HAT && p !== player) continue;
         sample(p, now);
-        const d = Math.hypot(p.x - ox, p.y - oy);
+        const d = Math.hypot(p.x - ox, p.y - oy) + pen;
         if (d < bestD) { best = p; bestD = d; }
       }
-      if (best && weapon != null) { startReload(best, weapon, now); if (best === player) wxp.shotAt = now; return; }
+      if (best && weapon != null) {
+        // it was in their hand for that shot: it reloads from now until an
+        // update says they switched away (only the held weapon reloads)
+        tickReload(best, now);
+        best.weaponIndex = weapon; best.buildIndex = -1;
+        startReload(best, weapon, now);
+        if (best === player) wxp.shotAt = now;
+        return;
+      }
       if (best && best === player && best.skinIndex !== TURRET_HAT) {
         // only if no placed turret could have fired it
         for (const o of objects.values()) if (o.id === 17 && Math.abs(o.x - ox) + Math.abs(o.y - oy) < 120) { best = null; break; }

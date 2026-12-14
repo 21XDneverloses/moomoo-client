@@ -138,6 +138,20 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   run(H.projectile, [1100 + 600, 1000, 0, 800, 3.6, 5, 0, 2]);
   const bob = G.players.get(OTHER);
   ok(bob.reloads[15] > 1400 && G.reloadLeft(G.self, 15, performance.now()) === 0, 'musket shot traced back to its shooter (1500 ms), not to me');
+  // quick swap: the shot arrives while your last update still shows the melee weapon
+  run(H.value, ['weapons', [0, 15]]);
+  update(ME, 1000, 1000, 0);
+  run(H.projectile, [1000 + 35, 1000, 0, 1400, 3.6, 5, 0, 4]);
+  ok(G.reloadLeft(G.self, 15, performance.now()) > 1400, 'musket shot right after swapping to it (update still says sword): reload starts (' + G.reloadLeft(G.self, 15, performance.now()) + ')');
+  update(ME, 1000, 1000, 0);
+  const mLeft = G.reloadLeft(G.self, 15, performance.now());
+  await sleep(60);
+  ok(G.reloadLeft(G.self, 15, performance.now()) === mLeft && mLeft > 1300, 'swapped straight back to the sword: the musket stays unloaded');
+  update(OTHER, 1100, 1000, 5);
+  G.players.get(OTHER).weapons = [5];
+  run(H.projectile, [1100 + 35, 1000, 0, 1000, 1.6, 0, 0, 5]);
+  { const o = G.players.get(OTHER); ok(o.reloads[9] > 550 && G.self.setAt[9] < performance.now() - 50, 'enemy quick-swap bow shot (second slot not seen yet): theirs, not mine'); }
+  run(H.value, ['weapons', [0, 9]]);
   // samurai armor
   await sleep(130);
   update(ME, 1000, 1000, 12, 0, null, 20);
@@ -166,8 +180,11 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   run(H.projectile, [1300 + 20, 1000, 0, 700, 1.5, 1, 1, 5]);
   ok(G.objects.get(101).shotAt > 0, 'a turret shot with no Turret Gear player there -> the placed turret');
   update(ME, 1000, 1000, 0, 0, null, 53);
+  const shotAt = G.self.hatShotAt;
   update(ME, 1000, 1000, 0, 0, null, 6);
-  ok(!G.self.hatShotAt, 'taking the Turret Gear off clears its timer');
+  ok(G.self.hatShotAt === shotAt, 'taking the Turret Gear off keeps its recharge timer');
+  update(ME, 1000, 1000, 0, 0, null, 53);
+  ok(G.self.hatShotAt === shotAt, 'a quick swap back on does not reset it either');
 
   // ---- weapon XP ----
   update(ME, 1000, 1000, 1, 0);
@@ -343,6 +360,19 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   run(H.projectile, [1000 + 30, 1000, 0, 700, 1.5, 1, 1, 77]);
   const td3 = window.__mmcTurretDot();
   ok(td3 && td3.worn && td3.f < 0.2, 'a Turret Gear shot from your spot counts even if your hat reads wrong: dark, reloading (' + JSON.stringify(td3) + ')');
+  // quick hat swap right after a shot: the dot stays dark until the real 2.5 s are up
+  update(ME, 1000, 1000, 0, 0, null, 53);
+  G.self.hatShotAt = performance.now() - 300;
+  update(ME, 1000, 1000, 0, 0, null, 6);
+  const tdOff = window.__mmcTurretDot();
+  ok(tdOff && tdOff.f < 0.2, 'swapped to another hat right after a shot: still reloading (' + JSON.stringify(tdOff) + ')');
+  update(ME, 1000, 1000, 0, 0, null, 53);
+  const tdBack = window.__mmcTurretDot();
+  ok(tdBack && tdBack.worn && tdBack.f < 0.2, 'swapped straight back: still reloading, not ready (' + JSON.stringify(tdBack) + ')');
+  G.self.hatShotAt = performance.now() - 2600;
+  const tdDone = window.__mmcTurretDot();
+  ok(tdDone && tdDone.f === 1, 'ready once 2.5 s have passed since the shot');
+  update(ME, 1000, 1000, 0, 0, null, 6);
   G.self.hatShotAt = 0;
   send('turretHatStyle', 'bar'); frame(); await sleep(5); frame();
   ok(tb.style.display === 'block' && tb.style.opacity === '0.45', 'and the bar too, dimmed');
