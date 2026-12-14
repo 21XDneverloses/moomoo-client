@@ -40,6 +40,13 @@
 //          players, animals, objectLayers) (hudmods.js), so those are drawn
 //          in its own canvas with its own camera and positions. Only draws.
 //          Applied with the canvas labels (hp / fx).
+//  chatColor  Custom Chat Colours (1.0.37): the game draws a chat bubble's
+//          text with renderer.text(player.chatMessage, x, y, size, options);
+//          that one call asks window.__mmcChatText(renderer, player) for the
+//          renderer to use, and the client's (hudmods.js) only changes the
+//          text colour by who said it. Off = the game's own renderer, as is.
+//          Applied with the canvas labels (hp / fx); only if that call is
+//          found exactly once.
 //  motion  Motion Blur (1.0.31, its own setting, default off, restart to
 //          switch on): the MoomooVisuals per-sprite blur in the game's own
 //          WebGL renderer, see motionblur.js. Only changes how sprites are
@@ -66,6 +73,8 @@ const NAMES = /(\w+)==(\w+)&&\w+\(\)\?null:\1\.clan\);if\((\w+)\.text!=""\|\|\(\
 // handlers are left exactly as they are.
 const BLUR_FLAG = /window\.onblur=function\(\)\{(\w+)=!1\}/g;
 const CHAT = /(\w+)\.chatCountdown<=0&&\(\1\.chatCountdown=0\);/g;
+// the chat bubble's text: renderer.text(player.chatMessage, ...
+const CHAT_TEXT = /([\w$]+)\.text\(([\w$]+)\.chatMessage,/g;
 const INTERP = /(\w+)\.settle\?1:1\.7,\1\.dt\/170/g;
 // for(var t=0;t<players.length+animals.length;++t)if(p=players[t]||animals[t-players.length],p.visible&&p.isBoss)
 const UNITS = /for\(var \w+=0;\w+<([\w$]+)\.length\+([\w$]+)\.length;\+\+\w+\)if\(\w+=\1\[\w+\]\|\|\2\[\w+-\1\.length\],\w+\.visible&&\w+\.isBoss\)/g;
@@ -139,9 +148,9 @@ function preamble(o, applied) {
   return s + '})();\n';
 }
 
-// o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names, shots, spin (+ the spin settings), motion (+ the motionBlur* settings) } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat, shots, spin} }
+// o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names, chatColor, shots, spin (+ the spin settings), motion (+ the motionBlur* settings) } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat, shots, spin} }
 function patchBundle(text, o) {
-  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, shots: false, spin: false, world: false, motion: false };
+  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, shots: false, spin: false, world: false, motion: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -218,6 +227,14 @@ function patchBundle(text, o) {
       const p = c[0][1], me = m[0][2];
       edits.push([c[0].index + c[0][0].length, 0, 'if(window.__mmcHideChat&&window.__mmcHideChat(' + p + ',' + p + '==' + me + '))continue;']);
       applied.chat = true;
+    }
+  }
+  if (o.chatColor) {
+    const m = [...text.matchAll(CHAT_TEXT)];
+    if (m.length === 1) {
+      const [full, r, p] = m[0];
+      edits.push([m[0].index, full.length, '(window.__mmcChatText?window.__mmcChatText(' + r + ',' + p + '):' + r + ').text(' + p + '.chatMessage,']);
+      applied.chatColor = true;
     }
   }
   if (o.shots) {

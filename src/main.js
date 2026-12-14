@@ -319,6 +319,19 @@ const DEFAULTS = {
   mapTrees: false, mapRocks: false, mapBushes: false, mapCacti: false,   // resources you have seen, on both maps
   mapExpand: false,       // Expanded Map on a hotkey
   mapKey: 'KeyM', mapKeyMode: 'hold', mapSize: 70, mapBuild: true, mapBuildHide: '',
+  // 1.0.37: Custom Mouse Pointer (cursor.js, live, CSS only)
+  cursorOn: false,
+  cursorStyle: 'crosshair', // 'crosshair' | 'cross' | 'dot' | 'ring' | 'ringdot' | 'arrow' | 'image'
+  cursorColor: '#ffffff', cursorSize: 24, cursorOutline: true, cursorMenus: false,
+  cursorImage: '',          // your own picture, shrunk to 64 px PNG (data: URL)
+  cursorHotspot: 'center',  // 'center' | 'tip' (top left) for your own picture
+  // Weapon Hit Range (hudmods.js, live): the swing arc of a melee weapon
+  hitRange: false,
+  hrSelf: true, hrEnemy: false, hrRanged: false,
+  hrSelfColor: '#ffffff', hrEnemyColor: '#eb4d3d', hrOpacity: 60,
+  // Custom Chat Colours (bundle-patch.js 'chatColor' + hudmods.js, live)
+  chatColors: false,
+  chatSelfColor: '#7ee559', chatTribeColor: '#5a9fd4', chatOtherColor: '#ffffff',
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };
@@ -465,7 +478,7 @@ function patchGameScript(url, text) {
     const canvasFx = config.visualsOn !== false;
     const { patchBundle } = require('./bundle-patch');
     const { MOTION_KEYS } = require('./motionblur');
-    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, shots: canvasFx, keepShots: config.keepShots,
+    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, chatColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
       world: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
       spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed,
       motion: !!config.motionBlur, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) });
@@ -1145,6 +1158,23 @@ const PANEL_KEYS = {
   mapSize: { type: 'number', min: 30, max: 95, int: true },
   mapBuild: { type: 'boolean' },
   mapBuildHide: { type: 'string', pattern: /^[a-z,]{0,200}$/ },
+  cursorOn: { type: 'boolean' },
+  cursorStyle: { type: 'string', values: ['crosshair', 'cross', 'dot', 'ring', 'ringdot', 'arrow', 'image'] },
+  cursorColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  cursorSize: { type: 'number', min: 8, max: 64, int: true },
+  cursorOutline: { type: 'boolean' },
+  cursorMenus: { type: 'boolean' },
+  cursorImage: { type: 'string', pattern: /^(data:image\/png;base64,[A-Za-z0-9+/]{1,60000}={0,2})?$/ },
+  cursorHotspot: { type: 'string', values: ['center', 'tip'] },
+  hitRange: { type: 'boolean' },
+  hrSelf: { type: 'boolean' }, hrEnemy: { type: 'boolean' }, hrRanged: { type: 'boolean' },
+  hrSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  hrEnemyColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  hrOpacity: { type: 'number', min: 5, max: 100, int: true },
+  chatColors: { type: 'boolean' },
+  chatSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  chatTribeColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  chatOtherColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
 };
 // HUD editor positions: only known shapes of plain numbers are kept.
 function cleanLayout(v) {

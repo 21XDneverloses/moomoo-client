@@ -318,6 +318,53 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   gMe.buildIndex = 6; send('hbHeld', false); hc = heldGl();
   ok(!hc.some((c) => c[3] === 49), 'Held Structure off: none');
   ok(gl.stack === 0, 'held: save / restore balanced');
+  // ---- Weapon Hit Range (1.0.37) ----
+  send('hbHeld', false); send('hbBuild', false); send('hbEnemy', false);
+  send('hitRange', true); send('hrSelf', true); send('hrEnemy', false); send('hrRanged', false); send('hrOpacity', 60);
+  for (const fn of listeners.mousemove || []) fn({ clientX: 1920, clientY: 540 });   // aim right
+  gMe.buildIndex = -1; gMe.weaponIndex = 5; gMe.lockDir = false;   // Polearm: range 142
+  gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
+  let lines = gl.calls.filter((c) => c[0] === 'line');
+  const far = (c) => Math.max(Math.hypot(c[1] - 500, c[2] - 200), Math.hypot(c[3] - 500, c[4] - 200));
+  ok(lines.length > 8 && lines.every((c) => far(c) < 142.01) && lines.some((c) => Math.abs(far(c) - 142) < 0.01), 'hit range: Polearm arc reaches exactly 142 from your centre');
+  const tipAng = (c) => Math.atan2(c[4] - 200, c[3] - 500);
+  const sides = lines.filter((c) => c[1] === 500 && c[2] === 200).map(tipAng);
+  ok(sides.length === 2 && sides.every((a) => Math.abs(Math.abs(a) - Math.PI / 2.6) < 1e-6), 'hit range: two edges at the game\'s swing angle (PI / 2.6) each side of your aim');
+  ok(gl.stack === 0 && !window.__mmcWorldErr, 'hit range: save / restore balanced, no error');
+  gMe.weaponIndex = 9;   // Hunting Bow
+  gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
+  ok(gl.calls.filter((c) => c[0] === 'line').length === 0, 'hit range: bow with Ranged Weapons off: nothing');
+  send('hrRanged', true);
+  gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
+  lines = gl.calls.filter((c) => c[0] === 'line');
+  ok(lines.length > 10 && Math.abs(Math.max(...lines.map((c) => c[3])) - 1500) <= 10, 'hit range: bow shot line, dashed, 1000 to the right');
+  gMe.weaponIndex = 5; gMe.buildIndex = 6;
+  gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
+  ok(gl.calls.length === 0, 'hit range: nothing while holding a building');
+  gMe.buildIndex = -1;
+  const foe = { sid: OTHER, x: 1990, y: 1900, scale: 35, visible: true, health: 100, team: null, skinIndex: 0, buildIndex: -1, weaponIndex: 4, dir: Math.PI / 2 };
+  gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe, foe], [], {});
+  const n1 = gl.calls.length;
+  send('hrEnemy', true);
+  gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe, foe], [], {});
+  ok(gl.calls.length > n1 && gl.calls.some((c) => c[0] === 'line' && c[1] === 990 && c[2] === 400), 'hit range: Enemies on draws the enemy\'s Katana arc at their spot');
+  foe.skinIndex = 10;
+  gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe, foe], [], {});
+  ok(!gl.calls.some((c) => c[1] === 990 && c[2] === 400), 'hit range: not for an enemy under the invisibility hat');
+  send('hitRange', false);
+  gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe, foe], [], {});
+  ok(gl.calls.length === 0, 'hit range: card off draws nothing');
+  foe.skinIndex = 0;
+
+  // ---- Custom Chat Colours (1.0.37) ----
+  const rend = { got: null, text(...a) { this.got = a; } };
+  ok(window.__mmcChatText(rend, gMe) === rend, 'chat colours off: the game\'s own renderer, untouched');
+  send('chatColors', true); send('chatSelfColor', '#112233'); send('chatOtherColor', '#abcdef'); send('chatTribeColor', '#445566');
+  window.__mmcChatText(rend, gMe).text('hi', 1, 2, 32, { color: '#fff', outline: '#000' });
+  ok(rend.got && rend.got[0] === 'hi' && rend.got[4].color === '#112233' && rend.got[4].outline === '#000', 'chat colours: my message in my colour, the rest of the options kept');
+  window.__mmcChatText(rend, foe).text('yo', 1, 2, 32);
+  ok(rend.got[4].color === '#abcdef', 'chat colours: someone else\'s in Everyone Else\'s colour (no options from the game is fine)');
+  send('chatColors', false);
   send('turretHatBar', true); send('turretHatStyle', 'bar');
   update(ME, 1000, 1000, 0, 0, null, 53);
   G.self.hatShotAt = performance.now() - 1250;
