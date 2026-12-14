@@ -7,6 +7,7 @@ const fs = require('fs');
 const { createPresence } = require('./discord-presence');
 const { createOnline } = require('./online');
 const promptDialog = require('./prompt/main');
+const servers = require('./servers');
 
 const DISCORD_CLIENT_ID = '1578143214055989258'; // Discord Application ID (Developer Portal). Empty = presence off.
 // The client's own live counter (counter/worker.js on Cloudflare). Empty = off.
@@ -196,6 +197,7 @@ const DEFAULTS = {
   betaChannel: false,    // hidden: also offer beta versions (owner only)
   updatePin: null,       // a version picked in the launcher: no automatic updates until 'Follow latest'
   showLauncher: true,    // open the launcher first (off = straight into the game)
+  pickServer: '',        // launcher server picker (PLAY): '' = Auto (the game picks), 'region:' or 'region:name'
   customMenu: true,      // restyled main menu (CSS only)
   damageNumbers: false,  // floating damage numbers (game data)
   // Damage Numbers card options (all live)
@@ -985,6 +987,7 @@ const PANEL_KEYS = {
   autoUpdate: { type: 'boolean' },
   betaChannel: { type: 'boolean' },
   showLauncher: { type: 'boolean' },
+  pickServer: { type: 'string', pattern: /^(|[\w-]{1,40}:([\w.-]{1,40})?)$/ },   // = servers.PICK_RE
   customMenu: { type: 'boolean' },
   damageNumbers: { type: 'boolean' },
   dmgSize: { type: 'number', min: 50, max: 200, int: true },
@@ -1189,7 +1192,7 @@ function applySetting(key, value, save = true) {
 // ---- Profiles + presets ----
 // App-wide switches stay out of profiles (updates, launcher, Plain Mode,
 // GPU, the always-on canvas hooks, the menu key).
-const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'discordPresence', 'showOnlineCount']);
+const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'discordPresence', 'showOnlineCount']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
 const RESTART_KEYS = ['skipIdle', 'smoothNet', 'fpsUnlock', 'motionBlur'];
 const RELOAD_KEYS = ['visualsOn', 'renderPct', 'hideGrid'];
@@ -1405,6 +1408,12 @@ function autoInstallIfIdle() {
   updater.install();
 }
 ipcMain.on('launcher:play', (_e, link, mode) => startGame(typeof link === 'string' && link.length < 300 ? link : null, mode === 'sandbox' ? 'sandbox' : 'normal'));
+// Server picker: moomoo.io's public server list, read with the game's own
+// session (same cookies as the game page). Read only; nothing goes to a game server.
+// Test hook: MMC_SERVERS_MOCK=<file.json> answers with that list instead.
+ipcMain.handle('launcher:servers', (_e, mode) => servers.fetchServers(process.env.MMC_SERVERS_MOCK
+  ? async () => ({ ok: true, status: 200, json: async () => JSON.parse(fs.readFileSync(process.env.MMC_SERVERS_MOCK, 'utf8')) })
+  : (u, o) => session.defaultSession.fetch(u, o), mode === 'sandbox' ? 'sandbox' : 'normal'));
 ipcMain.on('launcher:window', (e, what) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (!w) return;

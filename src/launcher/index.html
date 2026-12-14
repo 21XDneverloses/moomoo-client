@@ -48,9 +48,15 @@
               <button class="play" id="play" title="Play moomoo.io"><span>PLAY</span></button>
               <button class="play sandbox" id="sandbox" title="Play the moomoo.io sandbox (sandbox.moomoo.io)"><span>SANDBOX</span></button>
             </div>
-            <div class="server">
-              <label for="serverLink">Server or invite link</label>
-              <input id="serverLink" placeholder="Optional: paste a moomoo.io or sandbox server link" spellcheck="false" autocomplete="off">
+          </div>
+          <div class="join-row">
+            <div class="field pick">
+              <label for="pickServer">Server</label>
+              <select id="pickServer" title="Which moomoo.io server PLAY joins"><option value="">Auto (the game picks)</option></select>
+            </div>
+            <div class="field link">
+              <label for="serverLink">Invite link</label>
+              <input id="serverLink" placeholder="Optional: paste a moomoo.io or sandbox link" spellcheck="false" autocomplete="off">
             </div>
           </div>
           <div class="status" id="status"></div>
