@@ -86,6 +86,18 @@ h1 span { display: inline; margin-left: 12px; color: #d8f7b8; font-size: 58px; }
   box-shadow: inset 0 -4px 0 #e2e2e2, 0 4px 0 rgba(0,0,0,.14); user-select: text; font-size: 15px; }
 .server input::placeholder { color: #a5a5a5; }
 .server input:focus { outline: 3px solid rgba(126,229,89,.7); }
+.pick-label { margin-top: 12px; font-size: 13px; color: #eef6e2; text-shadow: 0 1px 0 rgba(0,0,0,.2); }
+.picker { display: flex; align-items: center; gap: 8px; margin-top: 5px; flex-wrap: wrap; }
+.picker select { height: 34px; border-radius: 8px; border: 0; background: #fff; color: var(--ink); padding: 0 8px; font: inherit; font-size: 14px;
+  box-shadow: inset 0 -3px 0 #e2e2e2, 0 3px 0 rgba(0,0,0,.14); width: 190px; }
+.picker select:disabled { opacity: .6; }
+.pick-site button { font-size: 13px; padding: 6px 10px 8px; }
+.pick-refresh { height: 34px; width: 34px; border: 0; border-radius: 8px; background: rgba(255,255,255,.85); color: var(--ink); font-size: 18px;
+  box-shadow: 0 3px 0 rgba(0,0,0,.14); }
+.pick-refresh.spin { animation: pickspin .8s linear infinite; }
+@keyframes pickspin { to { transform: rotate(360deg); } }
+.pick-note { margin-top: 6px; font-size: 13px; color: #eef6e2; text-shadow: 0 1px 0 rgba(0,0,0,.2); min-height: 17px; }
+.pick-note.err { color: #ffe3a3; }
 .status { margin-top: 12px; min-height: 20px; font-size: 14px; color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.25); }
 .status.err { color: #ffe3a3; }
 
@@ -171,3 +183,4 @@ select { height: 34px; min-width: 128px; border-radius: 8px; border: 0; backgrou
   background: rgba(0,0,0,.22); color: #f4f9ee; font-size: 14px; text-shadow: 0 1px 0 rgba(0,0,0,.2); }
 .online[hidden] { display: none; }
 .online i { width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(126,229,89,.25); }
+.picker.dim { opacity: .5; }

@@ -53,6 +53,15 @@
               <input id="serverLink" placeholder="Optional: paste a moomoo.io or sandbox server link" spellcheck="false" autocomplete="off">
             </div>
           </div>
+          <div class="pick-label">Server to join</div>
+          <div class="picker" id="picker">
+            <div class="seg pick-site" id="pickSite" title="Each site keeps its own pick">
+              <button data-site="normal" class="on">PLAY</button><button data-site="sandbox">SANDBOX</button></div>
+            <select id="pickRegion" title="Region"><option value="">Auto (the game picks)</option></select>
+            <select id="pickName" title="Server" disabled><option value="">Best server in the region</option></select>
+            <button class="pick-refresh" id="pickRefresh" title="Refresh the server list">&#x21bb;</button>
+          </div>
+          <div class="pick-note" id="pickNote"></div>
           <div class="status" id="status"></div>
           <div class="online" id="online" hidden><i></i><span></span></div>
         </div>
