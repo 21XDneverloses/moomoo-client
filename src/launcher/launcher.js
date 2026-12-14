@@ -45,7 +45,25 @@ function segs(el, key) { $$('button', el).forEach((b) => { b.onclick = () => set
 segs($('#qHp'), 'hpMode');
 $$('.seg[data-seg]').forEach((el) => segs(el, el.dataset.seg));
 
+// ---- look: follows the client's THEME settings (Dark Theme, Panel Colour, Accent) ----
+const DEFAULT_ACCENT = '#7ee559', DEFAULT_PANEL = '#141418';
+const hexRgb = (h, d) => { const m = /^#([0-9a-f]{6})$/i.exec(h || '') || /^#([0-9a-f]{6})$/i.exec(d); const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+function paintTheme() {
+  const dark = cfg.themeOn !== false;
+  const accent = dark && /^#[0-9a-f]{6}$/i.test(cfg.themeAccent || '') ? cfg.themeAccent : DEFAULT_ACCENT;
+  const [r, g, b] = hexRgb(accent, DEFAULT_ACCENT);
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  const st = document.documentElement.style;
+  st.setProperty('--accent', accent);
+  st.setProperty('--accent-rgb', `${r}, ${g}, ${b}`);
+  st.setProperty('--accent-ink', lum > 0.55 ? '#0d1408' : '#ffffff');
+  if (dark) st.setProperty('--panel-rgb', hexRgb(cfg.themePanel, DEFAULT_PANEL).join(', '));
+  else st.removeProperty('--panel-rgb');
+  document.documentElement.classList.toggle('light', !dark);
+}
+
 function paint() {
+  paintTheme();
   if (typeof paintPicker === 'function' && document.getElementById('pickRegion')) try { paintPicker(); } catch { /* before the picker is set up */ }
   $('#qCap').value = String(cfg.fpsCap);
   $$('select[data-cap]').forEach((s) => { s.value = String(cfg[s.dataset.cap]); });
