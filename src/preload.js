@@ -8,6 +8,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const config = ipcRenderer.sendSync('mmc:config');
 
+// Electron has no window.prompt(), which the game uses to ask for a private
+// lobby's password. Always installed, whatever the other settings say.
+require('./prompt/page')(contextBridge, ipcRenderer);
+
 function pageTweaks(cfg) {
   'use strict';
 
