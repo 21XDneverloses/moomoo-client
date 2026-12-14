@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'none'">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hammersmith+One&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hammersmith+One&family=Inter:wght@400;500;600;700&display=swap">
 <title>MooMoo Client</title>
 <link rel="stylesheet" href="launcher.css">
 </head>
@@ -37,24 +37,33 @@
     <!-- HOME -->
     <section class="page active" id="page-home">
       <div class="hero">
+        <div class="hero-glow" aria-hidden="true"></div>
         <div class="hero-art" aria-hidden="true"></div>
         <div class="hero-body">
           <div class="hero-logo"><img src="logo.svg" alt=""><div>
             <div class="eyebrow">Desktop client for moomoo.io</div>
             <h1>MooMoo<span>Client</span></h1></div></div>
           <p class="lede">Uncapped frame rate without the browser's freezes, live visuals and keystrokes.</p>
-          <div class="play-row">
-            <div class="play-btns">
-              <button class="play" id="play" title="Play moomoo.io"><span>PLAY</span></button>
-              <button class="play sandbox" id="sandbox" title="Play the moomoo.io sandbox (sandbox.moomoo.io)"><span>SANDBOX</span></button>
+          <div class="launch">
+            <div class="play-row">
+              <div class="play-btns">
+                <button class="play" id="play" title="Play moomoo.io"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>PLAY</span></button>
+                <button class="play sandbox" id="sandbox" title="Play the moomoo.io sandbox (sandbox.moomoo.io)"><span>SANDBOX</span></button>
+              </div>
+              <div class="online" id="online" hidden><i></i><span></span></div>
             </div>
-            <div class="server">
-              <label for="serverLink">Server or invite link</label>
-              <input id="serverLink" placeholder="Optional: paste a moomoo.io or sandbox server link" spellcheck="false" autocomplete="off">
+            <div class="join-row">
+              <div class="field pick">
+                <label for="pickServer">Server</label>
+                <select id="pickServer" title="Which moomoo.io server PLAY joins"><option value="">Auto (the game picks)</option></select>
+              </div>
+              <div class="field link">
+                <label for="serverLink">Invite link</label>
+                <input id="serverLink" placeholder="Optional: paste a moomoo.io or sandbox link" spellcheck="false" autocomplete="off">
+              </div>
             </div>
+            <div class="status" id="status"></div>
           </div>
-          <div class="status" id="status"></div>
-          <div class="online" id="online" hidden><i></i><span></span></div>
         </div>
       </div>
       <div class="home-grid">

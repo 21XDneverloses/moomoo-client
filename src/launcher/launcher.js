@@ -45,7 +45,26 @@ function segs(el, key) { $$('button', el).forEach((b) => { b.onclick = () => set
 segs($('#qHp'), 'hpMode');
 $$('.seg[data-seg]').forEach((el) => segs(el, el.dataset.seg));
 
+// ---- look: follows the client's THEME settings (Dark Theme, Panel Colour, Accent) ----
+const DEFAULT_ACCENT = '#7ee559', DEFAULT_PANEL = '#141418';
+const hexRgb = (h, d) => { const m = /^#([0-9a-f]{6})$/i.exec(h || '') || /^#([0-9a-f]{6})$/i.exec(d); const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+function paintTheme() {
+  const dark = cfg.themeOn !== false;
+  const accent = dark && /^#[0-9a-f]{6}$/i.test(cfg.themeAccent || '') ? cfg.themeAccent : DEFAULT_ACCENT;
+  const [r, g, b] = hexRgb(accent, DEFAULT_ACCENT);
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  const st = document.documentElement.style;
+  st.setProperty('--accent', accent);
+  st.setProperty('--accent-rgb', `${r}, ${g}, ${b}`);
+  st.setProperty('--accent-ink', lum > 0.55 ? '#0d1408' : '#ffffff');
+  if (dark) st.setProperty('--panel-rgb', hexRgb(cfg.themePanel, DEFAULT_PANEL).join(', '));
+  else st.removeProperty('--panel-rgb');
+  document.documentElement.classList.toggle('light', !dark);
+}
+
 function paint() {
+  paintTheme();
+  if (typeof paintPicker === 'function' && document.getElementById('pickRegion')) try { paintPicker(); } catch { /* before the picker is set up */ }
   $('#qCap').value = String(cfg.fpsCap);
   $$('select[data-cap]').forEach((s) => { s.value = String(cfg[s.dataset.cap]); });
   $$('.sw[data-key]').forEach((b) => b.classList.toggle('on', cfg[b.dataset.key] !== false && cfg[b.dataset.key] != null && cfg[b.dataset.key] !== 0));
@@ -75,6 +94,63 @@ $('#aboutVer').onclick = () => {
   if (taps >= 7) { document.body.classList.add('show-beta'); taps = 0; go('settings'); }
 };
 
+// ---- server picker (moomoo.io's own server list, read by the app) ----
+// One dropdown for PLAY: '' = Auto (the game picks, as before), 'region:' =
+// best server in that region, 'region:name' = that server. PLAY opens the
+// game's own ?server= link for it. SANDBOX and a pasted link work as before.
+let servers = null;   // { ok, regions, error, at, loading }
+const pickOf = () => (typeof cfg.pickServer === 'string' ? cfg.pickServer : '');
+const pickLink = () => (pickOf() ? 'https://moomoo.io/?server=' + encodeURIComponent(pickOf()) : null);
+function opt(parent, value, text, disabled) {
+  const o = document.createElement('option'); o.value = value; o.textContent = text; o.disabled = !!disabled; parent.append(o); return o;
+}
+function pickLabel() {
+  const p = pickOf(), i = p.indexOf(':');
+  if (!p) return '';
+  const region = p.slice(0, i), name = p.slice(i + 1);
+  const r = servers && servers.ok && servers.regions.find((x) => x.id === region);
+  return (r ? r.name : region) + (name ? ' ' + name : '');
+}
+function paintPicker() {
+  const sel = $('#pickServer');
+  const p = pickOf();
+  sel.innerHTML = '';
+  opt(sel, '', 'Auto (the game picks)');
+  const regions = servers && servers.ok ? servers.regions : [];
+  for (const r of regions) {
+    const g = document.createElement('optgroup');
+    g.label = `${r.name} · ${r.players.toLocaleString('en-US')} playing`;
+    opt(g, r.id + ':', `Best in ${r.name}`);
+    for (const sv of r.servers) {
+      const tag = sv.full ? ' · full' : sv.restarting ? ' · restarting' : sv.auth ? ' · sign-in' : '';
+      opt(g, r.id + ':' + sv.name, `${r.name} ${sv.name} · ${sv.players}/${sv.capacity || '?'}${tag}`, sv.full && r.id + ':' + sv.name !== p);
+    }
+    sel.append(g);
+  }
+  if (p && !$$('option', sel).some((o) => o.value === p)) opt(sel, p, pickLabel() + ' (saved)');
+  if (servers && !servers.ok && !regions.length) opt(sel, '#', "Couldn't load servers", true);
+  else if (!servers || (servers.loading && !regions.length)) opt(sel, '#', 'Loading servers…', true);
+  sel.value = p;
+  $('.field.pick').classList.toggle('off', !!$('#serverLink').value.trim());
+}
+async function loadServers(force) {
+  if (servers && servers.loading) return;
+  if (!force && servers && Date.now() - servers.at < 15000) return;
+  const last = servers;
+  servers = { ...(last || { ok: false, regions: [] }), loading: true, at: Date.now() };
+  let r;
+  try { r = await mmc.servers('normal'); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+  // a failed refresh keeps the last good list
+  servers = r.ok ? { ok: true, regions: r.regions, at: Date.now() } : (last && last.ok ? { ...last, at: Date.now() } : { ok: false, regions: [], error: r.error, at: Date.now() });
+  paintPicker();
+}
+$('#pickServer').onchange = (e) => { if (e.target.value !== '#') set('pickServer', e.target.value); };
+// fresh counts whenever the list is opened, and every 30 s on Home
+$('#pickServer').addEventListener('mousedown', () => loadServers());
+paintPicker();
+loadServers(true);
+setInterval(() => { if (!document.hidden && $('#page-home').classList.contains('active')) loadServers(); }, 30000);
+
 // ---- play ----
 function setStatus(text, err) { const s = $('#status'); s.textContent = text || ''; s.classList.toggle('err', !!err); }
 // PLAY opens moomoo.io, SANDBOX opens sandbox.moomoo.io: same window, same
@@ -91,12 +167,13 @@ function start(mode) {
     setStatus(mode === 'sandbox' ? 'That link is for the normal game: use PLAY, or clear it.' : 'That link is for the sandbox: use SANDBOX, or clear it.', true);
     return;
   }
-  setStatus(mode === 'sandbox' ? 'Starting the sandbox…' : 'Starting…');
-  mmc.play(link || null, mode);
+  setStatus((mode === 'sandbox' ? 'Starting the sandbox' : 'Starting') + (!link && mode === 'normal' && pickOf() ? ' on ' + pickLabel() : '') + '…');
+  mmc.play(link || (mode === 'normal' ? pickLink() : null) || null, mode);
   setTimeout(() => setStatus(''), 1500);
 }
 $('#play').onclick = () => start('normal');
 $('#sandbox').onclick = () => start('sandbox');
+$('#serverLink').addEventListener('input', () => { $('.field.pick').classList.toggle('off', !!$('#serverLink').value.trim()); });
 $('#serverLink').addEventListener('keydown', (e) => { if (e.key === 'Enter') start(isSandboxLink($('#serverLink').value.trim()) ? 'sandbox' : 'normal'); });
 
 // ---- updates ----
