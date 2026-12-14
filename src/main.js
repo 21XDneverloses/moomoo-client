@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const { createPresence } = require('./discord-presence');
 const { createOnline } = require('./online');
+const promptDialog = require('./prompt/main');
 
 const DISCORD_CLIENT_ID = '1578143214055989258'; // Discord Application ID (Developer Portal). Empty = presence off.
 // The client's own live counter (counter/worker.js on Cloudflare). Empty = off.
@@ -940,6 +941,8 @@ ipcMain.on('mmc:config', (e) => {
   e.returnValue = { ...config, renderScale: g.dprOverride ? renderScale() : 0, activeCap: activeCap(), groups: g, refreshHz: refreshHz(),
     autoMax: IS_WIN10 ? 500 : 2000, pacerTag: pacerTag(), inMatch, altInUse: usingAltCap };
 });
+// window.prompt() for the game page (private lobby password etc.), see src/prompt/main.js.
+promptDialog.setup({ accent: () => (config.themeOn !== false ? config.themeAccent : '') });
 ipcMain.on('mmc:restart', () => { app.relaunch(); app.exit(0); });
 ipcMain.on('mmc:gpu-info', (e) => { e.returnValue = gpuSummary ? { ...gpuSummary, platform: process.platform } : { platform: process.platform }; });
 // Escape menu: QUIT MATCH reloads the page to the game's main menu (the app
