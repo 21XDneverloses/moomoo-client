@@ -138,6 +138,20 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   run(H.projectile, [1100 + 600, 1000, 0, 800, 3.6, 5, 0, 2]);
   const bob = G.players.get(OTHER);
   ok(bob.reloads[15] > 1400 && G.reloadLeft(G.self, 15, performance.now()) === 0, 'musket shot traced back to its shooter (1500 ms), not to me');
+  // quick swap: the shot arrives while your last update still shows the melee weapon
+  run(H.value, ['weapons', [0, 15]]);
+  update(ME, 1000, 1000, 0);
+  run(H.projectile, [1000 + 35, 1000, 0, 1400, 3.6, 5, 0, 4]);
+  ok(G.reloadLeft(G.self, 15, performance.now()) > 1400, 'musket shot right after swapping to it (update still says sword): reload starts (' + G.reloadLeft(G.self, 15, performance.now()) + ')');
+  update(ME, 1000, 1000, 0);
+  const mLeft = G.reloadLeft(G.self, 15, performance.now());
+  await sleep(60);
+  ok(G.reloadLeft(G.self, 15, performance.now()) === mLeft && mLeft > 1300, 'swapped straight back to the sword: the musket stays unloaded');
+  update(OTHER, 1100, 1000, 5);
+  G.players.get(OTHER).weapons = [5];
+  run(H.projectile, [1100 + 35, 1000, 0, 1000, 1.6, 0, 0, 5]);
+  { const o = G.players.get(OTHER); ok(o.reloads[9] > 550 && G.self.setAt[9] < performance.now() - 50, 'enemy quick-swap bow shot (second slot not seen yet): theirs, not mine'); }
+  run(H.value, ['weapons', [0, 9]]);
   // samurai armor
   await sleep(130);
   update(ME, 1000, 1000, 12, 0, null, 20);
