@@ -354,6 +354,20 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
   ok(gl.calls.some((c) => c[0] === 'line' && Math.abs(far(c) - 142) < 0.01), 'hit range: Buildings & Resources adds an arc at the plain range');
   send('hrBuild', false);
+  // Outline What You Can Hit, with the numbers of a real screenshot: Short
+  // Sword (110), a size 165 tree whose centre is 247 away, up and to the right
+  { gMe.weaponIndex = 3; send('hrMark', true);
+    const tree = (d, a) => ({ sid: 9001, active: true, type: 0, x: 1500 + d * Math.cos(a), y: 1700 + d * Math.sin(a), scale: 165 });
+    const marked = (o) => { gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], { 0: [o] }); return gl.calls.some((c) => c[0] === 'circle' && c[3] === 165); };
+    ok(marked(tree(247, -0.97)), 'can hit: the tree in the screenshot is outlined');
+    ok(marked(tree(274.9, 0)) && !marked(tree(275.1, 0)), 'can hit: up to 110 + the tree size, no further');
+    ok(marked(tree(247, 1.2)) && !marked(tree(247, 1.22)), 'can hit: only within the swing angle');
+    ok(!marked(Object.assign(tree(247, 0), { active: false })), 'can hit: not a broken one');
+    const foeAt = (d, team) => ({ sid: OTHER, x: 1500 + d, y: 1700, scale: 35, visible: true, health: 100, team, skinIndex: 0, buildIndex: -1, weaponIndex: 4, dir: 0 });
+    const foeMarked = (d) => { gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe, foeAt(d, null)], [], {}); return gl.calls.some((c) => c[0] === 'circle' && c[3] === 35); };
+    ok(foeMarked(172.9) && !foeMarked(173.1), 'can hit: a player up to 110 + 35 * 1.8');
+    send('hrMark', false);
+    ok(!marked(tree(247, 0)), 'can hit: off draws none'); }
   gMe.weaponIndex = 14;   // McGrabby: 125
   gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
   ok(Math.abs(Math.max(...gl.calls.filter((c) => c[0] === 'line').map(far)) - 153) < 0.01, 'hit range: McGrabby 125 + 28');

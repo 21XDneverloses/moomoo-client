@@ -443,6 +443,34 @@ module.exports = function hudModsPage(initial) {
         if (r) ranges.push(mine, p.x, p.y, r[0], r[1], r[2], r[3]);
       }
     }
+    // Outline What You Can Hit: the game's own test (see rangeOf), for you
+    // only. A tree's hit circle goes through its points, so it is bigger than
+    // the star looks between them: the outline is that circle.
+    const marks = [];
+    if (cfg.hitRange && cfg.hrSelf && cfg.hrMark) {
+      let m = null;
+      for (const p of src.players) if (p.sid === me.sid && p.visible && p.health > 0) { m = p; break; }
+      const r = m && rangeOf(m, true);
+      if (r && r[0] === 'melee') {
+        const can = (o, f) => {
+          const dx = o.x - m.x, dy = o.y - m.y;
+          if (Math.hypot(dx, dy) - o.scale * f > r[2]) return false;
+          const d = Math.abs(Math.atan2(dy, dx) - r[1]) % (Math.PI * 2);
+          return Math.min(d, Math.PI * 2 - d) <= SWING;
+        };
+        for (const o of src.objects) if (!(src.live && !o.active) && !o.dontGather && can(o, 1)) marks.push(o.x, o.y, o.scale);
+        for (const p of src.players) {
+          if (p === m || !p.visible || !(p.health > 0) || p.skinIndex === 10 || isTribe(G, p.sid) || (p.team != null && p.team === G.selfTeam)) continue;
+          if (!src.live) G.sample(p, now);
+          if (can(p, 1.8)) marks.push(p.x, p.y, p.scale || PLAYER_R);
+        }
+        for (const a of src.animals) {
+          if (!a.visible || !(a.health > 0) || (src.live ? !a.active : (a.diver && a.state))) continue;
+          if (!src.live) G.sample(a, now);
+          if (can(a, 1.8)) marks.push(a.x, a.y, a.scale || PLAYER_R);
+        }
+      }
+    }
     if (hb && cfg.hbAi) {
       for (const a of src.animals) {
         if (!a.visible || !(a.health > 0) || (src.live ? !a.active : (a.diver && a.state))) continue;
@@ -489,6 +517,16 @@ module.exports = function hudModsPage(initial) {
       ctx.strokeStyle = tColor;
       if (GL) glArc(ctx, x, y, r, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2, false);
       else { ctx.beginPath(); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke(); }
+      drawn = true;
+    }
+    if (marks.length) {
+      ctx.strokeStyle = hexA(cfg.hrSelfColor || '#ffffff', pct(cfg.hrOpacity, 60));
+      ctx.lineWidth = Math.max(2, 4 * K);
+      for (let i = 0; i < marks.length; i += 3) {
+        const x = marks[i] * K + AX, y = marks[i + 1] * K + AY, r = marks[i + 2] * K;
+        if (GL) ctx.circle(x, y, Math.round(r), false, true);
+        else { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); }
+      }
       drawn = true;
     }
     // weapon hit range: the swing arc (melee) or the shot line (ranged)

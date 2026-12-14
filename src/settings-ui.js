@@ -802,6 +802,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         el('div', { class: 'info' }, 'The arc is how far the weapon reaches players, from the game\'s own hit check: you hit someone when their body touches the arc and their centre is within the swing angle, 69° each side of where you aim. Drawn inside the game\'s own picture; nothing while you hold a building. Only changes what you see.'),
         row('Me', 'Follows your mouse, like your aim.', toggle('hrSelf')), row('My Colour', '', colorPick('hrSelfColor', '#ffffff')),
         row('Enemies', 'The weapon each enemy on screen holds, where they face. Tribe members are left out.', toggle('hrEnemy')), row('Enemy Colour', '', colorPick('hrEnemyColor', '#eb4d3d')),
+        row('Outline What You Can Hit', 'Circles every tree, rock, building, animal and enemy your swing would hit right now, by the game\'s own rule. A tree counts as a circle through its points, so you can hit it in the gaps between them too.', toggle('hrMark')),
         row('Ranged Weapons', 'Bows, crossbows and the musket: a dashed line as far as their shot flies.', toggle('hrRanged')),
         row('Buildings & Resources', 'The game reaches these less far than players: a second, dashed arc for them.', toggle('hrBuild')),
         row('Opacity', '', slider('hrOpacity', 5, 100, 5, (v) => v + '%'))] },
