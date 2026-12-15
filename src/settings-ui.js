@@ -671,7 +671,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       flip: () => { const v = !(state.turretHatBar || state.turretDots); set('turretHatBar', v); set('turretDots', v); },
       options: () => [
         el('div', { class: 'info' }, 'Timed from the shots the server sends you (Turret Gear every 2.5 s, placed turrets every 2.2 s). Only what you can already see firing.'),
-        row('Turret Gear Reload', 'Shown once you own the Turret Gear (dimmed while you wear another hat). Nothing to fill yourself: the hat shoots on its own at enemies within 700, it empties, then fills back up over 2.5 s and turns green / coloured when it can shoot again.', toggle('turretHatBar')),
+        row('Turret Gear Reload', 'Always shown while this is on, dimmed when you are not wearing the Turret Gear. Nothing to fill yourself: the hat shoots on its own at enemies within 700, it empties, then fills back up over 2.5 s and turns green / coloured when it can shoot again.', toggle('turretHatBar')),
         row('Style', 'Bar = under the Autohit label. Circle = a third dot next to your weapon reload dots.', choice('turretHatStyle', [['bar', 'Bar'], ['dot', 'Circle']])),
         row('Placed Turrets', 'An arc on every turret on screen that fills until its next shot.', toggle('turretDots')),
         row('Colour', '', colorPick('turretColor', '#f0932b'))] },

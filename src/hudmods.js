@@ -454,7 +454,7 @@ module.exports = function hudModsPage(initial) {
     ctx.closePath();
   }
 
-  // ---- Turret Gear reload (shown once you own the hat; dimmed while you wear another) ----
+  // ---- Turret Gear reload (always shown while the card is on; dimmed unless worn) ----
   // Style 'bar': a bar under the Autohit label (screen centre = you, sized
   // like that label). Style 'dot': a third circle beside your weapon reload
   // dots, drawn by the game-canvas patch through window.__mmcTurretDot().
@@ -463,7 +463,8 @@ module.exports = function hudModsPage(initial) {
     if (!cfg.turretHatBar || !me || !me.alive) return null;
     // worn = the hat your player update says, or it fired in the last 2.5 s
     const worn = me.skinIndex === TURRET_HAT || (me.hatShotAt > 0 && now - me.hatShotAt < HAT_RATE + 100);
-    if (!worn && !(G.ownedHats && G.ownedHats.has(TURRET_HAT))) return null;
+    // shown whenever the card is on, worn or not (Francis, 12-15): dimmed
+    // while you wear another hat or don't own it yet
     // progress since the last shot, worn or not: swapping hats never refills it
     const f = me.hatShotAt > 0 ? Math.min(1, (now - me.hatShotAt) / HAT_RATE) : 1;
     return { f, worn };

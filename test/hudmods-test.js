@@ -351,7 +351,7 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   H.store = function Fu(e,t,n){if(!k){Gu.push([e,t,n]);return}n?e?k.tailIndex=t:k.tails[t]=1:e?k.skinIndex=t:k.skins[t]=1,it.style.display=="block"&&Ei()};
   update(ME, 1000, 1000, 0, 0, null, 6);
   G.self.hatShotAt = 0;
-  ok(window.__mmcTurretDot() === null, 'Turret Gear not owned and not worn: nothing');
+  { const t = window.__mmcTurretDot(); ok(t && !t.worn && t.f === 1, 'Turret Gear not owned and not worn: still shown (full, dimmed)'); }
   run(H.store, [0, 53, 0]);
   ok(G.ownedHats.has(53), 'buying the Turret Gear is noticed (shop update)');
   const td2 = window.__mmcTurretDot();
