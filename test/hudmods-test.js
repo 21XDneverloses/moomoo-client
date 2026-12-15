@@ -87,6 +87,8 @@ H.projectile = function P2(e,t,n,o,i,s,a,c){yl&&(Mf.addProjectile(e,t,n,o,i,s,nu
 H.team = function Ig(e,t){y&&(y.team=e,y.isOwner=t,ft.style.display=="block"&&wi())};
 H.alliance = function Pg(e){pn=e,ft.style.display=="block"&&wi()};
 H.mapPings = function Dg(e){Uo=e};
+H.animals = function Q2(e,t){for(var o=0;o<e.length;o+=8)p=Ml(e[o]),p&&(p.x2=e[o+2],p.health=e[o+5],p.isBoss)};
+H.text = function T2(e,t,n,o){Bf.showText(e,t,50,.18,500,Math.abs(n),n>=0?"#fff":"#8ecc51")};
 H.death = function c2(){Z=!1,document.body.classList.toggle("inGame",Z),document.body.classList.remove("hud")};
 `);
 /* eslint-enable */
@@ -97,7 +99,7 @@ const spawnMe = () => run(H.spawn, [[1, ME, 'me', 1000, 1000, 0, 100, 100, 35, 0
 const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.move, [[sid, x, y, 0], [sid, -1, weapon, variant, team, 0, skin, 0, 0, 0], []]);
 
 (async () => {
-  run(H.config, [{ animals: [{ id: 0, name: 'MOOSTAFA', boss: true, scale: 90 }] }]);
+  run(H.config, [{ animals: [{ id: 0, name: 'MOOSTAFA', boss: true, scale: 90 }, { id: 1, name: 'Cow', scale: 50, health: 100 }] }]);
   spawnMe();
   run(H.spawn, [[2, OTHER, 'bob', 1100, 1000, 0, 100, 100, 35, 0], false]);
   run(H.value, ['weapons', [0, 9]]);
@@ -194,7 +196,7 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   ok(G.wxp.xp[1] === 20, 'gathered 20 wood right after a hit -> +20 XP for the hand axe');
   await sleep(300);
   run(H.value, ['wood', 150]);
-  ok(G.wxp.xp[1] === 50, 'a building you broke (refund, even with a bow) -> its cost as XP');
+  ok(G.wxp.xp[1] === 50, 'a building you broke with a melee hit (refund) -> its cost as XP');
   run(H.value, ['wood', 140]);
   ok(G.wxp.xp[1] === 50, 'spending adds nothing');
   run(H.value, ['points', 100]);
@@ -229,6 +231,45 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   ok(G.wxp.xp[1] === 3000, 'server says gold -> at least 3,000');
   update(ME, 1000, 1000, 1, 0);
   ok(G.wxp.xp[1] === 2999, 'server says not gold yet -> kept under 3,000');
+
+  // ---- weapon XP with a bow / crossbow / musket in hand ----
+  // (the game: shots never gather or refund; only an animal you kill drops
+  // resources, and that drop is XP for the weapon in your hand)
+  update(ME, 1000, 1000, 9, 0);
+  run(H.value, ['food', 100]); run(H.value, ['wood', 200]);
+  run(H.animals, [[300, 1, 1400, 1000, 0, 100, 0, 0], []]);
+  const bowXp = () => G.wxp.xp[9] || 0;
+  run(H.projectile, [1000 + 35, 1000, 0, 1000, 1.6, 0, 0, 20]);
+  run(H.value, ['points', 300]);
+  await sleep(150);
+  ok(bowXp() === 0, 'bow: mill gold right after your shot (animals around) adds nothing (' + bowXp() + ')');
+  run(H.value, ['wood', 250]);
+  await sleep(150);
+  ok(bowXp() === 0, 'bow: wood with no animal kill (shots never refund buildings) adds nothing');
+  run(H.text, [1400, 1000, 40, 1]);
+  run(H.value, ['food', 110]);
+  await sleep(150);
+  ok(bowXp() === 0 && G.animals.get(300).health === 60, 'bow: a hit that does not kill the animal adds nothing');
+  run(H.text, [1402, 1001, 60, 1]);
+  run(H.value, ['food', 160]);
+  ok(bowXp() === 50, 'bow: the drop of an animal you kill (damage number first) -> +50 XP (' + bowXp() + ')');
+  await sleep(150);
+  run(H.animals, [[301, 1, 1500, 1200, 0, 50, 0, 0], []]);
+  run(H.value, ['food', 210]);
+  ok(bowXp() === 50, 'bow: a drop waits for its damage number');
+  run(H.text, [1500, 1200, 75, 1]);
+  ok(bowXp() === 100, 'bow: drop first, then the killing damage number -> counted (' + bowXp() + ')');
+  await sleep(150);
+  run(H.text, [1000, 1000, 30, 1]);   // a hit on a player: no animal there
+  run(H.value, ['points', 400]); run(H.value, ['kills', 2]);
+  await sleep(150);
+  ok(bowXp() === 100, 'bow: the gold for a player kill adds nothing');
+  update(ME, 1000, 1000, 15, 0);
+  run(H.animals, [[302, 1, 1300, 1000, 0, 20, 0, 0], []]);
+  run(H.text, [1300, 1000, 25, 1]); run(H.value, ['food', 260]);
+  ok(G.wxp.xp[15] === 50 && bowXp() === 100, 'musket kill: the drop goes to the musket, not the bow');
+  update(ME, 1000, 1000, 9, 1);
+  ok(bowXp() === 3000, 'server says gold bow -> at least 3,000');
 
   // ---- death / respawn ----
   run(H.death, []);
