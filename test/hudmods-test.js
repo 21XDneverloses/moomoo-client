@@ -268,6 +268,23 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   run(H.animals, [[302, 1, 1300, 1000, 0, 20, 0, 0], []]);
   run(H.text, [1300, 1000, 25, 1]); run(H.value, ['food', 260]);
   ok(G.wxp.xp[15] === 50 && bowXp() === 100, 'musket kill: the drop goes to the musket, not the bow');
+  // a bull: 100 food (XP) + 1,000 gold kill reward (no XP), either order
+  await sleep(150);
+  update(ME, 1000, 1000, 9, 0);
+  run(H.animals, [[303, 1, 1400, 900, 0, 30, 0, 0], []]);
+  run(H.value, ['points', 1400]); run(H.text, [1400, 900, 40, 1]); run(H.value, ['food', 360]);
+  ok(bowXp() === 200, 'bow bull kill: +100 for the food, the 1,000 gold adds nothing (' + bowXp() + ')');
+  await sleep(150);
+  update(ME, 1000, 1000, 1, 0);
+  const axe = G.wxp.xp[1];
+  run(H.animals, [[304, 1, 1100, 1000, 0, 30, 0, 0], []]);
+  run(H.attack, [ME, 1, 1]); run(H.value, ['points', 2400]); run(H.text, [1100, 1000, 40, 1]); run(H.value, ['food', 460]);
+  ok(G.wxp.xp[1] === axe + 100, 'axe bull kill: +100 for the food, the 1,000 gold adds nothing (' + (G.wxp.xp[1] - axe) + ')');
+  await sleep(150);
+  run(H.animals, [[305, 1, 1100, 1000, 0, 30, 0, 0], []]);
+  run(H.attack, [ME, 1, 1]); run(H.text, [1100, 1000, 40, 1]); run(H.value, ['points', 3400]); run(H.value, ['food', 560]);
+  ok(G.wxp.xp[1] === axe + 200, 'axe bull kill, gold after the damage number: still only the food (' + (G.wxp.xp[1] - axe) + ')');
+  update(ME, 1000, 1000, 9, 0);
   update(ME, 1000, 1000, 9, 1);
   ok(bowXp() === 3000, 'server says gold bow -> at least 3,000');
 

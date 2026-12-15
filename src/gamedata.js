@@ -114,6 +114,9 @@ module.exports = function gameDataPage(initial) {
     // dies). So while one is in hand, a resource rise counts only if it comes
     // with your killing blow on an animal: the damage number the server sends
     // you, at an animal whose health it takes to 0, within the same tick.
+    // Only its drop (food: a bull gives 100) is XP: the gold an animal gives
+    // for the kill (a bull's 1,000) is a kill reward like a player kill's,
+    // with no XP, for any weapon.
     const RANGED = new Set([9, 12, 13, 15]);   // Hunting Bow, Crossbow, Repeater Crossbow, Musket
     const XP_TIERS = [0, 3000, 7000, 12000, 30000];   // gold, diamond, ruby, emerald (game data: emerald 3e4)
     const hurt = { at: -1e9, amount: 0, count: 0 };
@@ -364,6 +367,7 @@ module.exports = function gameDataPage(initial) {
       const weapon = melee ? wxp.hitWeapon
         : Number.isInteger(player.weaponIndex) ? player.weaponIndex : -1;
       if (weapon < 0) return;
+      if (a === 'points' && now - wxp.killAt < 100) return;   // an animal's kill gold (no XP)
       if (!melee && RANGED.has(weapon)) {
         // bow / crossbow / musket in hand: only an animal's kill drop counts
         // (see RANGED above). The drop and the damage number arrive in the
@@ -371,7 +375,7 @@ module.exports = function gameDataPage(initial) {
         if (now - wxp.killAt < 100) wxp.xp[weapon] = (wxp.xp[weapon] || 0) + gain;
         else {
           wxp.pend = wxp.pend.filter((p) => now - p.at < 100);
-          wxp.pend.push({ at: now, amount: gain, weapon });
+          wxp.pend.push({ at: now, amount: gain, weapon, gold: a === 'points' });
         }
         return;
       }
@@ -412,8 +416,12 @@ module.exports = function gameDataPage(initial) {
       hit.health = Math.max(0, hit.health - dmg);   // two hits in one tick
       if (!kill) return;
       wxp.killAt = now;
-      for (const p of wxp.pend) if (now - p.at < 100) wxp.xp[p.weapon] = (wxp.xp[p.weapon] || 0) + p.amount;
+      for (const p of wxp.pend) if (now - p.at < 100 && !p.gold) wxp.xp[p.weapon] = (wxp.xp[p.weapon] || 0) + p.amount;
       wxp.pend = [];
+      // melee: kill gold that came just before the damage number comes off
+      const g = wxp.lastGold;
+      if (g && now - g.at < 100 && wxp.xp[g.weapon]) wxp.xp[g.weapon] = Math.max(0, wxp.xp[g.weapon] - g.amount);
+      wxp.lastGold = null;
     }
     // passive gold a second from your mills you know of (+ the Windmill Hat)
     const MILL_PPS = { 10: 1, 11: 1.5, 12: 2 };
