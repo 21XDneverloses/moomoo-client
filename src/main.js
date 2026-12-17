@@ -339,6 +339,7 @@ const DEFAULTS = {
   // Custom Name Colours (bundle-patch.js 'nameColor' + hudmods.js, live)
   nameColors: false,
   nameSelfColor: '#ffffff', nameTeamColor: '#7ee559', nameEnemyColor: '#ff6b6b',
+  nameLeaders: true, nameTeamLeaderColor: '#ffd34d', nameEnemyLeaderColor: '#ff9f1a',
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };
@@ -1212,6 +1213,9 @@ const PANEL_KEYS = {
   nameSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   nameTeamColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   nameEnemyColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  nameLeaders: { type: 'boolean' },
+  nameTeamLeaderColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  nameEnemyLeaderColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
 };
 // HUD editor positions: only known shapes of plain numbers are kept.
 function cleanLayout(v) {

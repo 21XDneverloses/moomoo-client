@@ -46,7 +46,7 @@ const NEW = ['structAnim', 'spinMills', 'spinMillsSpeed', 'spinSpikes', 'spinSpi
   'motionBlur', 'motionBlurAmount', 'motionBlurQuality', 'motionBlurMax', 'motionBlurSelf', 'motionBlurOthers', 'motionBlurSwing', 'motionBlurObjects', 'motionBlurShots', 'motionBlurScenery'];
 NEW.push('cursorOn', 'cursorStyle', 'cursorColor', 'cursorSize', 'cursorOutline', 'cursorMenus', 'cursorImage', 'cursorHotspot',
   'hitRange', 'hrSelf', 'hrEnemy', 'hrRanged', 'hrMark', 'hrMode', 'hrSelfColor', 'hrEnemyColor', 'hrOpacity', 'chatColors', 'chatSelfColor', 'chatTribeColor', 'chatOtherColor',
-  'nameColors', 'nameSelfColor', 'nameTeamColor', 'nameEnemyColor');
+  'nameColors', 'nameSelfColor', 'nameTeamColor', 'nameEnemyColor', 'nameLeaders', 'nameTeamLeaderColor', 'nameEnemyLeaderColor');
 for (const k of NEW) ok(valid(k, DEFAULTS[k]), 'default of ' + k + ' (' + JSON.stringify(DEFAULTS[k]) + ') fails its own check, so it would not save');
 // off by default: every module, and every part that shows what the game doesn't
 for (const k of ['structAnim', 'weaponXp', 'buildCounts', 'ownRings', 'hitboxes', 'hbEnemy', 'turretHatBar', 'turretDots', 'mapDetail', 'mapBosses', 'mapGold', 'mapTrees', 'mapRocks', 'mapBushes', 'mapCacti', 'mapExpand', 'hurtFlash', 'motionBlur'])

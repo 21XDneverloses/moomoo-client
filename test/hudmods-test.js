@@ -426,6 +426,14 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   const oldTeam = G.selfTeam; run(H.team, ['T1', 1]);
   ok(window.__mmcNameColor(pl(Object.assign({}, foe, { team: 'T1' }))) === '#445566', 'name colours: same team in Team colour');
   run(H.team, [oldTeam == null ? null : oldTeam, oldTeam == null ? 0 : 1]);
+  send('nameLeaders', true); send('nameTeamLeaderColor', '#010203'); send('nameEnemyLeaderColor', '#040506');
+  ok(window.__mmcNameColor(pl(Object.assign({}, foe, { isLeader: true }))) === '#040506', 'name colours: an enemy tribe leader in Enemy Leaders colour');
+  run(H.team, ['T1', 1]);
+  ok(window.__mmcNameColor(pl(Object.assign({}, foe, { team: 'T1', isLeader: true }))) === '#010203', 'name colours: my tribe\'s leader in Team Leader colour');
+  ok(window.__mmcNameColor(pl(Object.assign({}, gMe, { isLeader: true }))) === '#112233', 'name colours: me as leader keeps My Name');
+  run(H.team, [oldTeam == null ? null : oldTeam, oldTeam == null ? 0 : 1]);
+  send('nameLeaders', false);
+  ok(window.__mmcNameColor(pl(Object.assign({}, foe, { isLeader: true }))) === '#abcdef', 'name colours: Leader Colours off = leaders use Enemies');
   ok(window.__mmcNameColor({ sid: 99, name: 'Cow' }) === undefined, 'name colours: animals keep the game\'s colour');
   send('nameEnemyColor', 'red;x');
   ok(window.__mmcNameColor(pl(foe)) === '#abcdef' || window.__mmcNameColor(pl(foe)) === undefined, 'name colours: a bad colour is never used');

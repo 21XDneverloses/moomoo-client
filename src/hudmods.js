@@ -687,14 +687,16 @@ module.exports = function hudModsPage(initial) {
   // The game asks window.__mmcNameColor(player) for the colour of a name it is
   // about to draw (bundle-patch.js 'nameColor'). undefined = the game's own
   // colour. Players only (animals keep theirs); team = the server's clan list
-  // or same team. Only changes what you see.
+  // or same team. Tribe leaders (player.isLeader, the crown) can have their
+  // own team / enemy leader colours; you always get My Name. Only changes what you see.
   window.__mmcNameColor = function (p) {
     try {
       if (!cfg.nameColors || !p || !p.isPlayer) return void 0;
       const G = gd(), me = G && G.self;
       const mine = !!(me && p.sid === me.sid);
       const mate = !mine && !!(G && (isTribe(G, p.sid) || (p.team != null && p.team === G.selfTeam)));
-      const c = mine ? cfg.nameSelfColor : mate ? cfg.nameTeamColor : cfg.nameEnemyColor;
+      const lead = !mine && cfg.nameLeaders !== false && !!p.isLeader;
+      const c = mine ? cfg.nameSelfColor : lead ? (mate ? cfg.nameTeamLeaderColor : cfg.nameEnemyLeaderColor) : mate ? cfg.nameTeamColor : cfg.nameEnemyColor;
       return /^#[0-9a-f]{6}$/i.test(c || '') ? c : void 0;
     } catch (e) { return void 0; }
   };
