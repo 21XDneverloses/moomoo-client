@@ -439,7 +439,8 @@ module.exports = function hudModsPage(initial) {
       for (const p of src.players) {
         if (!p.visible || !(p.health > 0)) continue;
         const mine = p.sid === me.sid;
-        if (mine ? !cfg.hrSelf : !cfg.hrEnemy) continue;
+        // My Swing Arc off: only the circles on what you can hit (Outline What You Can Hit)
+        if (mine ? !(cfg.hrSelf && cfg.hrSelfArc !== false) : !cfg.hrEnemy) continue;
         if (!mine && (isTribe(G, p.sid) || (p.team != null && p.team === G.selfTeam))) continue;
         if (!mine && p.skinIndex === 10) continue;   // invisibility hat: the game hides them too
         if (!src.live) { G.sample(p, now); if (src.out(p.x, p.y)) continue; }

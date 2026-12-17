@@ -829,6 +829,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Me', 'Follows your mouse, like your aim.', toggle('hrSelf')), row('My Colour', '', colorPick('hrSelfColor', '#ffffff')),
         row('Enemies', 'The weapon each enemy on screen holds, where they face. Tribe members are left out.', toggle('hrEnemy')), row('Enemy Colour', '', colorPick('hrEnemyColor', '#eb4d3d')),
         row('Outline What You Can Hit', 'Circles every tree, rock, building, animal and enemy your swing would hit right now, by the game\'s own rule. A tree counts as a circle through its points, so you can hit it in the gaps between them too.', toggle('hrMark')),
+        row('My Swing Arc', 'Turn off to see only the circles: nothing is drawn until something is close enough and you are aimed at it.', toggle('hrSelfArc')),
         row('Ranged Weapons', 'Bows, crossbows and the musket: a dashed line as far as their shot flies.', toggle('hrRanged')),
         row('Opacity', '', slider('hrOpacity', 5, 100, 5, (v) => v + '%'))] },
     { id: 'river', name: 'River Reflections', icon: 'river', cats: ['visual'], desc: 'Animated cloud reflections on the water.',

@@ -371,6 +371,13 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
     const foeAt = (d, team) => ({ sid: OTHER, x: 1500 + d, y: 1700, scale: 35, visible: true, health: 100, team, skinIndex: 0, buildIndex: -1, weaponIndex: 4, dir: 0 });
     const foeMarked = (d) => { gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe, foeAt(d, null)], [], {}); return gl.calls.some((c) => c[0] === 'circle' && c[3] === 35); };
     ok(foeMarked(172.9) && !foeMarked(173.1), 'can hit: a player up to 110 + 35 * 1.8');
+    // My Swing Arc off: circles only
+    send('hrSelfArc', false);
+    gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], { 0: [tree(247, -0.97)] });
+    ok(gl.calls.some((c) => c[0] === 'circle' && c[3] === 165) && !gl.calls.some((c) => c[0] === 'line'), 'circles only: the tree is circled, no swing arc');
+    gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], { 0: [tree(400, 0)] });
+    ok(!gl.calls.some((c) => c[0] === 'circle' || c[0] === 'line'), 'circles only: nothing in range draws nothing');
+    send('hrSelfArc', true);
     send('hrMark', false);
     ok(!marked(tree(247, 0)), 'can hit: off draws none'); }
   gMe.weaponIndex = 14;   // McGrabby: 125
