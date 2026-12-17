@@ -615,10 +615,11 @@ module.exports = function hudModsPage(initial) {
     const w = innerWidth, h = innerHeight;
     const sc = Math.max(w / 1920, h / (1080 * 1.15), Math.sqrt(w * h / (1920 * 1080)));
     const pad = Math.max(2, Math.round(2.5 * sc));
-    const key = w + 'x' + h;
+    const drop = window.__mmcBarDrop ? window.__mmcBarDrop() : 0;
+    const key = w + 'x' + h + 'x' + drop;
     if (key !== tBarKey) {
       tBarKey = key;
-      Object.assign(tBarEl.style, { top: Math.round(h / 2 + 113 * sc) + 'px', width: Math.round(84 * sc) + 'px', height: Math.round(11 * sc) + 'px',
+      Object.assign(tBarEl.style, { top: Math.round(h / 2 + (113 + drop) * sc) + 'px', width: Math.round(84 * sc) + 'px', height: Math.round(11 * sc) + 'px',
         borderRadius: Math.round(6 * sc) + 'px', padding: pad + 'px' });
       tBarFill.style.borderRadius = Math.round(4 * sc) + 'px';
     }
@@ -702,6 +703,67 @@ module.exports = function hudModsPage(initial) {
       const c = mine ? cfg.nameSelfColor : mate ? cfg.nameTeamColor : cfg.nameEnemyColor;
       return /^#[0-9a-f]{6}$/i.test(c || '') ? c : void 0;
     } catch (e) { return void 0; }
+  };
+
+  // ---- Health Bar Size (1.0.39) ----
+  // The game draws a unit's health bar as a dark box (2 x healthBarWidth +
+  // 2 x healthBarPad wide, 17 tall, under the unit at scale + nameY) and a
+  // green / red fill inside it. Both calls come here (bundle-patch.js 'bars')
+  // with the game's own arguments. Off, or a unit the card leaves out: drawn
+  // exactly as the game would. On: Length / Thickness scale the fill (the
+  // box keeps its padding around it), and Upright stands the bar beside the
+  // unit, emptying from the top down. Only changes what you see.
+  const barLbl = { p: null, x: 0, y: 0 };
+  const barNum = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+  const isUnitPlayer = (p) => p.isPlayer === true || (p.isAI !== true && p.weaponIndex !== undefined);
+  const barFor = (p) => {
+    if (!cfg.hbarOn || !p || !visualsShown()) return false;
+    const who = cfg.hbarWho;
+    if (who !== 'players' && who !== 'self') return true;
+    if (!isUnitPlayer(p)) return false;
+    if (who === 'players') return true;
+    const G = gd(), me = G && G.self;
+    return !!(me && p.sid === me.sid);
+  };
+  window.__mmcBarRR = function (A, p, E, kind, x, y, w, h, r) {
+    let custom = false;
+    try { custom = barFor(p) && !!E; } catch (e) { custom = false; }
+    if (!custom) { if (kind === 1 && barLbl.p === p) barLbl.p = null; return A.fillRoundRect(x, y, w, h, r); }
+    try {
+      const W0 = barNum(E.healthBarWidth, 1, 500, 50), pad = barNum(E.healthBarPad, 0, 50, 4.5), nameY = barNum(E.nameY, -500, 500, 34);
+      // where the game put it: the bar's centre line and the box's top edge
+      const cx = kind === 0 ? x + w / 2 : x + W0, top = kind === 0 ? y : y - pad;
+      const len = 2 * W0 * barNum(cfg.hbarLength, 50, 300, 100) / 100;
+      const th = Math.max(1, (17 - 2 * pad) * barNum(cfg.hbarThick, 50, 400, 100) / 100);
+      const f = p.maxHealth > 0 ? Math.max(0, Math.min(1, p.health / p.maxHealth)) : 0;
+      if (cfg.hbarVertical) {
+        const sc = barNum(p.scale, 1, 500, 35);
+        const py = top - sc - nameY;                                   // the unit's centre
+        const side = cfg.hbarSide === 'left' ? -1 : 1;
+        const bx = cx + side * (sc + 10 + pad + th / 2);             // the bar's centre line
+        const bTop = py - len / 2;
+        if (kind === 0) return A.fillRoundRect(bx - th / 2 - pad, bTop - pad, th + 2 * pad, len + 2 * pad, r);
+        // the label goes under the upright bar (it is too narrow to hold it)
+        barLbl.p = p; barLbl.x = bx; barLbl.y = bTop + len + pad + 14;
+        const fh = len * f;
+        return A.fillRoundRect(bx - th / 2, bTop + len - fh, th, fh, r);
+      }
+      if (kind === 0) return A.fillRoundRect(cx - len / 2 - pad, top, len + 2 * pad, th + 2 * pad, r);
+      barLbl.p = p; barLbl.x = cx; barLbl.y = top + pad + th / 2 + 3;  // the game's label: 3 below the middle
+      return A.fillRoundRect(cx - len / 2, top + pad, len * f, th, r);
+    } catch (e) {
+      return A.fillRoundRect(x, y, w, h, r);
+    }
+  };
+  // where the HP label goes for the bar just drawn (null = where the game puts it)
+  window.__mmcBarLabel = function (p) { return barLbl.p && barLbl.p === p ? barLbl : null; };
+  // how much lower your own bar now ends (game units), so the Autohit label and
+  // the Turret Gear bar under it move down with it
+  window.__mmcBarDrop = function () {
+    try {
+      if (!window.__mmcBarsHooked || !cfg.hbarOn || cfg.hbarVertical || !visualsShown()) return 0;
+      return Math.max(0, (17 - 9) * (barNum(cfg.hbarThick, 50, 400, 100) / 100 - 1));
+    } catch (e) { return 0; }
   };
 
   // ---- minimap (the game's #mapDisplay): biomes by CSS, markers on a layer above it ----

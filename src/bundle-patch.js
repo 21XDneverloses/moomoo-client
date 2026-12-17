@@ -54,6 +54,14 @@
 //          game's own colour. Only the name part; the clan tag, crown and
 //          health bar are drawn as the game does. Applied with the canvas
 //          labels (hp / fx); only if the name call is found exactly once.
+//  bars    Health Bar Size (1.0.39): the game draws each player's / mob's
+//          health bar with two ctx.fillRoundRect calls (the dark box, then
+//          the green / red fill). Both become
+//          window.__mmcBarRR(ctx, unit, config, 0 = box | 1 = fill, ...the
+//          same arguments), which (hudmods.js) draws them as the game would,
+//          or longer / thicker / upright when the Health Bar Size card is on.
+//          Only changes where the bar is drawn. Applied with the canvas
+//          labels (hp / fx); both calls or neither.
 //  motion  Motion Blur (1.0.31, its own setting, default off, restart to
 //          switch on): the MoomooVisuals per-sprite blur in the game's own
 //          WebGL renderer, see motionblur.js. Only changes how sprites are
@@ -94,7 +102,7 @@ function preamble(o, applied) {
   if (applied.hp) {
     s += 'window.__mmcHpHooked=true;window.__mmcHpMode=' + JSON.stringify(o.mode || 'none') + ';' +
       "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='cfg'&&d.key==='hpMode')window.__mmcHpMode=d.value;});" +
-      'window.__mmcHpDraw=function(r,p,x,y){var m=window.__mmcHpMode,t=null;' +
+      'window.__mmcHpDraw=function(r,p,x,y){var m=window.__mmcHpMode,t=null,g=window.__mmcBarLabel&&window.__mmcBarLabel(p);if(g){x=g.x;y=g.y;}' +
       "if(m==='percent')t=p.maxHealth>0?Math.round(p.health/p.maxHealth*100)+'%':null;else if(m==='numbers')t=String(Math.round(p.health));" +
       "if(t!=null)r.text(t,x,y,20,{color:'#fff'});};";
   }
@@ -148,6 +156,10 @@ function preamble(o, applied) {
       'window.__mmcSpin=function(o){if(!sc.structAnim)return 1;var g=o.__mmcSn===o.name?o.__mmcSg:(o.__mmcSn=o.name,o.__mmcSg=grp(o.name));if(!sc["spin"+g])return 1;var v=+sc["spin"+g+"Speed"];return v>=0&&v<=5?v:1;};';
   }
   if (applied.world) s += 'window.__mmcWorldHooked=true;';
+  if (applied.bars) {
+    // the client's page script (hudmods.js) sets __mmcBarRR; without it, the game's own drawing
+    s += 'window.__mmcBarsHooked=true;window.__mmcBarRR=window.__mmcBarRR||function(A,p,E,k,x,y,w,h,r){return A.fillRoundRect(x,y,w,h,r)};';
+  }
   if (applied.motion) s += require('./motionblur').motionPreamble(o);
   if (applied.smooth) {
     s += 'window.__mmcSelfSid=null;window.__mmcWin=260;window.__mmcExt=1.5;';
@@ -155,9 +167,27 @@ function preamble(o, applied) {
   return s + '})();\n';
 }
 
+// The dark box under a health bar: the start of the last `A.fillRoundRect(`
+// call within 500 characters before the fill (at `fillAt`), if its arguments
+// (brackets balanced, call closed before the fill) use healthBarWidth and
+// healthBarPad and not the unit's health. -1 if not found.
+function findBox(text, A, fillAt) {
+  const open = A + '.fillRoundRect(';
+  const from = Math.max(0, fillAt - 500);
+  const at = text.lastIndexOf(open, fillAt - 1);
+  if (at < from) return -1;
+  if (/[\w$.]/.test(text[at - 1] || '')) return -1;
+  let d = 0, j = at + open.length - 1;
+  for (; j < fillAt; j++) { if (text[j] === '(') d++; else if (text[j] === ')' && --d === 0) break; }
+  if (j >= fillAt) return -1;
+  const args = text.slice(at + open.length, j);
+  if (args.indexOf('healthBarWidth') < 0 || args.indexOf('healthBarPad') < 0 || /\.health\b/.test(args)) return -1;
+  return at;
+}
+
 // o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names, chatColor, nameColor, shots, spin (+ the spin settings), motion (+ the motionBlur* settings) } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat, shots, spin} }
 function patchBundle(text, o) {
-  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, shots: false, spin: false, world: false, motion: false };
+  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, shots: false, spin: false, world: false, bars: false, motion: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -284,6 +314,21 @@ function patchBundle(text, o) {
       applied.world = true;
     }
   }
+  if (o.bars) {
+    // the fill (known exactly), and the dark box: the last ctx.fillRoundRect(...)
+    // call shortly before it whose arguments use healthBarWidth and healthBarPad
+    const m = [...text.matchAll(BAR_FILL)];
+    if (m.length === 1) {
+      const [, A, p, , E] = m[0];
+      const box = findBox(text, A, m[0].index);
+      if (box >= 0) {
+        const open = A + '.fillRoundRect(', call = 'window.__mmcBarRR(' + A + ',' + p + ',' + E + ',';
+        edits.push([box, open.length, call + '0,']);
+        edits.push([m[0].index, open.length, call + '1,']);
+        applied.bars = true;
+      }
+    }
+  }
   if (o.motion) {
     const u = [...text.matchAll(UNITS)];
     if (u.length === 1) {
@@ -301,4 +346,4 @@ function patchBundle(text, o) {
 // kept for the older name
 const patchHpBundle = (text, mode) => patchBundle(text, { hp: true, mode });
 
-module.exports = { patchBundle, patchHpBundle };
+module.exports = { patchBundle, patchHpBundle, findBox };
