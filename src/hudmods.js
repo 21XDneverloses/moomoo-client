@@ -683,6 +683,22 @@ module.exports = function hudModsPage(initial) {
     } catch (e) { return r; }
   };
 
+  // ---- Custom Name Colours ----
+  // The game asks window.__mmcNameColor(player) for the colour of a name it is
+  // about to draw (bundle-patch.js 'nameColor'). undefined = the game's own
+  // colour. Players only (animals keep theirs); team = the server's clan list
+  // or same team. Only changes what you see.
+  window.__mmcNameColor = function (p) {
+    try {
+      if (!cfg.nameColors || !p || !p.isPlayer) return void 0;
+      const G = gd(), me = G && G.self;
+      const mine = !!(me && p.sid === me.sid);
+      const mate = !mine && !!(G && (isTribe(G, p.sid) || (p.team != null && p.team === G.selfTeam)));
+      const c = mine ? cfg.nameSelfColor : mate ? cfg.nameTeamColor : cfg.nameEnemyColor;
+      return /^#[0-9a-f]{6}$/i.test(c || '') ? c : void 0;
+    } catch (e) { return void 0; }
+  };
+
   // ---- minimap (the game's #mapDisplay): biomes by CSS, markers on a layer above it ----
   const mini = document.createElement('canvas');
   mini.id = 'mmc-minimap';

@@ -45,14 +45,15 @@ const NEW = ['structAnim', 'spinMills', 'spinMillsSpeed', 'spinSpikes', 'spinSpi
   'hurtFlash', 'hurtStyle', 'hurtColor', 'hurtStrength', 'hurtSize', 'hurtDuration', 'hurtScale', 'hurtMin', 'hurtLow', 'hurtLowPct',
   'motionBlur', 'motionBlurAmount', 'motionBlurQuality', 'motionBlurMax', 'motionBlurSelf', 'motionBlurOthers', 'motionBlurSwing', 'motionBlurObjects', 'motionBlurShots', 'motionBlurScenery'];
 NEW.push('cursorOn', 'cursorStyle', 'cursorColor', 'cursorSize', 'cursorOutline', 'cursorMenus', 'cursorImage', 'cursorHotspot',
-  'hitRange', 'hrSelf', 'hrEnemy', 'hrRanged', 'hrMark', 'hrMode', 'hrSelfColor', 'hrEnemyColor', 'hrOpacity', 'chatColors', 'chatSelfColor', 'chatTribeColor', 'chatOtherColor');
+  'hitRange', 'hrSelf', 'hrEnemy', 'hrRanged', 'hrMark', 'hrMode', 'hrSelfColor', 'hrEnemyColor', 'hrOpacity', 'chatColors', 'chatSelfColor', 'chatTribeColor', 'chatOtherColor',
+  'nameColors', 'nameSelfColor', 'nameTeamColor', 'nameEnemyColor');
 for (const k of NEW) ok(valid(k, DEFAULTS[k]), 'default of ' + k + ' (' + JSON.stringify(DEFAULTS[k]) + ') fails its own check, so it would not save');
 // off by default: every module, and every part that shows what the game doesn't
 for (const k of ['structAnim', 'weaponXp', 'buildCounts', 'ownRings', 'hitboxes', 'hbEnemy', 'turretHatBar', 'turretDots', 'mapDetail', 'mapBosses', 'mapGold', 'mapTrees', 'mapRocks', 'mapBushes', 'mapCacti', 'mapExpand', 'hurtFlash', 'motionBlur'])
   ok(DEFAULTS[k] === false, k + ' must start off');
 ok(DEFAULTS.ownFilter === 'self', 'Ownership Rings start at Self Only');
 // 1.0.37: Custom Mouse Pointer, Weapon Hit Range, Custom Chat Colours start off
-for (const k of ['cursorOn', 'hitRange', 'hrEnemy', 'chatColors']) ok(DEFAULTS[k] === false, k + ' must start off');
+for (const k of ['cursorOn', 'hitRange', 'hrEnemy', 'chatColors', 'nameColors']) ok(DEFAULTS[k] === false, k + ' must start off');
 ok(valid('cursorImage', 'data:image/png;base64,iVBORw0KGgo='), 'a PNG picture is a valid pointer');
 ok(!valid('cursorImage', 'data:image/svg+xml;base64,PHN2Zz4='), 'pointer picture: only PNG data (the panel converts)');
 ok(!valid('cursorImage', 'https://example.com/a.png'), 'pointer picture: never a web address');
