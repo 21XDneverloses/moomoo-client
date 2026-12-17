@@ -45,14 +45,16 @@ const NEW = ['structAnim', 'spinMills', 'spinMillsSpeed', 'spinSpikes', 'spinSpi
   'hurtFlash', 'hurtStyle', 'hurtColor', 'hurtStrength', 'hurtSize', 'hurtDuration', 'hurtScale', 'hurtMin', 'hurtLow', 'hurtLowPct',
   'motionBlur', 'motionBlurAmount', 'motionBlurQuality', 'motionBlurMax', 'motionBlurSelf', 'motionBlurOthers', 'motionBlurSwing', 'motionBlurObjects', 'motionBlurShots', 'motionBlurScenery'];
 NEW.push('cursorOn', 'cursorStyle', 'cursorColor', 'cursorSize', 'cursorOutline', 'cursorMenus', 'cursorImage', 'cursorHotspot',
-  'hitRange', 'hrSelf', 'hrEnemy', 'hrRanged', 'hrMark', 'hrMode', 'hrSelfColor', 'hrEnemyColor', 'hrOpacity', 'chatColors', 'chatSelfColor', 'chatTribeColor', 'chatOtherColor');
+  'hitRange', 'hrSelf', 'hrEnemy', 'hrRanged', 'hrMark', 'hrSelfArc', 'hrMode', 'hrSelfColor', 'hrEnemyColor', 'hrOpacity', 'chatColors', 'chatSelfColor', 'chatTribeColor', 'chatOtherColor',
+  'nameColors', 'nameSelfColor', 'nameTeamColor', 'nameEnemyColor',
+  'hbarOn', 'hbarLength', 'hbarThick', 'hbarVertical', 'hbarSide', 'hbarWho');
 for (const k of NEW) ok(valid(k, DEFAULTS[k]), 'default of ' + k + ' (' + JSON.stringify(DEFAULTS[k]) + ') fails its own check, so it would not save');
 // off by default: every module, and every part that shows what the game doesn't
 for (const k of ['structAnim', 'weaponXp', 'buildCounts', 'ownRings', 'hitboxes', 'hbEnemy', 'turretHatBar', 'turretDots', 'mapDetail', 'mapBosses', 'mapGold', 'mapTrees', 'mapRocks', 'mapBushes', 'mapCacti', 'mapExpand', 'hurtFlash', 'motionBlur'])
   ok(DEFAULTS[k] === false, k + ' must start off');
 ok(DEFAULTS.ownFilter === 'self', 'Ownership Rings start at Self Only');
 // 1.0.37: Custom Mouse Pointer, Weapon Hit Range, Custom Chat Colours start off
-for (const k of ['cursorOn', 'hitRange', 'hrEnemy', 'chatColors']) ok(DEFAULTS[k] === false, k + ' must start off');
+for (const k of ['cursorOn', 'hitRange', 'hrEnemy', 'chatColors', 'nameColors', 'hbarOn', 'hbarVertical']) ok(DEFAULTS[k] === false, k + ' must start off');
 ok(valid('cursorImage', 'data:image/png;base64,iVBORw0KGgo='), 'a PNG picture is a valid pointer');
 ok(!valid('cursorImage', 'data:image/svg+xml;base64,PHN2Zz4='), 'pointer picture: only PNG data (the panel converts)');
 ok(!valid('cursorImage', 'https://example.com/a.png'), 'pointer picture: never a web address');
@@ -85,5 +87,20 @@ ok(/slider\('shopScrollLines', 1, 10, 1/.test(ui), 'Scroll Speed is a slider in 
 ok(DEFAULTS.shopZoom === 100 && valid('shopZoom', 150), 'Shop Size starts at 100 % and saves');
 ok(!valid('shopZoom', 40) && !valid('shopZoom', 210) && !valid('shopZoom', 1.5), 'Shop Size is 50-200 %, whole numbers');
 ok(/slider\('shopZoom', 50, 200, 5/.test(ui), 'Shop Size is a slider in the Shop card');
+// Toggle keybinds: none by default, saved outside profiles, only on/off settings + real key codes
+ok(JSON.stringify(DEFAULTS.keybinds) === '{}' && PANEL_KEYS.keybinds.type === 'object', 'keybinds start empty (no key bound)');
+ok(/'keybinds', 'discordPresence'/.test(main), 'keybinds stay out of profiles / presets');
+{
+  const i = main.indexOf('function cleanKeybinds');
+  const src = main.slice(i, main.indexOf('\nipcMain.on(\'mmc:settings\'', i));
+  const cleanKeybinds = eval('(' + src + ')');
+  const r = cleanKeybinds({ weaponXp: 'KeyU', 'card.wxp': 'KeyI', hitboxes: 'KeyU', hpMode: 'KeyH', bogus: 'KeyJ', keystrokes: 'Key K', focusOn: 'Escape', 'card.Bad!': 'KeyL' });
+  ok(JSON.stringify(r) === JSON.stringify({ weaponXp: 'KeyU', 'card.wxp': 'KeyI' }), 'cleanKeybinds keeps on/off settings and cards, one per key: ' + JSON.stringify(r));
+  ok(cleanKeybinds([]) === null && cleanKeybinds('KeyU') === null, 'cleanKeybinds refuses non-objects');
+}
+ok(DEFAULTS.wxpNum === 'progress' && valid('wxpNum', 'left') && !valid('wxpNum', 'x'), 'Weapon XP numbers: so far / still needed');
+ok(/choice\('wxpNum'/.test(ui), 'Weapon XP has the Numbers choice');
+ok(/rows\.unshift\(row\('Toggle Key'/.test(ui), 'every on/off card gets a Toggle Key row');
+ok(/if \(!apply\) \{ b\.bindId = key;/.test(ui), 'only switches that apply live get a key chip');
 console.log(fails ? fails + ' FAILED' : 'settings: ' + used.size + ' menu settings checked, ' + NEW.length + ' new defaults valid');
 process.exit(fails ? 1 : 0);

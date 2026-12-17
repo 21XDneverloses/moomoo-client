@@ -275,6 +275,7 @@ const DEFAULTS = {
   zoomKeys: true,         // plain zoom hotkeys (no Cmd/Ctrl) in the game, rebindable
   zoomInKey: 'Equal',     // KeyboardEvent.code, = by default
   zoomOutKey: 'Minus',    // KeyboardEvent.code, - by default
+  keybinds: {},           // toggle keys: { settingKey | 'card.<id>': KeyboardEvent.code }, none by default
   // THEME (all live, CSS only; see theme.js): dark translucent panels for the
   // game's page HUD and the client's own UI.
   themeOn: true,
@@ -298,6 +299,7 @@ const DEFAULTS = {
   spinTurrets: true, spinTurretsSpeed: 1, spinOther: true, spinOtherSpeed: 1,
   weaponXp: false,        // Weapon XP card (estimate from gathered resources)
   wxpMode: 'both',        // 'bar' | 'text' | 'both'
+  wxpNum: 'progress',     // Weapon XP numbers: 'progress' (x / next) | 'left' (XP still needed)
   wxpColor: '#8bc34a',
   buildCounts: false,     // Building Slots card
   bcFormat: 'max',        // 'placed' (12) | 'max' (12 / 30)
@@ -330,12 +332,22 @@ const DEFAULTS = {
   cursorHotspot: 'center',  // 'center' | 'tip' (top left) for your own picture
   // Weapon Hit Range (hudmods.js, live): the swing arc of a melee weapon
   hitRange: false,
-  hrSelf: true, hrEnemy: false, hrRanged: false, hrMark: true,
+  hrSelf: true, hrEnemy: false, hrRanged: false, hrMark: true, hrSelfArc: true,
   hrMode: 'both',          // 'both' | 'players' (solid arc) | 'objects' (dashed arc: buildings / resources)
   hrSelfColor: '#ffffff', hrEnemyColor: '#eb4d3d', hrOpacity: 60,
   // Custom Chat Colours (bundle-patch.js 'chatColor' + hudmods.js, live)
   chatColors: false,
   chatSelfColor: '#7ee559', chatTribeColor: '#5a9fd4', chatOtherColor: '#ffffff',
+  // Custom Name Colours (bundle-patch.js 'nameColor' + hudmods.js, live)
+  nameColors: false,
+  nameSelfColor: '#ffffff', nameTeamColor: '#7ee559', nameEnemyColor: '#ff6b6b',
+  // 1.0.39: Health Bar Size (bundle-patch.js 'bars' + hudmods.js, live)
+  hbarOn: false,
+  hbarLength: 100,          // % of the game's length
+  hbarThick: 100,           // % of the game's thickness
+  hbarVertical: false,      // upright beside the unit, empties from the top down
+  hbarSide: 'right',        // 'right' | 'left' (upright bar)
+  hbarWho: 'all',           // 'all' (players + mobs) | 'players' | 'self'
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };
@@ -482,8 +494,8 @@ function patchGameScript(url, text) {
     const canvasFx = config.visualsOn !== false;
     const { patchBundle } = require('./bundle-patch');
     const { MOTION_KEYS } = require('./motionblur');
-    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, chatColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
-      world: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
+    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, chatColor: canvasFx, nameColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
+      world: canvasFx, bars: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
       spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed,
       motion: !!config.motionBlur, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) });
     patchedBundles.set(url, hit);
@@ -1088,6 +1100,7 @@ const PANEL_KEYS = {
   zoomKeys: { type: 'boolean' },
   zoomInKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
   zoomOutKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
+  keybinds: { type: 'object' },
   hudLayout: { type: 'object' },
   startRes: { type: 'boolean' },
   shopMods: { type: 'boolean' },
@@ -1137,6 +1150,7 @@ const PANEL_KEYS = {
   spinTurretsSpeed: { type: 'number', min: 0, max: 5 }, spinOtherSpeed: { type: 'number', min: 0, max: 5 },
   weaponXp: { type: 'boolean' },
   wxpMode: { type: 'string', values: ['bar', 'text', 'both'] },
+  wxpNum: { type: 'string', values: ['progress', 'left'] },
   wxpColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   buildCounts: { type: 'boolean' },
   bcFormat: { type: 'string', values: ['placed', 'max'] },
@@ -1196,7 +1210,7 @@ const PANEL_KEYS = {
   cursorImage: { type: 'string', pattern: /^(data:image\/png;base64,[A-Za-z0-9+/]{1,60000}={0,2})?$/ },
   cursorHotspot: { type: 'string', values: ['center', 'tip'] },
   hitRange: { type: 'boolean' },
-  hrSelf: { type: 'boolean' }, hrEnemy: { type: 'boolean' }, hrRanged: { type: 'boolean' }, hrMark: { type: 'boolean' },
+  hrSelf: { type: 'boolean' }, hrEnemy: { type: 'boolean' }, hrRanged: { type: 'boolean' }, hrMark: { type: 'boolean' }, hrSelfArc: { type: 'boolean' },
   hrMode: { type: 'string', values: ['both', 'players', 'objects'] },
   hrSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   hrEnemyColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
@@ -1205,6 +1219,16 @@ const PANEL_KEYS = {
   chatSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   chatTribeColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   chatOtherColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  nameColors: { type: 'boolean' },
+  nameSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  nameTeamColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  nameEnemyColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  hbarOn: { type: 'boolean' },
+  hbarLength: { type: 'number', min: 50, max: 300, int: true },
+  hbarThick: { type: 'number', min: 50, max: 400, int: true },
+  hbarVertical: { type: 'boolean' },
+  hbarSide: { type: 'string', values: ['right', 'left'] },
+  hbarWho: { type: 'string', values: ['all', 'players', 'self'] },
 };
 // HUD editor positions: only known shapes of plain numbers are kept.
 function cleanLayout(v) {
@@ -1220,6 +1244,20 @@ function cleanLayout(v) {
   }
   return out;
 }
+// Toggle keybinds: only on / off settings (or module cards) and real key codes, one switch per key.
+function cleanKeybinds(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {}, used = new Set();
+  for (const [id, code] of Object.entries(v)) {
+    if (Object.keys(out).length >= 150) break;
+    if (typeof code !== 'string' || !/^[A-Za-z0-9]{1,24}$/.test(code) || code === 'Escape' || used.has(code)) continue;
+    const okId = /^card\.[a-z0-9-]{1,30}$/.test(id) || (PANEL_KEYS[id] && PANEL_KEYS[id].type === 'boolean' && typeof DEFAULTS[id] === 'boolean');
+    if (!okId) continue;
+    out[id] = code;
+    used.add(code);
+  }
+  return out;
+}
 ipcMain.on('mmc:settings', (e) => { e.returnValue = { ...config }; });
 // One setting from the menu (or a profile / preset): checked, saved, handed to the page.
 function applySetting(key, value, save = true) {
@@ -1228,6 +1266,7 @@ function applySetting(key, value, save = true) {
   if (spec.values && !spec.values.includes(value)) return false;
   if (spec.pattern && !spec.pattern.test(value)) return false;
   if (key === 'hudLayout') { value = cleanLayout(value); if (!value) return false; }
+  if (key === 'keybinds') { value = cleanKeybinds(value); if (!value) return false; }
   if (key === 'zoom') { if (!Number.isFinite(value)) return false; setZoom(value); return true; }
   if (spec.type === 'number') {
     if (!Number.isFinite(value)) return false;
@@ -1249,7 +1288,7 @@ function applySetting(key, value, save = true) {
 // ---- Profiles + presets ----
 // App-wide switches stay out of profiles (updates, launcher, Plain Mode,
 // GPU, the always-on canvas hooks, the menu key).
-const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'discordPresence', 'showOnlineCount']);
+const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'keybinds', 'discordPresence', 'showOnlineCount']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
 const RESTART_KEYS = ['skipIdle', 'smoothNet', 'fpsUnlock', 'motionBlur'];
 const RELOAD_KEYS = ['visualsOn', 'renderPct', 'hideGrid'];

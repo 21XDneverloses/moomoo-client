@@ -429,6 +429,13 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
     const foeAt = (d, team) => ({ sid: OTHER, x: 1500 + d, y: 1700, scale: 35, visible: true, health: 100, team, skinIndex: 0, buildIndex: -1, weaponIndex: 4, dir: 0 });
     const foeMarked = (d) => { gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe, foeAt(d, null)], [], {}); return gl.calls.some((c) => c[0] === 'circle' && c[3] === 35); };
     ok(foeMarked(172.9) && !foeMarked(173.1), 'can hit: a player up to 110 + 35 * 1.8');
+    // My Swing Arc off: circles only
+    send('hrSelfArc', false);
+    gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], { 0: [tree(247, -0.97)] });
+    ok(gl.calls.some((c) => c[0] === 'circle' && c[3] === 165) && !gl.calls.some((c) => c[0] === 'line'), 'circles only: the tree is circled, no swing arc');
+    gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], { 0: [tree(400, 0)] });
+    ok(!gl.calls.some((c) => c[0] === 'circle' || c[0] === 'line'), 'circles only: nothing in range draws nothing');
+    send('hrSelfArc', true);
     send('hrMark', false);
     ok(!marked(tree(247, 0)), 'can hit: off draws none'); }
   gMe.weaponIndex = 14;   // McGrabby: 125
@@ -475,6 +482,19 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   window.__mmcChatText(rend, foe).text('yo', 1, 2, 32);
   ok(rend.got[4].color === '#abcdef', 'chat colours: someone else\'s in Everyone Else\'s colour (no options from the game is fine)');
   send('chatColors', false);
+  // ---- Custom Name Colours ----
+  const pl = (o) => Object.assign({ isPlayer: true }, o);
+  ok(window.__mmcNameColor(pl(gMe)) === undefined, 'name colours off: the game\'s own colour');
+  send('nameColors', true); send('nameSelfColor', '#112233'); send('nameTeamColor', '#445566'); send('nameEnemyColor', '#abcdef');
+  ok(window.__mmcNameColor(pl(gMe)) === '#112233', 'name colours: my name in My Name colour');
+  ok(window.__mmcNameColor(pl(foe)) === '#abcdef', 'name colours: someone else in Enemies colour');
+  const oldTeam = G.selfTeam; run(H.team, ['T1', 1]);
+  ok(window.__mmcNameColor(pl(Object.assign({}, foe, { team: 'T1' }))) === '#445566', 'name colours: same team in Team colour');
+  run(H.team, [oldTeam == null ? null : oldTeam, oldTeam == null ? 0 : 1]);
+  ok(window.__mmcNameColor({ sid: 99, name: 'Cow' }) === undefined, 'name colours: animals keep the game\'s colour');
+  send('nameEnemyColor', 'red;x');
+  ok(window.__mmcNameColor(pl(foe)) === '#abcdef' || window.__mmcNameColor(pl(foe)) === undefined, 'name colours: a bad colour is never used');
+  send('nameColors', false);
   send('turretHatBar', true); send('turretHatStyle', 'bar');
   update(ME, 1000, 1000, 0, 0, null, 53);
   G.self.hatShotAt = performance.now() - 1250;

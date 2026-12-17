@@ -20,8 +20,9 @@ const HTML = `<!doctype html><html><head></head><body class=hud>
 <div id=resDisplay><div id=foodDisplay>100</div></div><div id=ageText>AGE 1</div>
 <div id=actionBar></div><canvas id=mapDisplay></canvas>
 <div id=allianceButton></div><div id=storeButton></div><div id=chatButton></div><div id=settingsButton></div><div id=menuButton></div>
-<div id=pingDisplay>12</div><div id=noticationDisplay></div></div><div id=mmc-stats>STATS</div></body></html>`;
-const IDS = ['leaderboard', 'killCounter', 'foodDisplay', 'ageText', 'actionBar', 'mapDisplay', 'allianceButton', 'storeButton', 'chatButton', 'settingsButton', 'menuButton', 'pingDisplay', 'mmc-stats', 'noticationDisplay'];
+<div id=pingDisplay>12</div><div id=noticationDisplay></div></div><div id=mmc-stats>STATS</div>
+<div id=mmc-bc-badges><span id=bcBadge>2/30</span></div></body></html>`;
+const IDS = ['leaderboard', 'killCounter', 'foodDisplay', 'ageText', 'actionBar', 'mapDisplay', 'allianceButton', 'storeButton', 'chatButton', 'settingsButton', 'menuButton', 'pingDisplay', 'mmc-stats', 'noticationDisplay', 'mmc-bc-badges', 'bcBadge'];
 
 app.whenReady().then(async () => {
   let fails = 0;
@@ -74,7 +75,10 @@ app.whenReady().then(async () => {
   check('bad name mode falls back to Hide', (await named()).startsWith('""'), await named());
 
   await send('focusClans', false); await send('focusMinimap', false); await send('focusShop', false); await send('focusResources', true); await send('focusItems', true);
-  check('live per-part changes', hidden(await vis()) === 'actionBar,chatButton,foodDisplay,killCounter,menuButton,mmc-stats,noticationDisplay,pingDisplay,settingsButton', hidden(await vis()));
+  check('live per-part changes (Item Bar hides the hotbar counters too)', hidden(await vis()) === 'actionBar,bcBadge,chatButton,foodDisplay,killCounter,menuButton,mmc-bc-badges,mmc-stats,noticationDisplay,pingDisplay,settingsButton', hidden(await vis()));
+  await send('focusItems', false);
+  check('Item Bar off: hotbar counters shown', !hidden(await vis()).includes('bcBadge') && !hidden(await vis()).includes('actionBar'), hidden(await vis()));
+  await send('focusItems', true);
 
   await js(`document.body.classList.remove('hud'); 1`);
   check('main menu (no body.hud): nothing hidden', hidden(await vis()) === '', hidden(await vis()));
