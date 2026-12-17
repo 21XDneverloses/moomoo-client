@@ -106,11 +106,23 @@ module.exports = function gameDataPage(initial) {
     // yours) and the kill reward (gold that comes with your kill count).
     // weaponVariant (sent for everyone) keeps the estimate inside the tier
     // the server says the weapon is in.
+    // Bows, crossbows and the musket: their shots never gather and never
+    // refund (the game's projectile hit only does damage; addResource is only
+    // called from the melee swing), and the gold for a kill and passive gold
+    // give no XP. What a ranged weapon earns is the drop of an animal you
+    // kill (shot or turret: the drop goes to the weapon in your hand when it
+    // dies). So while one is in hand, a resource rise counts only if it comes
+    // with your killing blow on an animal: the damage number the server sends
+    // you, at an animal whose health it takes to 0, within the same tick.
+    // Only its drop (food: a bull gives 100) is XP: the gold an animal gives
+    // for the kill (a bull's 1,000) is a kill reward like a player kill's,
+    // with no XP, for any weapon.
+    const RANGED = new Set([9, 12, 13, 15]);   // Hunting Bow, Crossbow, Repeater Crossbow, Musket
     const XP_TIERS = [0, 3000, 7000, 12000, 30000];   // gold, diamond, ruby, emerald (game data: emerald 3e4)
     const hurt = { at: -1e9, amount: 0, count: 0 };
     // hats you own (bought or worn), from the shop update: updateStore(equip, id, isAccessory)
     const ownedHats = new Set();
-    const wxp = { xp: {}, hitAt: -1e9, hitWeapon: -1, shotAt: -1e9, res: {}, passive: 0, passiveAt: -1e9, lastGold: null };
+    const wxp = { xp: {}, hitAt: -1e9, hitWeapon: -1, shotAt: -1e9, res: {}, passive: 0, passiveAt: -1e9, lastGold: null, killAt: -1e9, pend: [] };
     let selfTeam = null, mates = null;
     let stopped = false, player = null, camera = null;
     let lastFrame = performance.now(), frameId, packets = 0, errors = 0;
@@ -177,7 +189,7 @@ module.exports = function gameDataPage(initial) {
       if (kind === 'config' && a && Array.isArray(a.animals)) {
         players.clear(); animals.clear(); animalKinds.clear(); floating.length = 0;
         objects.clear(); tribe.clear(); bosses.clear(); ownedHats.clear(); for (const k in itemCounts) delete itemCounts[k];
-        wxp.xp = {}; wxp.res = {}; wxp.lastGold = null; wxp.passive = 0; selfTeam = null; mates = null;
+        wxp.xp = {}; wxp.res = {}; wxp.lastGold = null; wxp.passive = 0; wxp.killAt = -1e9; wxp.pend = []; selfTeam = null; mates = null;
         player = null; camera = null;
         for (const kind of a.animals) if (kind) animalKinds.set(kind.id, kind);
       } else if (kind === 'spawn' && Array.isArray(a) && a.length >= 10) {
@@ -186,7 +198,7 @@ module.exports = function gameDataPage(initial) {
         players.set(entity.sid, entity);
         if (b) {
           player = entity; camera = { x: entity.x, y: entity.y }; window.__mmcSelfSid = entity.sid; window.__mmcSelf = entity;
-          wxp.xp = {}; wxp.res = {}; wxp.hitAt = wxp.shotAt = -1e9; wxp.lastGold = null; entity.team = selfTeam;
+          wxp.xp = {}; wxp.res = {}; wxp.hitAt = wxp.shotAt = wxp.killAt = -1e9; wxp.lastGold = null; wxp.pend = []; entity.team = selfTeam;
         }
       } else if (kind === 'move' && Array.isArray(a) && Array.isArray(b)) {
         for (let i = 0; i + 3 < a.length; i += 4) {
@@ -252,7 +264,7 @@ module.exports = function gameDataPage(initial) {
         for (const sid of b || []) { const entity = animals.get(sid); if (entity) entity.visible = false; }
       } else if (kind === 'removePlayer') { for (const [sid, entity] of players) if (entity.id === a) players.delete(sid); }
       else if (kind === 'death' && player) { player.alive = false; }
-      else if (kind === 'text' && args.slice(0, 3).every(Number.isFinite)) addFloat(a, b, Math.abs(args[2]), args[2] < 0, false, now);
+      else if (kind === 'text' && args.slice(0, 3).every(Number.isFinite)) { onDamageText(a, b, args[2], now); addFloat(a, b, Math.abs(args[2]), args[2] < 0, false, now); }
       else if (kind === 'objectsLoad' && Array.isArray(a) && a.length % 8 === 0) {
         // [sid, x, y, dir, scale, type, item id, owner sid] per object
         for (let i = 0; i + 7 < a.length; i += 8) {
@@ -351,9 +363,22 @@ module.exports = function gameDataPage(initial) {
       wxp.res[a] = b;
       if (before == null || !(b > before) || !player.alive) return;
       let gain = b - before;
-      const weapon = now - wxp.hitAt < 250 && wxp.hitWeapon >= 0 ? wxp.hitWeapon
+      const melee = now - wxp.hitAt < 250 && wxp.hitWeapon >= 0;
+      const weapon = melee ? wxp.hitWeapon
         : Number.isInteger(player.weaponIndex) ? player.weaponIndex : -1;
       if (weapon < 0) return;
+      if (a === 'points' && now - wxp.killAt < 100) return;   // an animal's kill gold (no XP)
+      if (!melee && RANGED.has(weapon)) {
+        // bow / crossbow / musket in hand: only an animal's kill drop counts
+        // (see RANGED above). The drop and the damage number arrive in the
+        // same tick (a few ms apart), in either order, so a rise waits up to 100 ms for it.
+        if (now - wxp.killAt < 100) wxp.xp[weapon] = (wxp.xp[weapon] || 0) + gain;
+        else {
+          wxp.pend = wxp.pend.filter((p) => now - p.at < 100);
+          wxp.pend.push({ at: now, amount: gain, weapon, gold: a === 'points' });
+        }
+        return;
+      }
       if (a === 'points') {
         // Gold you earn comes with a hit (same server tick) or, for a kill
         // with a bow / musket, some time after your shot, and only next to
@@ -372,6 +397,31 @@ module.exports = function gameDataPage(initial) {
         wxp.lastGold = { at: now, amount: gain, weapon };
       }
       wxp.xp[weapon] = (wxp.xp[weapon] || 0) + gain;
+    }
+    // A damage number the server sent you (showText, positive = damage you
+    // dealt). At an animal whose last health it takes to 0, it is your
+    // killing blow: its drop is ranged-weapon XP (see RANGED above).
+    function onDamageText(x, y, dmg, now) {
+      if (!player || !(dmg > 0)) return;
+      // the animal it was shown on: the nearest one there (it is drawn at
+      // the animal's server position, which can be a tick newer than ours)
+      let hit = null, best = Infinity;
+      for (const an of animals.values()) {
+        const ax = an.toX != null ? an.toX : an.x, ay = an.toY != null ? an.toY : an.y;
+        const d = Math.hypot(ax - x, ay - y);
+        if (an.health > 0 && d <= (an.scale || 35) && d < best) { hit = an; best = d; }
+      }
+      if (!hit) return;
+      const kill = hit.health - dmg <= 0.5;
+      hit.health = Math.max(0, hit.health - dmg);   // two hits in one tick
+      if (!kill) return;
+      wxp.killAt = now;
+      for (const p of wxp.pend) if (now - p.at < 100 && !p.gold) wxp.xp[p.weapon] = (wxp.xp[p.weapon] || 0) + p.amount;
+      wxp.pend = [];
+      // melee: kill gold that came just before the damage number comes off
+      const g = wxp.lastGold;
+      if (g && now - g.at < 100 && wxp.xp[g.weapon]) wxp.xp[g.weapon] = Math.max(0, wxp.xp[g.weapon] - g.amount);
+      wxp.lastGold = null;
     }
     // passive gold a second from your mills you know of (+ the Windmill Hat)
     const MILL_PPS = { 10: 1, 11: 1.5, 12: 2 };
