@@ -275,6 +275,7 @@ const DEFAULTS = {
   zoomKeys: true,         // plain zoom hotkeys (no Cmd/Ctrl) in the game, rebindable
   zoomInKey: 'Equal',     // KeyboardEvent.code, = by default
   zoomOutKey: 'Minus',    // KeyboardEvent.code, - by default
+  keybinds: {},           // toggle keys: { settingKey | 'card.<id>': KeyboardEvent.code }, none by default
   // THEME (all live, CSS only; see theme.js): dark translucent panels for the
   // game's page HUD and the client's own UI.
   themeOn: true,
@@ -298,6 +299,7 @@ const DEFAULTS = {
   spinTurrets: true, spinTurretsSpeed: 1, spinOther: true, spinOtherSpeed: 1,
   weaponXp: false,        // Weapon XP card (estimate from gathered resources)
   wxpMode: 'both',        // 'bar' | 'text' | 'both'
+  wxpNum: 'progress',     // Weapon XP numbers: 'progress' (x / next) | 'left' (XP still needed)
   wxpColor: '#8bc34a',
   buildCounts: false,     // Building Slots card
   bcFormat: 'max',        // 'placed' (12) | 'max' (12 / 30)
@@ -1088,6 +1090,7 @@ const PANEL_KEYS = {
   zoomKeys: { type: 'boolean' },
   zoomInKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
   zoomOutKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
+  keybinds: { type: 'object' },
   hudLayout: { type: 'object' },
   startRes: { type: 'boolean' },
   shopMods: { type: 'boolean' },
@@ -1137,6 +1140,7 @@ const PANEL_KEYS = {
   spinTurretsSpeed: { type: 'number', min: 0, max: 5 }, spinOtherSpeed: { type: 'number', min: 0, max: 5 },
   weaponXp: { type: 'boolean' },
   wxpMode: { type: 'string', values: ['bar', 'text', 'both'] },
+  wxpNum: { type: 'string', values: ['progress', 'left'] },
   wxpColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   buildCounts: { type: 'boolean' },
   bcFormat: { type: 'string', values: ['placed', 'max'] },
@@ -1220,6 +1224,20 @@ function cleanLayout(v) {
   }
   return out;
 }
+// Toggle keybinds: only on / off settings (or module cards) and real key codes, one switch per key.
+function cleanKeybinds(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {}, used = new Set();
+  for (const [id, code] of Object.entries(v)) {
+    if (Object.keys(out).length >= 150) break;
+    if (typeof code !== 'string' || !/^[A-Za-z0-9]{1,24}$/.test(code) || code === 'Escape' || used.has(code)) continue;
+    const okId = /^card\.[a-z0-9-]{1,30}$/.test(id) || (PANEL_KEYS[id] && PANEL_KEYS[id].type === 'boolean' && typeof DEFAULTS[id] === 'boolean');
+    if (!okId) continue;
+    out[id] = code;
+    used.add(code);
+  }
+  return out;
+}
 ipcMain.on('mmc:settings', (e) => { e.returnValue = { ...config }; });
 // One setting from the menu (or a profile / preset): checked, saved, handed to the page.
 function applySetting(key, value, save = true) {
@@ -1228,6 +1246,7 @@ function applySetting(key, value, save = true) {
   if (spec.values && !spec.values.includes(value)) return false;
   if (spec.pattern && !spec.pattern.test(value)) return false;
   if (key === 'hudLayout') { value = cleanLayout(value); if (!value) return false; }
+  if (key === 'keybinds') { value = cleanKeybinds(value); if (!value) return false; }
   if (key === 'zoom') { if (!Number.isFinite(value)) return false; setZoom(value); return true; }
   if (spec.type === 'number') {
     if (!Number.isFinite(value)) return false;
@@ -1249,7 +1268,7 @@ function applySetting(key, value, save = true) {
 // ---- Profiles + presets ----
 // App-wide switches stay out of profiles (updates, launcher, Plain Mode,
 // GPU, the always-on canvas hooks, the menu key).
-const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'discordPresence', 'showOnlineCount']);
+const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'keybinds', 'discordPresence', 'showOnlineCount']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
 const RESTART_KEYS = ['skipIdle', 'smoothNet', 'fpsUnlock', 'motionBlur'];
 const RELOAD_KEYS = ['visualsOn', 'renderPct', 'hideGrid'];

@@ -184,7 +184,11 @@ module.exports = function hudModsPage(initial) {
     setStyle(wxpTier.style, 'color', TIER_COLORS[max ? t : t + 1]);
     setStyle(wxpFill.style, 'width', (f * 100).toFixed(1) + '%');
     setStyle(wxpFill.style, 'background', /^#[0-9a-f]{6}$/i.test(cfg.wxpColor || '') ? cfg.wxpColor : '#8bc34a');
-    setText(wxpNum, max ? xp.toLocaleString('en-US') + ' XP' : xp.toLocaleString('en-US') + ' / ' + hi.toLocaleString('en-US') + ' XP');
+    // Numbers: XP so far out of the next material, or how much is still needed for it.
+    const left = cfg.wxpNum === 'left';
+    setText(wxpNum, max ? xp.toLocaleString('en-US') + ' XP'
+      : left ? (hi - xp).toLocaleString('en-US') + ' XP to ' + TIER_NAMES[t + 1]
+        : xp.toLocaleString('en-US') + ' / ' + hi.toLocaleString('en-US') + ' XP');
   }
 
   // Hotbar layout: a small count on each building in the game's item bar

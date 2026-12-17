@@ -85,5 +85,20 @@ ok(/slider\('shopScrollLines', 1, 10, 1/.test(ui), 'Scroll Speed is a slider in 
 ok(DEFAULTS.shopZoom === 100 && valid('shopZoom', 150), 'Shop Size starts at 100 % and saves');
 ok(!valid('shopZoom', 40) && !valid('shopZoom', 210) && !valid('shopZoom', 1.5), 'Shop Size is 50-200 %, whole numbers');
 ok(/slider\('shopZoom', 50, 200, 5/.test(ui), 'Shop Size is a slider in the Shop card');
+// Toggle keybinds: none by default, saved outside profiles, only on/off settings + real key codes
+ok(JSON.stringify(DEFAULTS.keybinds) === '{}' && PANEL_KEYS.keybinds.type === 'object', 'keybinds start empty (no key bound)');
+ok(/'keybinds', 'discordPresence'/.test(main), 'keybinds stay out of profiles / presets');
+{
+  const i = main.indexOf('function cleanKeybinds');
+  const src = main.slice(i, main.indexOf('\nipcMain.on(\'mmc:settings\'', i));
+  const cleanKeybinds = eval('(' + src + ')');
+  const r = cleanKeybinds({ weaponXp: 'KeyU', 'card.wxp': 'KeyI', hitboxes: 'KeyU', hpMode: 'KeyH', bogus: 'KeyJ', keystrokes: 'Key K', focusOn: 'Escape', 'card.Bad!': 'KeyL' });
+  ok(JSON.stringify(r) === JSON.stringify({ weaponXp: 'KeyU', 'card.wxp': 'KeyI' }), 'cleanKeybinds keeps on/off settings and cards, one per key: ' + JSON.stringify(r));
+  ok(cleanKeybinds([]) === null && cleanKeybinds('KeyU') === null, 'cleanKeybinds refuses non-objects');
+}
+ok(DEFAULTS.wxpNum === 'progress' && valid('wxpNum', 'left') && !valid('wxpNum', 'x'), 'Weapon XP numbers: so far / still needed');
+ok(/choice\('wxpNum'/.test(ui), 'Weapon XP has the Numbers choice');
+ok(/rows\.unshift\(row\('Toggle Key'/.test(ui), 'every on/off card gets a Toggle Key row');
+ok(/if \(!apply\) \{ b\.bindId = key;/.test(ui), 'only switches that apply live get a key chip');
 console.log(fails ? fails + ' FAILED' : 'settings: ' + used.size + ' menu settings checked, ' + NEW.length + ' new defaults valid');
 process.exit(fails ? 1 : 0);
