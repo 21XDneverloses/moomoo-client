@@ -78,27 +78,35 @@ f = frame([me], me);
 ok(near(f.rects[0][0], 500 - 100 - 4.5) && near(f.rects[0][1], 469) && near(f.rects[0][2], 209) && near(f.rects[0][3], 25), 'longer + thicker: box ' + f.rects[0].slice(0, 4).join(','));
 ok(near(f.rects[1][0], 400) && near(f.rects[1][1], 473.5) && near(f.rects[1][2], 100) && near(f.rects[1][3], 16), 'longer + thicker: fill (half health = half of 200)');
 ok(near(f.texts[0][1], 500) && near(f.texts[0][2], 469 + 4.5 + 8 + 3), 'longer + thicker: label stays in the middle of the bar');
+ok(near(f.rects[0][4], 12.5) && near(f.rects[1][4], 8), 'longer + thicker: rounded like the game\'s pill (radius = half the height)');
 ok(window.__mmcBarsHooked === true, 'the patched script tells the page its bars are hooked');
 ok(near(window.__mmcBarDrop(), 8), 'thicker: your bar ends 8 lower, the Autohit label / Turret bar move down');
 
 send('hbarVertical', true);
 f = frame([me], me);
-// unit centre (500,400); bar centre line at 500 + 35 + 10 + 4.5 + 8 = 557.5; 200 tall from 300 to 500
-ok(near(f.rects[0][0], 557.5 - 8 - 4.5) && near(f.rects[0][1], 300 - 4.5) && near(f.rects[0][2], 25) && near(f.rects[0][3], 209), 'upright: box beside the player ' + f.rects[0].slice(0, 4).join(','));
-ok(near(f.rects[1][0], 549.5) && near(f.rects[1][1], 400) && near(f.rects[1][2], 16) && near(f.rects[1][3], 100), 'upright: half health = bottom half filled (empties from the top)');
+// unit centre (500,400); bar centre line at 500 + 35 + 24 + 4.5 + 8 = 571.5; 200 tall from 300 to 500
+ok(near(f.rects[0][0], 571.5 - 8 - 4.5) && near(f.rects[0][1], 300 - 4.5) && near(f.rects[0][2], 25) && near(f.rects[0][3], 209), 'upright: box beside the player ' + f.rects[0].slice(0, 4).join(','));
+ok(near(f.rects[1][0], 563.5) && near(f.rects[1][1], 400) && near(f.rects[1][2], 16) && near(f.rects[1][3], 100), 'upright: half health = bottom half filled (empties from the top)');
 me.health = 100;
 f = frame([me], me);
 ok(near(f.rects[1][1], 300) && near(f.rects[1][3], 200), 'upright: full health = full bar');
 me.health = 10;
 f = frame([me], me);
 ok(near(f.rects[1][1], 480) && near(f.rects[1][3], 20), 'upright: 10% = only the bottom 20');
-ok(near(f.texts[0][1], 557.5) && near(f.texts[0][2], 500 + 4.5 + 14), 'upright: label under the bar');
+ok(near(f.rects[0][4], 12.5) && near(f.rects[1][4], 8), 'upright: pill corners (half the width)');
+ok(window.__mmcBarDots(me) && near(window.__mmcBarDots(me).x, 571.5) && near(window.__mmcBarDots(me).y, 300 - 4.5 - 4), 'upright: your reload dots move above the bar');
+ok(near(f.texts[0][1], 571.5) && near(f.texts[0][2], 500 + 4.5 + 14), 'upright: label under the bar');
 ok(window.__mmcBarDrop() === 0, 'upright: nothing under you moves');
 send('hbarSide', 'left');
 f = frame([me], me);
-ok(near(f.rects[1][0], 500 - 57.5 - 8), 'upright left: on the left');
+ok(near(f.rects[1][0], 500 - 71.5 - 8), 'upright left: on the left');
 
+me.health = 1;
+f = frame([me], me);
+ok(near(f.rects[1][3], 2) && near(f.rects[1][4], 1), 'upright, nearly dead: a small pill, not a blob');
 send('hbarVertical', false); send('hbarWho', 'self');
+f = frame([me], me);
+ok(window.__mmcBarDots(me) === null, 'flat bar: the reload dots stay where the game puts them');
 f = frame([me, cow], me);
 ok(near(f.rects[0][2], 209) && near(f.rects[2][2], 109) && f.rects[2][3] === 17, 'Only Mine: yours changes, the cow keeps the game\'s bar');
 send('hbarWho', 'players');
@@ -116,6 +124,19 @@ window[Symbol.for('mmc.visualsShown')] = true;
 send('hbarOn', false);
 f = frame([me], me);
 ok(f.rects[0][2] === 109 && near(f.rects[1][3], 8), 'off again: the game\'s own bar');
+
+// your reload dots (fx patch) are drawn where __mmcBarDots says
+{
+  const FX = GAME + 'function ue(a,b,c,A,d,e){if(A=A||R,A===R){R.circle(a,b,c)}}var R;' +
+    'function fl(Fl,dt,A,camX,camY,P){Fl.update(dt,A,camX,camY);for(var i=0;i<P.length;++i)if(p=P[i],p.visible&&p.chatCountdown>0)p.x=1}';
+  const rf = patchBundle(FX, { fx: true, reloadDots: true });
+  ok(rf.applied.fx, 'fx patch found in the stand-in');
+  const w = { __mmcSelf: { sid: 5, alive: true, weapons: [0], reloads: {}, weaponIndex: 0, buildIndex: -1, reloadAt: 0 }, __mmcBarDots: (p) => (p.sid === 5 ? { x: 571.5, y: 291.5 } : null) };
+  new Function('window', 'addEventListener', 'performance', rf.text.slice(0, rf.text.indexOf('})();') + 5))(w, () => {}, { now: () => 0 });
+  const got = [];
+  w.__mmcDotsDraw({}, (x, y, r) => got.push([x, y, r]), { sid: 5 }, 500, 469);
+  ok(got.length === 1 && near(got[0][0], 571.5 - 12) && near(got[0][1], 291.5 - 10), 'reload dots drawn above the upright bar ' + JSON.stringify(got));
+}
 
 // a bad config value never breaks the game's frame
 send('hbarOn', true); send('hbarLength', 'x');

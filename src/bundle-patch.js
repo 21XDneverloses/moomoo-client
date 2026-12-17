@@ -110,7 +110,7 @@ function preamble(o, applied) {
     s += 'window.__mmcFxHooked=true;window.__mmcRel=' + (o.reloadDots ? 'true' : 'false') + ';window.__mmcDmg=' + (o.damageNumbers ? 'true' : 'false') + ';' +
       "addEventListener('message',function(e){var d=e.data;if(e.source!==window||!d||d.__mmc!=='cfg')return;if(d.key==='reloadDots')window.__mmcRel=!!d.value;else if(d.key==='damageNumbers')window.__mmcDmg=!!d.value;});" +
       // reload dots beside your own bar: dark while that weapon reloads
-      'window.__mmcDotsDraw=function(A,ue,p,x,y){var s=window.__mmcSelf;if(!s||!s.alive||p.sid!==s.sid)return;' +
+      'window.__mmcDotsDraw=function(A,ue,p,x,y){var s=window.__mmcSelf;if(!s||!s.alive||p.sid!==s.sid)return;var g=window.__mmcBarDots&&window.__mmcBarDots(p);if(g){x=g.x;y=g.y;}' +
       'var n=performance.now();if(window.__mmcRel&&s.weapons)for(var i=0;i<2;i++){var w=s.weapons[i];if(w==null)continue;' +
       'var left=(s.reloads[w]||0)-((w===s.weaponIndex&&s.buildIndex<0)?Math.max(0,n-s.reloadAt):0);' +
       "A.strokeStyle='#3d3f42';A.lineWidth=2;A.fillStyle=left>0?'#3d3f42':(i===0?'#3399ff':'#ff69b4');ue(x+(i===0?-12:12),y-10,5);}" +

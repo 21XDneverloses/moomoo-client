@@ -725,10 +725,20 @@ module.exports = function hudModsPage(initial) {
     const G = gd(), me = G && G.self;
     return !!(me && p.sid === me.sid);
   };
+  // Corners: the game's bar is a pill (box 17 tall with radius 8; fill 8 tall
+  // with radius 7, which its renderer narrows to fit). A fixed radius on a
+  // resized bar made thick bars boxy and thin / nearly empty ones blobby, so
+  // the corners now follow the bar's own size: always a pill, like the game's.
+  const pill = (w, h) => Math.max(0, Math.min(w, h) / 2);
+  const barDot = { p: null, x: 0, y: 0 };
   window.__mmcBarRR = function (A, p, E, kind, x, y, w, h, r) {
     let custom = false;
     try { custom = barFor(p) && !!E; } catch (e) { custom = false; }
-    if (!custom) { if (kind === 1 && barLbl.p === p) barLbl.p = null; return A.fillRoundRect(x, y, w, h, r); }
+    if (!custom) {
+      if (kind === 1 && barLbl.p === p) barLbl.p = null;
+      if (kind === 0 && barDot.p === p) barDot.p = null;
+      return A.fillRoundRect(x, y, w, h, r);
+    }
     try {
       const W0 = barNum(E.healthBarWidth, 1, 500, 50), pad = barNum(E.healthBarPad, 0, 50, 4.5), nameY = barNum(E.nameY, -500, 500, 34);
       // where the game put it: the bar's centre line and the box's top edge
@@ -740,21 +750,34 @@ module.exports = function hudModsPage(initial) {
         const sc = barNum(p.scale, 1, 500, 35);
         const py = top - sc - nameY;                                   // the unit's centre
         const side = cfg.hbarSide === 'left' ? -1 : 1;
-        const bx = cx + side * (sc + 10 + pad + th / 2);             // the bar's centre line
+        // clear of the hands and a held weapon or shield
+        const bx = cx + side * (sc + 24 + pad + th / 2);             // the bar's centre line
         const bTop = py - len / 2;
-        if (kind === 0) return A.fillRoundRect(bx - th / 2 - pad, bTop - pad, th + 2 * pad, len + 2 * pad, r);
+        if (kind === 0) {
+          // your reload dots sit just above the upright bar instead of under you
+          barDot.p = p; barDot.x = bx; barDot.y = bTop - pad - 4;
+          const bw = th + 2 * pad, bh = len + 2 * pad;
+          return A.fillRoundRect(bx - th / 2 - pad, bTop - pad, bw, bh, pill(bw, bh));
+        }
         // the label goes under the upright bar (it is too narrow to hold it)
         barLbl.p = p; barLbl.x = bx; barLbl.y = bTop + len + pad + 14;
         const fh = len * f;
-        return A.fillRoundRect(bx - th / 2, bTop + len - fh, th, fh, r);
+        return A.fillRoundRect(bx - th / 2, bTop + len - fh, th, fh, pill(th, fh));
       }
-      if (kind === 0) return A.fillRoundRect(cx - len / 2 - pad, top, len + 2 * pad, th + 2 * pad, r);
+      if (kind === 0) {
+        barDot.p = null;
+        const bw = len + 2 * pad, bh = th + 2 * pad;
+        return A.fillRoundRect(cx - len / 2 - pad, top, bw, bh, pill(bw, bh));
+      }
       barLbl.p = p; barLbl.x = cx; barLbl.y = top + pad + th / 2 + 3;  // the game's label: 3 below the middle
-      return A.fillRoundRect(cx - len / 2, top + pad, len * f, th, r);
+      const fw = len * f;
+      return A.fillRoundRect(cx - len / 2, top + pad, fw, th, pill(fw, th));
     } catch (e) {
       return A.fillRoundRect(x, y, w, h, r);
     }
   };
+  // where your reload dots go for the bar just drawn (null = where the game's bar is)
+  window.__mmcBarDots = function (p) { return barDot.p && barDot.p === p ? barDot : null; };
   // where the HP label goes for the bar just drawn (null = where the game puts it)
   window.__mmcBarLabel = function (p) { return barLbl.p && barLbl.p === p ? barLbl : null; };
   // how much lower your own bar now ends (game units), so the Autohit label and
