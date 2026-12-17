@@ -672,7 +672,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Client Overlays', 'Stats box, Ping / Updates and Keystrokes.', toggle('focusClientHud')),
         row('Resources', 'Food, wood, stone and gold.', toggle('focusResources')),
         row('Age Bar', 'Age text and XP bar.', toggle('focusAge')),
-        row('Item Bar', 'Your weapons and buildings at the bottom. Number keys still pick them.', toggle('focusItems'))] },
+        row('Item Bar', 'Your weapons and buildings at the bottom, with Building Slots counters on it. Number keys still pick them.', toggle('focusItems'))] },
     { id: 'wxp', name: 'Weapon XP', icon: 'sword', cats: ['hud'], desc: 'Progress of the weapon you hold to its next material.',
       key: 'weaponXp',
       options: () => [
