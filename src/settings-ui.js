@@ -400,6 +400,39 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     return c;
   }
 
+  let cursorStyleSel = null;
+  // Custom Mouse Pointer: pick a picture, shrunk to 64 px PNG before it is saved
+  function cursorPicker() {
+    const msg = el('span', { class: 'sub', style: 'margin:0 8px 0 0' }, state.cursorImage ? 'Picture set' : 'None');
+    const input = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', style: 'display:none' });
+    input.addEventListener('change', () => {
+      const f = input.files && input.files[0];
+      input.value = '';
+      if (!f) return;
+      if (f.size > 8 * 1024 * 1024) { msg.textContent = 'Too big (8 MB max)'; return; }
+      const url = URL.createObjectURL(f), im = new Image();
+      im.onload = () => {
+        URL.revokeObjectURL(url);
+        const k = 64 / Math.max(im.naturalWidth, im.naturalHeight, 1);
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+        const g = c.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(im, 0, 0, c.width, c.height);
+        const data = c.toDataURL('image/png');
+        if (data.length > 60000) { msg.textContent = 'Too detailed, try another'; return; }
+        set('cursorImage', data);
+        if (state.cursorStyle !== 'image') { set('cursorStyle', 'image'); if (cursorStyleSel) cursorStyleSel.value = 'image'; }
+        msg.textContent = 'Picture set';
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); msg.textContent = 'Not a picture'; };
+      im.src = url;
+    });
+    const pick = el('button', { class: 'btn', onclick: () => input.click() }, 'Choose…');
+    const clear = el('button', { class: 'btn', style: 'margin-left:6px', onclick: () => { set('cursorImage', ''); msg.textContent = 'None'; } }, 'Clear');
+    return el('div', { style: 'display:flex;align-items:center' }, msg, pick, clear, input);
+  }
+
   // Number slider with ◀ / ▶ steps; sends the value live while dragging.
   function slider(key, min, max, step, fmt = (v) => String(v), after) {
     const num = el('div', { class: 'num' });
@@ -762,6 +795,17 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Resources', 'Trees, bushes, cacti, stone and gold.', toggle('hbRes')), row('Resource Colour', '', colorPick('hbResColor', '#ffffff')),
         row('Animals & Bosses', '', toggle('hbAi')), row('Animal Colour', '', colorPick('hbAiColor', '#ffd84a')),
         row('Resources & Animals Opacity', '', slider('hbResOpacity', 5, 100, 5, (v) => v + '%'))] },
+    { id: 'hitrange', name: 'Weapon Hit Range', icon: 'sword', cats: ['combat', 'visual'], desc: 'The swing arc of the melee weapon you hold: what it can reach.',
+      key: 'hitRange',
+      options: () => [
+        el('div', { class: 'info' }, 'From the game\'s own hit check: a target is hit when its edge touches the line and its centre is within 69° each side of where you aim. The game reaches players further than buildings, so there are two lines: solid for players, dashed for buildings and resources. The Wooden Shield can\'t hit. Nothing while you hold a building. Only changes what you see.'),
+        row('Show', 'Both = solid line for players, dashed for buildings and resources.', choice('hrMode', [['both', 'Both'], ['players', 'Players'], ['objects', 'Buildings & Resources']])),
+        row('Me', 'Follows your mouse, like your aim.', toggle('hrSelf')), row('My Colour', '', colorPick('hrSelfColor', '#ffffff')),
+        row('Enemies', 'The weapon each enemy on screen holds, where they face. Tribe members are left out.', toggle('hrEnemy')), row('Enemy Colour', '', colorPick('hrEnemyColor', '#eb4d3d')),
+        row('Outline What You Can Hit', 'Circles every tree, rock, building, animal and enemy your swing would hit right now, by the game\'s own rule. A tree counts as a circle through its points, so you can hit it in the gaps between them too.', toggle('hrMark')),
+        row('My Swing Arc', 'Turn off to see only the circles: nothing is drawn until something is close enough and you are aimed at it.', toggle('hrSelfArc')),
+        row('Ranged Weapons', 'Bows, crossbows and the musket: a dashed line as far as their shot flies.', toggle('hrRanged')),
+        row('Opacity', '', slider('hrOpacity', 5, 100, 5, (v) => v + '%'))] },
     { id: 'river', name: 'River Reflections', icon: 'river', cats: ['visual'], desc: 'Animated cloud reflections on the water.',
       key: 'riverReflections',
       options: () => [
@@ -785,6 +829,24 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       value: () => (Number(state.vignette) > 0 ? Math.round(Number(state.vignette) * 100) + '%' : 'Off'),
       options: () => [
         row('Strength', 'How dark the screen edges get. 0 = off. Applies right away.', slider('vignette', 0, 1, 0.05, (v) => (v > 0 ? Math.round(v * 100) + '%' : 'Off')))] },
+    { id: 'cursor', name: 'Custom Mouse Pointer', icon: 'cursor', cats: ['visual'], desc: 'Crosshair, dot, ring or your own picture.',
+      key: 'cursorOn',
+      options: () => [
+        el('div', { class: 'info' }, 'Only the picture of the pointer changes: where you aim and click is the same. Buttons keep their hand pointer.'),
+        row('Style', '', cursorStyleSel = choice('cursorStyle', [['crosshair', 'Crosshair'], ['cross', 'Cross'], ['dot', 'Dot'], ['ring', 'Ring'], ['ringdot', 'Ring + Dot'], ['arrow', 'Arrow'], ['image', 'My Picture']])),
+        row('Colour', 'Not used for My Picture.', colorPick('cursorColor', '#ffffff')),
+        row('Size', '', slider('cursorSize', 8, 64, 2, (v) => v + ' px')),
+        row('Outline', 'A dark edge so it shows on snow and sand.', toggle('cursorOutline')),
+        row('My Picture', 'A PNG, JPG, GIF or WebP; it is shrunk to 64 px and kept in your settings.', cursorPicker()),
+        row('Click Point', 'For My Picture: where the click lands.', choice('cursorHotspot', [['center', 'Centre'], ['tip', 'Top Left']])),
+        row('Also On Menus', 'Off = only in a match.', toggle('cursorMenus'))] },
+    { id: 'chatcolors', name: 'Custom Chat Colours', icon: 'people', cats: ['visual'], desc: 'Chat bubble text in your colours.',
+      key: 'chatColors',
+      options: () => [
+        el('div', { class: 'info' }, 'Changes the text colour of chat bubbles over players, by who said it (tribe from the server\'s clan list). Drawn by the game itself, so it needs the in-canvas labels (on unless Plain Mode is on). Only you see it.'),
+        row('My Messages', '', colorPick('chatSelfColor', '#7ee559')),
+        row('Tribe', '', colorPick('chatTribeColor', '#5a9fd4')),
+        row('Everyone Else', '', colorPick('chatOtherColor', '#ffffff'))] },
     { id: 'menu', name: 'Custom Main Menu', icon: 'home', cats: ['visual'], desc: 'The main menu in the MooMoo Client look.',
       key: 'customMenu' },
     { id: 'zoom', name: 'Zoom', icon: 'zoom', cats: ['visual'], desc: 'Bigger or smaller menus, chat, shop and overlays.',

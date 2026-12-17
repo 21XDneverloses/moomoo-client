@@ -44,11 +44,20 @@ const NEW = ['structAnim', 'spinMills', 'spinMillsSpeed', 'spinSpikes', 'spinSpi
   'mapKeyMode', 'mapSize', 'mapBuild', 'mapBuildHide',
   'hurtFlash', 'hurtStyle', 'hurtColor', 'hurtStrength', 'hurtSize', 'hurtDuration', 'hurtScale', 'hurtMin', 'hurtLow', 'hurtLowPct',
   'motionBlur', 'motionBlurAmount', 'motionBlurQuality', 'motionBlurMax', 'motionBlurSelf', 'motionBlurOthers', 'motionBlurSwing', 'motionBlurObjects', 'motionBlurShots', 'motionBlurScenery'];
+NEW.push('cursorOn', 'cursorStyle', 'cursorColor', 'cursorSize', 'cursorOutline', 'cursorMenus', 'cursorImage', 'cursorHotspot',
+  'hitRange', 'hrSelf', 'hrEnemy', 'hrRanged', 'hrMark', 'hrSelfArc', 'hrMode', 'hrSelfColor', 'hrEnemyColor', 'hrOpacity', 'chatColors', 'chatSelfColor', 'chatTribeColor', 'chatOtherColor');
 for (const k of NEW) ok(valid(k, DEFAULTS[k]), 'default of ' + k + ' (' + JSON.stringify(DEFAULTS[k]) + ') fails its own check, so it would not save');
 // off by default: every module, and every part that shows what the game doesn't
 for (const k of ['structAnim', 'weaponXp', 'buildCounts', 'ownRings', 'hitboxes', 'hbEnemy', 'turretHatBar', 'turretDots', 'mapDetail', 'mapBosses', 'mapGold', 'mapTrees', 'mapRocks', 'mapBushes', 'mapCacti', 'mapExpand', 'hurtFlash', 'motionBlur'])
   ok(DEFAULTS[k] === false, k + ' must start off');
 ok(DEFAULTS.ownFilter === 'self', 'Ownership Rings start at Self Only');
+// 1.0.37: Custom Mouse Pointer, Weapon Hit Range, Custom Chat Colours start off
+for (const k of ['cursorOn', 'hitRange', 'hrEnemy', 'chatColors']) ok(DEFAULTS[k] === false, k + ' must start off');
+ok(valid('cursorImage', 'data:image/png;base64,iVBORw0KGgo='), 'a PNG picture is a valid pointer');
+ok(!valid('cursorImage', 'data:image/svg+xml;base64,PHN2Zz4='), 'pointer picture: only PNG data (the panel converts)');
+ok(!valid('cursorImage', 'https://example.com/a.png'), 'pointer picture: never a web address');
+ok(!valid('cursorImage', 'data:image/png;base64,' + 'A'.repeat(60001)), 'pointer picture: size limit');
+ok(!valid('cursorSize', 65), 'pointer size: 64 px max (the browser ignores bigger cursors)');
 // bad values are refused
 ok(!valid('bcHide', 'walls;rm'), 'bcHide refuses anything but names and commas');
 ok(!valid('spinMillsSpeed', 9), 'speed above 5x refused');
