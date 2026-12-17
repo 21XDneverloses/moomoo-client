@@ -338,6 +338,13 @@ const DEFAULTS = {
   // Custom Chat Colours (bundle-patch.js 'chatColor' + hudmods.js, live)
   chatColors: false,
   chatSelfColor: '#7ee559', chatTribeColor: '#5a9fd4', chatOtherColor: '#ffffff',
+  // 1.0.39: Health Bar Size (bundle-patch.js 'bars' + hudmods.js, live)
+  hbarOn: false,
+  hbarLength: 100,          // % of the game's length
+  hbarThick: 100,           // % of the game's thickness
+  hbarVertical: false,      // upright beside the unit, empties from the top down
+  hbarSide: 'right',        // 'right' | 'left' (upright bar)
+  hbarWho: 'all',           // 'all' (players + mobs) | 'players' | 'self'
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };
@@ -485,7 +492,7 @@ function patchGameScript(url, text) {
     const { patchBundle } = require('./bundle-patch');
     const { MOTION_KEYS } = require('./motionblur');
     hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, chatColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
-      world: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
+      world: canvasFx, bars: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
       spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed,
       motion: !!config.motionBlur, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) });
     patchedBundles.set(url, hit);
@@ -1209,6 +1216,12 @@ const PANEL_KEYS = {
   chatSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   chatTribeColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   chatOtherColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  hbarOn: { type: 'boolean' },
+  hbarLength: { type: 'number', min: 50, max: 300, int: true },
+  hbarThick: { type: 'number', min: 50, max: 400, int: true },
+  hbarVertical: { type: 'boolean' },
+  hbarSide: { type: 'string', values: ['right', 'left'] },
+  hbarWho: { type: 'string', values: ['all', 'players', 'self'] },
 };
 // HUD editor positions: only known shapes of plain numbers are kept.
 function cleanLayout(v) {
