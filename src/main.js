@@ -338,6 +338,9 @@ const DEFAULTS = {
   // Custom Chat Colours (bundle-patch.js 'chatColor' + hudmods.js, live)
   chatColors: false,
   chatSelfColor: '#7ee559', chatTribeColor: '#5a9fd4', chatOtherColor: '#ffffff',
+  // Custom Name Colours (bundle-patch.js 'nameColor' + hudmods.js, live)
+  nameColors: false,
+  nameSelfColor: '#ffffff', nameTeamColor: '#7ee559', nameEnemyColor: '#ff6b6b',
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };
@@ -484,7 +487,7 @@ function patchGameScript(url, text) {
     const canvasFx = config.visualsOn !== false;
     const { patchBundle } = require('./bundle-patch');
     const { MOTION_KEYS } = require('./motionblur');
-    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, chatColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
+    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, chatColor: canvasFx, nameColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
       world: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
       spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed,
       motion: !!config.motionBlur, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) });
@@ -1209,6 +1212,10 @@ const PANEL_KEYS = {
   chatSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   chatTribeColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   chatOtherColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  nameColors: { type: 'boolean' },
+  nameSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  nameTeamColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  nameEnemyColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
 };
 // HUD editor positions: only known shapes of plain numbers are kept.
 function cleanLayout(v) {

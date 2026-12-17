@@ -872,6 +872,13 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('My Messages', '', colorPick('chatSelfColor', '#7ee559')),
         row('Tribe', '', colorPick('chatTribeColor', '#5a9fd4')),
         row('Everyone Else', '', colorPick('chatOtherColor', '#ffffff'))] },
+    { id: 'namecolors', name: 'Custom Name Colours', icon: 'people', cats: ['visual'], desc: 'Player names in your colours.',
+      key: 'nameColors',
+      options: () => [
+        el('div', { class: 'info' }, 'Changes the colour of the names over players: yours, your tribe\'s (from the server\'s clan list) and everyone else\'s. Animal names stay as they are. Drawn by the game itself, so it needs the in-canvas labels (on unless Plain Mode is on). Only you see it.'),
+        row('My Name', '', colorPick('nameSelfColor', '#ffffff')),
+        row('Team', 'Players in your tribe.', colorPick('nameTeamColor', '#7ee559')),
+        row('Enemies', 'Everyone else.', colorPick('nameEnemyColor', '#ff6b6b'))] },
     { id: 'menu', name: 'Custom Main Menu', icon: 'home', cats: ['visual'], desc: 'The main menu in the MooMoo Client look.',
       key: 'customMenu' },
     { id: 'zoom', name: 'Zoom', icon: 'zoom', cats: ['visual'], desc: 'Bigger or smaller menus, chat, shop and overlays.',

@@ -47,6 +47,13 @@
 //          text colour by who said it. Off = the game's own renderer, as is.
 //          Applied with the canvas labels (hp / fx); only if that call is
 //          found exactly once.
+//  nameColor  Custom Name Colours (1.0.39): the game draws a player's name
+//          as one part of a label, T(player.name||"", size, colour), with
+//          white (or the clan colour). That colour asks
+//          window.__mmcNameColor(player) first (hudmods.js): undefined = the
+//          game's own colour. Only the name part; the clan tag, crown and
+//          health bar are drawn as the game does. Applied with the canvas
+//          labels (hp / fx); only if the name call is found exactly once.
 //  motion  Motion Blur (1.0.31, its own setting, default off, restart to
 //          switch on): the MoomooVisuals per-sprite blur in the game's own
 //          WebGL renderer, see motionblur.js. Only changes how sprites are
@@ -148,9 +155,9 @@ function preamble(o, applied) {
   return s + '})();\n';
 }
 
-// o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names, chatColor, shots, spin (+ the spin settings), motion (+ the motionBlur* settings) } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat, shots, spin} }
+// o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names, chatColor, nameColor, shots, spin (+ the spin settings), motion (+ the motionBlur* settings) } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat, shots, spin} }
 function patchBundle(text, o) {
-  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, shots: false, spin: false, world: false, motion: false };
+  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, shots: false, spin: false, world: false, motion: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -235,6 +242,18 @@ function patchBundle(text, o) {
       const [full, r, p] = m[0];
       edits.push([m[0].index, full.length, '(window.__mmcChatText?window.__mmcChatText(' + r + ',' + p + '):' + r + ').text(' + p + '.chatMessage,']);
       applied.chatColor = true;
+    }
+  }
+  if (o.nameColor) {
+    const m = [...text.matchAll(NAMES)];
+    if (m.length === 1) {
+      const p = m[0][1], start = m[0].index, win = text.slice(start, start + 900);
+      const call = [...win.matchAll(new RegExp('[\\w$]+\\(' + p + '\\.name\\|\\|"",[\\w$]+,([\\w$]+)\\)', 'g'))];
+      if (call.length === 1) {
+        const c = call[0][1], at = start + call[0].index + call[0][0].length - 1 - c.length;
+        edits.push([at, c.length, '(window.__mmcNameColor&&window.__mmcNameColor(' + p + ')||' + c + ')']);
+        applied.nameColor = true;
+      }
     }
   }
   if (o.shots) {

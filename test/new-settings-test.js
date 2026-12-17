@@ -32,6 +32,28 @@ const twice = patchBundle(game + 'function b(B,q){B.text(q.chatMessage,0,0,32)}'
 ok(!twice.applied.chatColor, 'two matches: not patched (unsure which is the bubble)');
 ok(!patchBundle(game, {}).applied.chatColor, 'not asked: not patched');
 
+// ---- name colour patch (same shape as the game's label code) ----
+const lab = 'var healthBarWidth=1;function drawName(p,y,Do){const d=Lr(p.team,p==y&&eu()?null:p.clan);if(d.text!=""||(p.name||"")!=""){const S=30,b=!1,g=b?"#0f0":"#fff",k=[],T=function(M,O,ee){M&&k.push({text:M,size:O,color:ee})};d.text&&(T(d.before,S,g)),T(p.name||"",S,g);Do.label(k)}}function Lr(){return{text:"",before:""}}function eu(){return!1}';
+const nc = patchBundle(lab, { nameColor: true, names: true });
+ok(nc.applied.nameColor && nc.applied.names, 'name colour patch found (with the Focus Mode name patch)');
+const tmp2 = path.join(require('os').tmpdir(), 'mmc-name-' + process.pid + '.js');
+require('fs').writeFileSync(tmp2, nc.text);
+ok(require('child_process').spawnSync(process.execPath, ['--check', tmp2]).status === 0, 'patched name code still parses');
+require('fs').unlinkSync(tmp2);
+const drawName = (hook) => {
+  let got = null;
+  const w = { __mmcNameColor: hook };
+  new Function('window', 'out', nc.text.slice(nc.text.indexOf('var healthBarWidth')) + ';drawName({name:"bob",sid:2},{sid:1},{label(k){out(k)}});')(w, (k) => { got = k; });
+  return got;
+};
+let k = drawName(undefined);
+ok(k && k.length === 1 && k[0].text === 'bob' && k[0].color === '#fff', 'no hook: name drawn in the game\'s colour');
+k = drawName(() => undefined);
+ok(k[0].color === '#fff', 'hook says nothing: the game\'s colour');
+k = drawName((p) => (p.name === 'bob' ? '#ff6b6b' : undefined));
+ok(k[0].text === 'bob' && k[0].color === '#ff6b6b', 'hook: same name, new colour');
+ok(!patchBundle(lab, {}).applied.nameColor, 'name colour not asked: not patched');
+
 // ---- Custom Mouse Pointer ----
 const listeners = [];
 const mkctx = () => new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; } });

@@ -417,6 +417,19 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   window.__mmcChatText(rend, foe).text('yo', 1, 2, 32);
   ok(rend.got[4].color === '#abcdef', 'chat colours: someone else\'s in Everyone Else\'s colour (no options from the game is fine)');
   send('chatColors', false);
+  // ---- Custom Name Colours ----
+  const pl = (o) => Object.assign({ isPlayer: true }, o);
+  ok(window.__mmcNameColor(pl(gMe)) === undefined, 'name colours off: the game\'s own colour');
+  send('nameColors', true); send('nameSelfColor', '#112233'); send('nameTeamColor', '#445566'); send('nameEnemyColor', '#abcdef');
+  ok(window.__mmcNameColor(pl(gMe)) === '#112233', 'name colours: my name in My Name colour');
+  ok(window.__mmcNameColor(pl(foe)) === '#abcdef', 'name colours: someone else in Enemies colour');
+  const oldTeam = G.selfTeam; run(H.team, ['T1', 1]);
+  ok(window.__mmcNameColor(pl(Object.assign({}, foe, { team: 'T1' }))) === '#445566', 'name colours: same team in Team colour');
+  run(H.team, [oldTeam == null ? null : oldTeam, oldTeam == null ? 0 : 1]);
+  ok(window.__mmcNameColor({ sid: 99, name: 'Cow' }) === undefined, 'name colours: animals keep the game\'s colour');
+  send('nameEnemyColor', 'red;x');
+  ok(window.__mmcNameColor(pl(foe)) === '#abcdef' || window.__mmcNameColor(pl(foe)) === undefined, 'name colours: a bad colour is never used');
+  send('nameColors', false);
   send('turretHatBar', true); send('turretHatStyle', 'bar');
   update(ME, 1000, 1000, 0, 0, null, 53);
   G.self.hatShotAt = performance.now() - 1250;
