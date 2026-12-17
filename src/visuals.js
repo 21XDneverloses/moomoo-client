@@ -474,7 +474,9 @@ module.exports = function visualsPage(initial) {
       }
       canvas.style.display = '';
       const w = innerWidth, h = innerHeight, dpr = devicePixelRatio || 1;
-      const key = (cfg.aimLine ? Math.round(Math.atan2(py - h / 2, px - w / 2) * 100) : '') + '|' + (cfg.autohitLabel ? +autoHit : '') + '|' + w + 'x' + h;
+      // your health bar can be thicker (Health Bar Size, hudmods.js): the label moves down with it
+      const drop = cfg.autohitLabel && typeof window.__mmcBarDrop === 'function' ? (+window.__mmcBarDrop() || 0) : 0;
+      const key = (cfg.aimLine ? Math.round(Math.atan2(py - h / 2, px - w / 2) * 100) : '') + '|' + (cfg.autohitLabel ? +autoHit : '') + '|' + w + 'x' + h + '|' + drop;
       if (key === lastKey) return;
       lastKey = key;
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -495,7 +497,7 @@ module.exports = function visualsPage(initial) {
         ctx.font = (16 * scale) + "px 'Hammersmith One', sans-serif";
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillStyle = autoHit ? '#ff0000' : '#000';
-        ctx.fillText('Autohit', cx, cy + 100 * scale);
+        ctx.fillText('Autohit', cx, cy + (100 + drop) * scale);
       }
     };
     const hooks = window[Symbol.for('mmc.frameHooks')] || (window[Symbol.for('mmc.frameHooks')] = new Set());
