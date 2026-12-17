@@ -38,7 +38,7 @@ module.exports = function focusPage(initial) {
     focusResources: ['#resDisplay', '#foodDisplay', '#woodDisplay', '#stoneDisplay', '#scoreDisplay'],
     focusMinimap: ['#mapDisplay', '#mmc-minimap'],
     focusAge: ['#ageText', '#ageBarContainer', '#ageBar'],
-    focusItems: ['#actionBar'],
+    focusItems: ['#actionBar', '#mmc-bc-badges'],   // + Building Slots' hotbar counters (hudmods.js)
     focusNetStats: ['#pingDisplay', '#fpsDisplay', '#cpsDisplay'],
     focusClientHud: ['#mmc-stats', '#mmc-net-hud', '#mmks', '.mmks-w', '#mmc-wxp', '#mmc-builds'],
     focusNotices: ['#noticationDisplay'],
