@@ -122,7 +122,7 @@ module.exports = function gameDataPage(initial) {
     const hurt = { at: -1e9, amount: 0, count: 0 };
     // hats you own (bought or worn), from the shop update: updateStore(equip, id, isAccessory)
     const ownedHats = new Set();
-    const wxp = { xp: {}, hitAt: -1e9, hitWeapon: -1, shotAt: -1e9, res: {}, passive: 0, passiveAt: -1e9, lastGold: null, killAt: -1e9, pend: [] };
+    const wxp = { xp: {}, hitAt: -1e9, hitWeapon: -1, shotAt: -1e9, res: {}, passive: 0, passiveAt: -1e9, lastGold: null, killAt: -1e9, pend: [], tier: {} };
     let selfTeam = null, mates = null;
     let stopped = false, player = null, camera = null;
     let lastFrame = performance.now(), frameId, packets = 0, errors = 0;
@@ -189,7 +189,7 @@ module.exports = function gameDataPage(initial) {
       if (kind === 'config' && a && Array.isArray(a.animals)) {
         players.clear(); animals.clear(); animalKinds.clear(); floating.length = 0;
         objects.clear(); tribe.clear(); bosses.clear(); ownedHats.clear(); for (const k in itemCounts) delete itemCounts[k];
-        wxp.xp = {}; wxp.res = {}; wxp.lastGold = null; wxp.passive = 0; wxp.killAt = -1e9; wxp.pend = []; selfTeam = null; mates = null;
+        wxp.xp = {}; wxp.res = {}; wxp.lastGold = null; wxp.passive = 0; wxp.killAt = -1e9; wxp.pend = []; wxp.tier = {}; selfTeam = null; mates = null;
         player = null; camera = null;
         for (const kind of a.animals) if (kind) animalKinds.set(kind.id, kind);
       } else if (kind === 'spawn' && Array.isArray(a) && a.length >= 10) {
@@ -198,7 +198,7 @@ module.exports = function gameDataPage(initial) {
         players.set(entity.sid, entity);
         if (b) {
           player = entity; camera = { x: entity.x, y: entity.y }; window.__mmcSelfSid = entity.sid; window.__mmcSelf = entity;
-          wxp.xp = {}; wxp.res = {}; wxp.hitAt = wxp.shotAt = wxp.killAt = -1e9; wxp.lastGold = null; wxp.pend = []; entity.team = selfTeam;
+          wxp.xp = {}; wxp.res = {}; wxp.hitAt = wxp.shotAt = wxp.killAt = -1e9; wxp.lastGold = null; wxp.pend = []; wxp.tier = {}; entity.team = selfTeam; xpLog('spawn (estimate reset)');
         }
       } else if (kind === 'move' && Array.isArray(a) && Array.isArray(b)) {
         for (let i = 0; i + 3 < a.length; i += 4) {
@@ -244,7 +244,7 @@ module.exports = function gameDataPage(initial) {
       } else if (kind === 'property' && player && a === 'kills' && Number.isFinite(b)) {
         // the kill reward (gold) comes right before the kill count and gives no XP
         const g = wxp.lastGold;
-        if (g && now - g.at < 150 && wxp.xp[g.weapon]) wxp.xp[g.weapon] = Math.max(0, wxp.xp[g.weapon] - g.amount);
+        if (g && now - g.at < 150) dropXp(g.weapon, g.amount, 'player-kill-gold');
         wxp.lastGold = null;
       } else if (kind === 'animals' && Array.isArray(a)) {
         for (let i = 0; i + 7 < a.length; i += 8) {
@@ -372,10 +372,10 @@ module.exports = function gameDataPage(initial) {
         // bow / crossbow / musket in hand: only an animal's kill drop counts
         // (see RANGED above). The drop and the damage number arrive in the
         // same tick (a few ms apart), in either order, so a rise waits up to 100 ms for it.
-        if (now - wxp.killAt < 100) wxp.xp[weapon] = (wxp.xp[weapon] || 0) + gain;
+        if (now - wxp.killAt < 100) addXp(weapon, gain, a, 'ranged-animal-kill');
         else {
           wxp.pend = wxp.pend.filter((p) => now - p.at < 100);
-          wxp.pend.push({ at: now, amount: gain, weapon, gold: a === 'points' });
+          wxp.pend.push({ at: now, amount: gain, weapon, res: a, gold: a === 'points' });
         }
         return;
       }
@@ -392,11 +392,11 @@ module.exports = function gameDataPage(initial) {
         const sameAsTick = (wxp.passive > 0 && Math.abs(gain - wxp.passive) < 0.01) || (pps > 0 && Math.abs(gain - pps) < 0.01);
         const onBeat = now - wxp.passiveAt > 850 && now - wxp.passiveAt < 1300;
         if ((!hit && !shot) || (sameAsTick && (onBeat || !nearGold(hit))) || (hit && !nearGold(true) && !(shot && nearGold(false))) || (!hit && shot && !nearGold(false))) {
-          wxp.passive = gain; wxp.passiveAt = now; return;
+          wxp.passive = gain; wxp.passiveAt = now; if (hit || shot) xpLog("skip +" + Math.round(gain * 10) / 10 + " G w" + weapon + " passive (hit=" + (hit ? 1 : 0) + " shot=" + (shot ? 1 : 0) + " pps=" + pps + ")"); return;
         }
         wxp.lastGold = { at: now, amount: gain, weapon };
       }
-      wxp.xp[weapon] = (wxp.xp[weapon] || 0) + gain;
+      addXp(weapon, gain, a, melee ? 'melee-hit' : now - wxp.shotAt < 1500 ? 'after-shot' : 'no-hit');
     }
     // A damage number the server sent you (showText, positive = damage you
     // dealt). At an animal whose last health it takes to 0, it is your
@@ -416,11 +416,11 @@ module.exports = function gameDataPage(initial) {
       hit.health = Math.max(0, hit.health - dmg);   // two hits in one tick
       if (!kill) return;
       wxp.killAt = now;
-      for (const p of wxp.pend) if (now - p.at < 100 && !p.gold) wxp.xp[p.weapon] = (wxp.xp[p.weapon] || 0) + p.amount;
+      for (const p of wxp.pend) if (now - p.at < 100 && !p.gold) addXp(p.weapon, p.amount, p.res, 'ranged-animal-kill');
       wxp.pend = [];
       // melee: kill gold that came just before the damage number comes off
       const g = wxp.lastGold;
-      if (g && now - g.at < 100 && wxp.xp[g.weapon]) wxp.xp[g.weapon] = Math.max(0, wxp.xp[g.weapon] - g.amount);
+      if (g && now - g.at < 100) dropXp(g.weapon, g.amount, 'animal-kill-gold');
       wxp.lastGold = null;
     }
     // passive gold a second from your mills you know of (+ the Windmill Hat)
@@ -443,12 +443,33 @@ module.exports = function gameDataPage(initial) {
       if (melee) for (const p of players.values()) { const qx = p.toX != null ? p.toX : p.x, qy = p.toY != null ? p.toY : p.y; if (p !== player && p.alive && p.visible && Math.abs(qx - px) < reach && Math.abs(qy - py) < reach) return true; }
       return false;
     }
+    // Weapon XP log (diagnostics.log, lines starting 'wxp'): every gain the
+    // card counts with its reason, every amount it drops, and every time the
+    // server's tier (weaponVariant) corrects the estimate. To find what the
+    // estimate gets wrong from one real match.
+    const RES_SHORT = { food: 'F', wood: 'W', stone: 'S', points: 'G' };
+    function xpLog(line) {
+      try { if (typeof window.postMessage === 'function') window.postMessage({ __mmc: 'diag', line: 'wxp ' + line }, '*'); } catch { /* never break the game */ }
+    }
+    function addXp(weapon, amount, res, why) {
+      wxp.xp[weapon] = (wxp.xp[weapon] || 0) + amount;
+      xpLog('+' + Math.round(amount * 10) / 10 + ' ' + (RES_SHORT[res] || res) + ' w' + weapon + ' ' + why + ' =' + Math.round(wxp.xp[weapon]));
+    }
+    function dropXp(weapon, amount, why) {
+      if (!wxp.xp[weapon]) return;
+      wxp.xp[weapon] = Math.max(0, wxp.xp[weapon] - amount);
+      xpLog('-' + Math.round(amount * 10) / 10 + ' w' + weapon + ' ' + why + ' =' + Math.round(wxp.xp[weapon]));
+    }
     // weaponVariant (0 none, 1 gold, 2 diamond, 3 ruby, 4 emerald) for the held weapon
     function anchorXp(weapon, variant) {
       if (!Number.isInteger(weapon) || !Number.isInteger(variant) || variant < 0 || variant >= XP_TIERS.length) return;
       const cur = wxp.xp[weapon] || 0, lo = XP_TIERS[variant], hi = variant + 1 < XP_TIERS.length ? XP_TIERS[variant + 1] - 1 : Infinity;
-      if (cur < lo) wxp.xp[weapon] = lo;
-      else if (cur > hi) wxp.xp[weapon] = hi;
+      if (wxp.tier[weapon] !== variant) {
+        if (wxp.tier[weapon] != null) xpLog('tier w' + weapon + ' ' + wxp.tier[weapon] + '->' + variant + ' estimate=' + Math.round(cur));
+        wxp.tier[weapon] = variant;
+      }
+      if (cur < lo) { wxp.xp[weapon] = lo; xpLog('raise w' + weapon + ' ' + Math.round(cur) + '->' + lo + ' (server tier ' + variant + ')'); }
+      else if (cur > hi) { wxp.xp[weapon] = hi; xpLog('cap w' + weapon + ' ' + Math.round(cur) + '->' + hi + ' (server tier ' + variant + ')'); }
     }
     function dispatchApply(thisArg, args) {
       // The network dispatcher calls decoded handlers with an undefined receiver.

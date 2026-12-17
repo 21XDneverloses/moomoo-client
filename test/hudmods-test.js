@@ -60,6 +60,7 @@ const DEF = {
   ownRings: false, ownFilter: 'self', hitboxes: false, hbSelf: true, hbTribe: true, hbEnemy: false, hbBuild: true, hbRes: false, hbAi: true,
   turretHatBar: false, turretDots: false, mapDetail: false, mapExpand: true, mapKey: 'KeyM', mapKeyMode: 'hold', mapSize: 70, mapBuild: true, mapBuildHide: '',
 };
+const diag = []; global.postMessage = (m) => { if (m && m.__mmc === 'diag') diag.push(m.line); };
 require(path.join(__dirname, '../src/gamedata.js'))(Object.assign({}, DEF));
 require(path.join(__dirname, '../src/hudmods.js'))(Object.assign({}, DEF));
 const G = window[Symbol.for('mmc.gameData')];
@@ -287,6 +288,8 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   update(ME, 1000, 1000, 9, 0);
   update(ME, 1000, 1000, 9, 1);
   ok(bowXp() === 3000, 'server says gold bow -> at least 3,000');
+  ok(diag.some((l) => /^wxp \+100 F w9 ranged-animal-kill/.test(l)) && diag.some((l) => /^wxp -1000 w1 animal-kill-gold/.test(l)) && diag.some((l) => /^wxp raise w9 \d+->3000/.test(l)),
+    'Weapon XP log: gains, dropped kill gold and tier corrections go to diagnostics.log (' + diag.length + ' lines)');
 
   // ---- death / respawn ----
   run(H.death, []);
