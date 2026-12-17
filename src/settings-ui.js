@@ -36,6 +36,13 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   let escOpen = false;
   let menuKey = (launchCfg && launchCfg.menuKey) || 'ShiftRight';   // opens / closes the mod menu
   let binding = null;   // the Menu Key button while it waits for a key
+  // Toggle keybinds: any live on / off setting (or a module card) can get a
+  // key of its own in its options. None by default. Saved as keybinds
+  // { settingKey | 'card.<id>': KeyboardEvent.code }.
+  const BIND_LABEL = {};   // bind id -> name shown when its key is pressed
+  const BIND_AFTER = {};   // setting key -> what its switch does after flipping
+  const bindChips = [];
+  let optCard = null;      // name of the card whose options are being built
 
   // MooMoo look, laid out like a mod menu: the game's font (Hammersmith One),
   // its dark-green night grass with the grid, the game's green / red / blue /
@@ -184,6 +191,14 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     .tog.keybind { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .tog.keybind.on { background: #58a6e2; box-shadow: inset 0 -4px 0 #4489bf; }
     .tog.keybind.wait { background: #e0a23a; box-shadow: inset 0 -4px 0 #b57f24; }
+    .mini.kb { flex: 0 0 auto; width: 84px; padding: 0 6px; font-size: 12px; letter-spacing: .06em; overflow: hidden; text-overflow: ellipsis;
+      background: rgba(255,255,255,.12); box-shadow: inset 0 -4px 0 rgba(0,0,0,.2); color: #dfe8d3; }
+    .mini.kb.set { background: #58a6e2; box-shadow: inset 0 -4px 0 #4489bf; color: #fff; }
+    .mini.kb.wait { background: #e0a23a; box-shadow: inset 0 -4px 0 #b57f24; color: #fff; }
+    .kbflash { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 2147483644; pointer-events: none; opacity: 0;
+      transition: opacity .15s; padding: 7px 14px; border-radius: 9px; background: rgba(20,24,18,.82); color: #7ee559; font-size: 14px; letter-spacing: .08em; white-space: nowrap; }
+    .kbflash.off { color: #ff8a8a; }
+    .kbflash.show { opacity: 1; }
     .chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
     .chips .chip.on { background: #7ee559; box-shadow: inset 0 -3px 0 #5fbd44; }
     .info { font-size: 13px; color: #dfe8d3; background: rgba(126,229,89,.1); border-radius: 9px; padding: 9px 11px; margin: 0 0 6px; line-height: 1.35;
@@ -350,6 +365,11 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   }
 
   function row(name, sub, control, warn) {
+    // A live on / off switch gets a key chip next to it (bind a key to flip it).
+    if (control && control.bindId) {
+      if (!BIND_LABEL[control.bindId]) BIND_LABEL[control.bindId] = (optCard ? optCard + ' › ' : '') + name;
+      control = el('div', { style: 'display:flex;gap:6px;align-items:center;width:100%' }, control, bindChip(control.bindId));
+    }
     return el('div', { class: 'row' },
       el('div', {}, el('span', { class: 'name' }, name), sub ? el('span', { class: 'sub' + (warn ? ' warn' : '') }, sub) : ''),
       el('div', { class: 'ctl' }, control));
@@ -390,6 +410,9 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     b.addEventListener('click', () => { set(key, !state[key]); paint(); if (apply) needs(apply); if (after) after(); });
     paint();
     togglePainters.push(paint);
+    // Only switches that apply live can be put on a key (a key that needs a
+    // restart to do anything would look broken).
+    if (!apply) { b.bindId = key; if (after) BIND_AFTER[key] = after; }
     return b;
   }
 
@@ -653,8 +676,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     { id: 'wxp', name: 'Weapon XP', icon: 'sword', cats: ['hud'], desc: 'Progress of the weapon you hold to its next material.',
       key: 'weaponXp',
       options: () => [
-        el('div', { class: 'info' }, 'The server never sends weapon XP, so this is an estimate: it adds up the resources you gather with each weapon (that is how the game gives weapon XP) and uses the weapon\'s colour the server does send to stay in the right tier. Gold 3,000 · Diamond 7,000 · Ruby 12,000 · Emerald 30,000 (the game\'s own numbers). It starts over when you die, like the game.'),
+        el('div', { class: 'info' }, 'The server never sends weapon XP, so this is an estimate: it adds up the resources you gather with each weapon (that is how the game gives weapon XP) and uses the weapon\'s colour the server does send to stay in the right tier. Gold 3,000 · Diamond 7,000 · Ruby 12,000 · Emerald 30,000 (the game\'s own numbers). It starts over when you die, like the game. Set a Toggle Key above to show / hide it with one key while you play.'),
         row('Display', '', choice('wxpMode', [['both', 'Bar + Numbers'], ['bar', 'Progress Bar'], ['text', 'Numbers']])),
+        row('Numbers', 'XP So Far = 4,200 / 7,000. XP Still Needed = 2,800 XP to Diamond (what you have left to gather for the next material).',
+          choice('wxpNum', [['progress', 'XP So Far'], ['left', 'XP Still Needed']])),
         row('Bar Colour', '', colorPick('wxpColor', '#8bc34a')),
         note('Position', 'Move and resize it with Edit HUD Layout.')] },
     { id: 'builds', name: 'Building Slots', icon: 'stack', cats: ['hud'], desc: 'How many of each building you have placed, out of the limit.',
@@ -1001,7 +1026,12 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     const bar = el('button', { class: 'bar', onclick: () => (isToggle(m) ? flip(m) : null) });
     ui.optBar = bar;
     paintBar(bar, m);
+    optCard = m.name;
     const rows = m.options ? m.options() : [el('div', { class: 'info' }, 'This module has no other settings: the bar switches it on and off.')];
+    optCard = null;
+    if (isToggle(m) && !m.gameInput && !m.apply)
+      rows.unshift(row('Toggle Key', 'A key that turns ' + m.name + ' on and off while you play. None by default; the key no longer reaches the game. Click, then press a key (Backspace clears).',
+        el('div', { style: 'display:flex;justify-content:flex-end;width:100%' }, bindChip('card.' + m.id))));
     ui.optPane.replaceChildren(
       el('div', { class: 'ohead' },
         el('button', { class: 'back', onclick: closeOptions }, '‹  BACK'),
@@ -1059,6 +1089,87 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     paint();
     const reset = el('button', { class: 'mini', title: 'Back to ' + keyName(def), onclick: () => { binding = null; set(key, def); paint(); } }, 'Reset');
     return el('div', { style: 'display:flex;gap:6px;align-items:center;width:100%' }, b, reset);
+  }
+  // ---- Toggle keybinds ----
+  const curBinds = () => { const k = (state || launchCfg || {}).keybinds; return k && typeof k === 'object' ? k : {}; };
+  // Keys the client already uses for something else: the menu key and the
+  // zoom keys are checked first, so a toggle bound to them would never fire.
+  function keyTaken(code) {
+    const c = state || launchCfg || {};
+    if (code === menuKey) return 'the Menu Key';
+    if (c.zoomKeys !== false && (code === (c.zoomInKey || 'Equal') || code === (c.zoomOutKey || 'Minus'))) return 'a Zoom key';
+    return '';
+  }
+  function setBind(id, code) {
+    const next = {};
+    for (const [k, v] of Object.entries(curBinds())) if (k !== id && v !== code) next[k] = v;   // one key = one switch
+    if (code) next[id] = code;
+    set('keybinds', next);
+    for (const c of bindChips) c.paint();
+  }
+  // The small key chip: click, then press a key. Backspace / Delete clears it, Escape cancels.
+  function bindChip(id) {
+    const b = el('button', { class: 'mini kb', title: 'Key that turns this on / off in the game: click, then press a key. Backspace or Delete = no key. Escape cancels.' });
+    let note = '';
+    const paint = () => {
+      const code = curBinds()[id];
+      b.textContent = binding === b ? 'PRESS…' : note || (code ? keyName(code).toUpperCase() : '+ KEY');
+      b.classList.toggle('set', !!code && binding !== b && !note);
+      b.classList.toggle('wait', binding === b);
+    };
+    b.addEventListener('click', () => { note = ''; binding = binding === b ? null : b; for (const c of bindChips) c.paint(); });
+    b.paint = paint;
+    b.onKey = (code) => {
+      const taken = keyTaken(code);
+      if (taken) { note = 'IN USE'; b.title = keyName(code) + ' is ' + taken + '.'; paint(); setTimeout(() => { note = ''; paint(); }, 1500); return; }
+      setBind(id, code);
+    };
+    b.onClear = () => setBind(id, null);
+    bindChips.push(b);
+    paint();
+    return b;
+  }
+  // Labels of switches whose options haven't been opened yet (for the flash).
+  let labelsHarvested = false;
+  function bindLabel(id) {
+    if (id.startsWith('card.')) { const m = MODS.find((x) => 'card.' + x.id === id); return m ? m.name : id; }
+    const card = MODS.find((x) => x.key === id);
+    if (card) return card.name;
+    if (!BIND_LABEL[id] && !labelsHarvested) {
+      labelsHarvested = true;
+      for (const m of MODS) if (m.options) { optCard = m.name; try { m.options(); } catch {} }
+      optCard = null;
+    }
+    return BIND_LABEL[id] || id;
+  }
+  // A bound key was pressed: flip that switch / card.
+  function runBind(id) {
+    ensure();
+    let on;
+    if (id.startsWith('card.')) {
+      const m = MODS.find((x) => 'card.' + x.id === id);
+      if (!m || !isToggle(m) || m.gameInput || m.apply || !avail(m)) return false;
+      flip(m);
+      on = isOn(m);
+    } else {
+      if (typeof state[id] !== 'boolean') return false;
+      set(id, !state[id]);
+      for (const p of togglePainters) p();
+      if (BIND_AFTER[id]) BIND_AFTER[id]();
+      repaintCards();
+      on = state[id];
+    }
+    flashBind(bindLabel(id) + ': ' + (on ? 'ON' : 'OFF'), on);
+    return true;
+  }
+  let flashTimer = 0;
+  function flashBind(text, on) {
+    if (!ui || !ui.kbFlash) return;
+    ui.kbFlash.textContent = text;
+    ui.kbFlash.classList.toggle('off', !on);
+    ui.kbFlash.classList.add('show');
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => ui.kbFlash.classList.remove('show'), 1100);
   }
   // Building groups as chips (lit = shown); the setting keeps the hidden ones.
   const BUILD_GROUPS = [['walls', 'Walls'], ['spikes', 'Spikes'], ['mills', 'Mills'], ['mine', 'Mine'], ['traps', 'Traps'], ['boosts', 'Boosters'],
@@ -1407,14 +1518,15 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       el('button', { class: 'x', title: 'Later', onclick: () => { toast.classList.remove('show'); toastDismissed = upd && upd.latest; } }, '×'));
     const onlineText = el('span', {});
     const online = el('div', { class: 'online' }, el('i', {}), onlineText);
-    root.append(el('style', {}, css), backdrop, escBackdrop, gear, online, toast);
+    const kbFlash = el('div', { class: 'kbflash' });
+    root.append(el('style', {}, css), backdrop, escBackdrop, gear, online, toast, kbFlash);
     const gcss = document.createElement('style');
     gcss.textContent = GAME_CSS;
     host.append(gcss);
     document.documentElement.append(host);
     paintTheme();
     return { backdrop, escBackdrop, esc, gear, online, onlineText, escNote, toast, toastText, toastBtn, gpuInfo: sp.gpuInfo, ver,
-      keyHint, profPane, profSel, navs, chips, cats, empty, gridPane, optPane, setPane, gamePane, gameMsg, pend, pendText, pendBtn, optBar: null, tab: 'mods', searchIn };
+      keyHint, kbFlash, profPane, profSel, navs, chips, cats, empty, gridPane, optPane, setPane, gamePane, gameMsg, pend, pendText, pendBtn, optBar: null, tab: 'mods', searchIn };
   }
 
   function ensure() {
@@ -1554,8 +1666,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       if (e.repeat) return;
       const b = binding;
       binding = null;
-      if (e.code !== 'Escape' && /^[A-Za-z0-9]{1,24}$/.test(e.code)) { if (b.onKey) b.onKey(e.code); else setMenuKey(e.code); }
+      if (b.onClear && (e.code === 'Backspace' || e.code === 'Delete')) b.onClear();
+      else if (e.code !== 'Escape' && /^[A-Za-z0-9]{1,24}$/.test(e.code)) { if (b.onKey) b.onKey(e.code); else setMenuKey(e.code); }
       else b.paint();
+      if (b.classList.contains('kb')) for (const c of bindChips) c.paint();
       return;
     }
     // The Menu Key (Right Shift by default) opens / closes the menu.
@@ -1578,6 +1692,15 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       return;
     }
     const open = panelOpen || escOpen;
+    // Toggle keybinds (none by default; set in each switch's options).
+    if (!open && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !PLAIN && !typingIn(e) && !gameCapturing()) {
+      const binds = curBinds();
+      for (const id in binds) {
+        if (binds[id] !== e.code) continue;
+        if (runBind(id)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+        break;
+      }
+    }
     if ((e.metaKey || e.ctrlKey) && e.key === ',') {
       e.preventDefault();
       e.stopImmediatePropagation();
