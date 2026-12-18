@@ -44,6 +44,10 @@ global.document = {
   getElementById: (id) => (id === 'mapDisplay' ? mapDisplay : els[id] || null), addEventListener() {}, fonts: null, readyState: 'complete',
 };
 const mapDisplay = mkel('canvas'); mapDisplay.id = 'mapDisplay';
+// The game's input element: it alone hears the moves that turn you.
+const gameInput = mkel('div'); gameInput.id = 'touch-controls-fullscreen'; els[gameInput.id] = gameInput;
+const inputListeners = [], inputOpts = [];
+gameInput.addEventListener = (t, fn, o) => { if (t === 'mousemove') { inputListeners.push(fn); inputOpts.push(o); } };
 global.getComputedStyle = () => ({ visibility: 'visible', display: 'block' });
 global.Path2D = class { constructor() { this.arcs = []; Path2D.all.push(this); } moveTo() {} arc(x, y, r) { this.arcs.push([x, y, r]); } rect() {} };
 Path2D.all = [];
@@ -53,6 +57,13 @@ const listenOpts = {};
 global.addEventListener = (t, fn, o) => { (listeners[t] || (listeners[t] = [])).push(fn); (listenOpts[t] || (listenOpts[t] = [])).push(o); };
 let intervals = 0; window.setInterval = () => ++intervals;
 const send = (key, value) => { for (const fn of listeners.message) fn({ source: window, data: { __mmc: 'cfg', key, value } }); };
+// A move as the browser delivers it: window capture first, then (unless a
+// listener stopped it, as Lock Aim Over Shop does) the game's input element.
+const move = (clientX, clientY, reachesGame = true) => {
+  const e = { clientX, clientY, isTrusted: true };
+  for (const fn of listeners.mousemove || []) fn(e);
+  if (reachesGame) for (const fn of inputListeners) fn(e);
+};
 
 const DEF = {
   hpMode: 'none', reloadDots: true, damageNumbers: false,
@@ -374,20 +385,27 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   ok(gl.stack === 0, 'game renderer: its save / restore stack is left balanced');
   // held structure: its hitbox where the game would place it (centre + 35 + size + offset along the aim)
   send('hbHeld', true);
-  ok((listenOpts.mousemove || []).some((o) => o && o.capture === true), 'held: aim is read in the capture phase (the game stops mousemove propagation)');
+  move(960, 540);   // first move hooks the game's input element
+  ok(inputOpts.some((o) => o && o.capture === true), 'held: aim is read on the game\'s input element in the capture phase (the game stops mousemove propagation)');
   const gMe = { sid: ME, x: 1500, y: 1700, scale: 35, visible: true, health: 100, team: null, skinIndex: 0, buildIndex: 6, dir: 0 };
-  for (const fn of listeners.mousemove || []) fn({ clientX: 960, clientY: 1080 });   // aim straight down
+  move(960, 1080);   // aim straight down
   const heldGl = () => { gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {}); return gl.calls.filter((c) => c[0] === 'circle'); };
   let hc = heldGl();
   ok(hc.some((c) => Math.abs(c[1] - 500) < 0.01 && Math.abs(c[2] - (200 + 35 + 49 - 5)) < 0.01 && c[3] === 49), 'held spikes: hitbox 79 below you (35 + 49 - 5), size 49');
   gMe.buildIndex = 15; hc = heldGl();
   ok(gl.calls.filter((c) => c[0] === 'line').length >= 8, 'held trap: dashed trigger circle');
   gMe.buildIndex = 10; gMe.lockDir = true;
-  for (const fn of listeners.mousemove || []) fn({ clientX: 1920, clientY: 540 });   // aim right, but Q-locked
+  move(1920, 540);   // aim right, but Q-locked
   hc = heldGl();
   ok(hc.some((c) => Math.abs(c[1] - 500) < 0.01 && Math.abs(c[2] - (200 + 35 + 45 + 5)) < 0.01 && c[3] === 45), 'held windmill with locked aim: stays where the aim was locked (offset +5)');
   gMe.lockDir = false; hc = heldGl();
   ok(hc.some((c) => Math.abs(c[1] - (500 + 85)) < 0.01 && Math.abs(c[2] - 200) < 0.01), 'unlocked: follows the aim again');
+  move(960, 1080, false); hc = heldGl();   // cursor over the hat shop: the game never hears it (Lock Aim)
+  ok(hc.some((c) => Math.abs(c[1] - (500 + 85)) < 0.01 && Math.abs(c[2] - 200) < 0.01), 'over the shop: preview keeps your real aim, not the cursor');
+  move(1920, 540); window.__mmcAimFake = { clientX: 960, clientY: 1080, isTrusted: false };
+  for (const fn of inputListeners) fn(window.__mmcAimFake); hc = heldGl();
+  ok(hc.some((c) => Math.abs(c[1] - (500 + 85)) < 0.01 && Math.abs(c[2] - 200) < 0.01), 'untrusted move (the game ignores it): preview ignores it too');
+  delete window.__mmcAimFake;
   gMe.buildIndex = -1; hc = heldGl();
   ok(!hc.some((c) => c[3] === 45 || c[3] === 49), 'holding a weapon: no held hitbox');
   gMe.buildIndex = 6; send('hbHeld', false); hc = heldGl();
@@ -396,7 +414,7 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   // ---- Weapon Hit Range (1.0.37) ----
   send('hbHeld', false); send('hbBuild', false); send('hbEnemy', false);
   send('hitRange', true); send('hrSelf', true); send('hrEnemy', false); send('hrRanged', false); send('hrOpacity', 60);
-  for (const fn of listeners.mousemove || []) fn({ clientX: 1920, clientY: 540 });   // aim right
+  move(1920, 540);   // aim right
   gMe.buildIndex = -1; gMe.weaponIndex = 5; gMe.lockDir = false;   // Polearm: range 142
   gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {});
   let lines = gl.calls.filter((c) => c[0] === 'line');

@@ -286,16 +286,29 @@ module.exports = function hudModsPage(initial) {
     15: 50, 16: 45, 17: 43, 18: 43, 19: 45, 20: 45, 21: 45, 22: 45 };
   const ITEM_PLACE = { 10: 5, 11: 5, 12: 5, 13: 0, 14: -15 };   // others -5
   // Your aim, as the game works it out (angle from the screen centre to the
-  // mouse, from clientX / clientY and the window size). Read only. Capture
-  // phase: the game's own canvas mousemove handler stops propagation, so a
-  // bubbling window listener would never hear a move.
-  let aimDir = null, heldDir = null;
+  // mouse, from clientX / clientY and the window size). Read only.
+  // Only moves the game itself hears count: the game reads the mouse from
+  // mousemove on #touch-controls-fullscreen alone (trusted events only), so a
+  // move over the hat shop (which blocks it, or Lock Aim stops it), a menu or
+  // a coalesced move does not turn you and must not turn the preview either.
+  // The listener sits on that element in the capture phase: it runs at the
+  // target, before the game's own handler (which stops propagation), and
+  // after every window / document listener that might stop the move.
+  const GAME_INPUT = 'touch-controls-fullscreen';
+  let aimDir = null, heldDir = null, aimEl = null;
   const readAim = (e) => {
-    if (typeof e.clientX !== 'number') return;
+    if (e.isTrusted === false || typeof e.clientX !== 'number') return;
     aimDir = Math.atan2(e.clientY - window.innerHeight / 2, e.clientX - window.innerWidth / 2);
   };
-  window.addEventListener('mousemove', readAim, { capture: true, passive: true });
-  window.addEventListener('pointermove', readAim, { capture: true, passive: true });
+  // Hook the game's input element (found on the first move, again if the game replaces it).
+  const hookAim = () => {
+    const el = document.getElementById(GAME_INPUT);
+    if (!el || el === aimEl) return;
+    if (aimEl && aimEl.removeEventListener) aimEl.removeEventListener('mousemove', readAim, true);
+    aimEl = el;
+    el.addEventListener('mousemove', readAim, { capture: true, passive: true });
+  };
+  window.addEventListener('mousemove', hookAim, { capture: true, passive: true });
   function heldSpot(p) {
     const id = p.buildIndex;
     if (!Number.isInteger(id) || !ITEM_SIZE[id]) return null;
