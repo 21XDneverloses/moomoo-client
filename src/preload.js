@@ -352,8 +352,13 @@ function pageTweaks(cfg) {
       ceiling = safeCeiling(); autoFps = Math.min(autoFps, ceiling);
       probeNote = 'match-stall@' + limit;
     } else {
-      autoFps = Math.max(AUTO_MIN, Math.round(rate * 0.75));
-      ceiling = Math.max(AUTO_MIN, Math.round(rate * 0.85));
+      // Stall Guard (fixed caps): one hitch (Windows, alt-tab, a stray GC) is
+      // not the GPU limit, so only a second stall within 20 s lowers the pace,
+      // and only a little; the cap comes back within about half a minute.
+      if (t - guardStallAt > 20000) { guardStallAt = t; calmSince = t; return; }
+      guardStallAt = t;
+      autoFps = Math.max(AUTO_MIN, Math.round(rate * 0.85));
+      ceiling = Math.max(AUTO_MIN, Math.round(rate * 0.9));
       ceilingCalmSince = t;
     }
     calmSince = t;
@@ -361,6 +366,7 @@ function pageTweaks(cfg) {
 
   let autoSince = 0;
   let pendingStall = null, lastBlockedAt = -1e9, stallsIgnored = 0;
+  let guardStallAt = -1e9;   // Stall Guard: when the last stall at a fixed cap was seen
   let lastInputBurst = 0, inputWindowStart = 0, inputWindowMoves = 0;
   // Checked once per frame from the shared move counter (no listener of its own).
   function checkInputBurst(now) {
@@ -421,11 +427,12 @@ function pageTweaks(cfg) {
       if (autoFps < ceiling && reachedRate >= autoFps * 0.8) autoFps = Math.min(ceiling, Math.round(autoFps * 1.1));
       return;
     }
-    // Stall Guard (fixed caps above 120): creep up 3% every 2 s while the
-    // rate is being reached; every 2 minutes without a freeze allow 2% more.
-    if (reachedRate >= autoFps * 0.95) autoFps = Math.min(ceiling, Math.round(autoFps * 1.03));
-    if (t - ceilingCalmSince >= 120000) {
-      ceiling = Math.min(AUTO_MAX, Math.round(ceiling * 1.02));
+    // Stall Guard (fixed caps above 120): creep up 5% every 2 s while the
+    // rate is (nearly) reached; every 5 s without a stall allow 10% more,
+    // back up to the cap.
+    if (reachedRate >= autoFps * 0.9) autoFps = Math.min(ceiling, Math.round(autoFps * 1.05));
+    if (t - ceilingCalmSince >= 5000) {
+      ceiling = Math.min(AUTO_MAX, Math.round(ceiling * 1.1));
       ceilingCalmSince = t;
     }
   }
