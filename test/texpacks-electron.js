@@ -162,6 +162,8 @@ app.whenReady().then(async () => {
   s = await lj(`mmc.tex('import', false)`);
   ok(s.active === 'out' && s.packs.find((p) => p.name === 'out').count === 3, 'Import .zip -> new pack, picked (' + (s.msg || s.error) + ')');
   s = await lj(`mmc.tex('select', 'Neon Pack')`);
+  { const l = sent.filter((x) => x[0] === 'mmc:tex-files').pop();
+    ok(s.active === 'Neon Pack' && l[2] === true && Object.keys(l[1]).length === 3, 'switching packs sends the whole new pack to the running game (no reload)'); }
   s = await lj(`mmc.tex('exportDefaults')`);
   ok(/Saved \d+ textures/.test(s.msg || '') || /Open the game once/.test(s.error || ''), 'Export Game Textures (' + (s.msg || s.error) + ')');
   // switch off: the game gets an empty set

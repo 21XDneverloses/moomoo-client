@@ -490,7 +490,10 @@ const patchedBundles = new Map();
 let directState = 'off';   // Direct to Screen: off / applied / not-found(n), logged at match-start
 const bundlePatchWanted = () => {
   if (config.plainMode) return false;
-  return config.visualsOn !== false || !!config.skipIdle || !!config.smoothNet || !!config.motionBlur || !!config.directToScreen || !!config.texturePacks;
+  // Always: the Texture Packs hooks must already be in the game's script so that
+  // turning packs on, adding a texture or switching packs works without a reload.
+  // Every other edit is still gated by its own setting (see patchGameScript).
+  return true;
 };
 const GAME_SCRIPT_PATTERNS = [
   { urlPattern: 'https://moomoo.io/assets/index-*.js*', resourceType: 'Script', requestStage: 'Response' },
