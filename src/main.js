@@ -181,6 +181,7 @@ const DEFAULTS = {
   altCap: 60,         // what F8 switches to
   bgCap: 60,          // cap while another app is focused (the game window is in the background); 0 = keep the normal cap
   hiddenCap: 30,      // cap while the game window is minimized or hidden; 0 = keep the normal cap
+  directToScreen: false, // OPT-IN (restart): the game's world canvas goes straight to the screen (desynchronized WebGL, bundle-patch.js)
   cpuSaver: true,     // the frame loop rests between game frames instead of spinning (preload.js nap)
   renderPct: 100,     // render scaling, % of the screen's full resolution
   hideGrid: true,
@@ -483,9 +484,10 @@ async function loadBlocker() {
 // normal browser. (1.0.14 used protocol.handle('https'), which re-sent EVERY
 // https request from the app process; that broke Cloudflare's check.)
 const patchedBundles = new Map();
+let directState = 'off';   // Direct to Screen: off / applied / not-found(n), logged at match-start
 const bundlePatchWanted = () => {
   if (config.plainMode) return false;
-  return config.visualsOn !== false || !!config.skipIdle || !!config.smoothNet || !!config.motionBlur;
+  return config.visualsOn !== false || !!config.skipIdle || !!config.smoothNet || !!config.motionBlur || !!config.directToScreen;
 };
 const GAME_SCRIPT_PATTERNS = [
   { urlPattern: 'https://moomoo.io/assets/index-*.js*', resourceType: 'Script', requestStage: 'Response' },
@@ -500,8 +502,10 @@ function patchGameScript(url, text) {
     hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, chatColor: canvasFx, nameColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
       world: canvasFx, bars: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
       spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed,
-      motion: !!config.motionBlur, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) });
+      direct: !!config.directToScreen, motion: !!config.motionBlur, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) });
     patchedBundles.set(url, hit);
+    directState = !config.directToScreen ? 'off' : hit.applied.direct ? 'applied' : 'not-found(' + (hit.applied.directFound ?? 'no-patch') + ')';
+    if (config.directToScreen && !hit.applied.direct) logLine(`direct-to-screen not applied: the game's WebGL setup was found ${hit.applied.directFound ?? 0} times (needs exactly 1)`);
     logLine(`hp-in-canvas ${new URL(url).pathname} ${hit.patched ? 'patched ' + JSON.stringify(hit.applied) : 'not patched (code not found or not the game script)'}`);
   }
   return hit;
@@ -1056,6 +1060,7 @@ const PANEL_KEYS = {
   bgCap: { type: 'number', min: 0, max: 2000 },
   hiddenCap: { type: 'number', min: 0, max: 2000 },
   cpuSaver: { type: 'boolean' },
+  directToScreen: { type: 'boolean' },
   renderPct: { type: 'number', min: 25, max: 100 },
   hideGrid: { type: 'boolean' },
   lightUI: { type: 'boolean' },
@@ -1327,7 +1332,7 @@ function applySetting(key, value, save = true) {
 // GPU, the always-on canvas hooks, the menu key).
 const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'keybinds', 'discordPresence', 'showOnlineCount']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
-const RESTART_KEYS = ['skipIdle', 'smoothNet', 'fpsUnlock', 'motionBlur'];
+const RESTART_KEYS = ['skipIdle', 'smoothNet', 'fpsUnlock', 'motionBlur', 'directToScreen'];
 const RELOAD_KEYS = ['visualsOn', 'renderPct', 'hideGrid'];
 const PRESETS = {
   Default: { label: 'Client Defaults', desc: 'Every setting back to how the client starts.', values: () => Object.fromEntries(PROFILE_KEYS().map((k) => [k, DEFAULTS[k]])) },
@@ -1466,7 +1471,7 @@ ipcMain.on('mmc:in-match', (_e, value) => {
   if (next !== inMatch) {
     inMatch = next;
     pushCap();
-    if (next) logLine(`match-start ${groupsLine()} fpsCap=${config.fpsCap} lobbyCap=${config.lobbyCap} altCap=${config.altCap}${usingAltCap ? ' (F8 cap in use)' : ''} refreshHz=${refreshHz()}`);
+    if (next) logLine(`match-start ${groupsLine()} fpsCap=${config.fpsCap} lobbyCap=${config.lobbyCap} altCap=${config.altCap}${usingAltCap ? ' (F8 cap in use)' : ''} refreshHz=${refreshHz()} directToScreen=${config.directToScreen ? directState : 'off'}`);
   }
 });
 ipcMain.on('mmc:fps', (_e, fps) => {

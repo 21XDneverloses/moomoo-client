@@ -919,6 +919,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Unfocused Cap', 'While another app or window has the focus (you are not playing). Saves CPU and battery. Off = keep the normal cap.', bgCapSelect('bgCap')),
         row('Minimized Cap', 'While the game window is minimized or hidden. Off = keep the normal cap.', bgCapSelect('hiddenCap')),
         row('CPU Saver', 'Rests between frames instead of drawing thousands of empty frames a second: the same FPS with far less CPU. Off = the old behaviour.', toggle('cpuSaver')),
+        row('Direct to Screen', 'Sends the game\'s picture straight to the screen, skipping the browser\'s combining step: less CPU per frame. May cause tearing. Restart to apply.', toggle('directToScreen', 'restart'), true),
         row('FPS Unlock', 'Lifts the browser engine\'s 60 Hz / screen-refresh limit. Off = normal browser frame rate. Restart to apply.', toggle('fpsUnlock', 'restart'), true),
         row('FPS In Title Bar', '', toggle('showFps'))] },
     { id: 'gpu-budget', name: 'GPU Budget', icon: 'gauge', cats: ['performance'], desc: 'How much of your graphics card No Limit may use.',

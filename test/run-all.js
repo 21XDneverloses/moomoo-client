@@ -16,6 +16,7 @@ const T = [
   ['new-settings-test.js', (out) => /all passed/.test(out)],
   ['healthbar-test.js', (out) => /all passed/.test(out)],
   ['servers-test.js', (out) => /all passed/.test(out)],
+  ['direct-test.js', (out) => /all passed/.test(out)],
 ];
 let hasJsdom = true;
 try { require.resolve('jsdom'); } catch (e) { hasJsdom = false; }

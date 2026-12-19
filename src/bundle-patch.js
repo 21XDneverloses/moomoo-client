@@ -186,8 +186,18 @@ function findBox(text, A, fillAt) {
 }
 
 // o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names, chatColor, nameColor, shots, spin (+ the spin settings), motion (+ the motionBlur* settings) } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat, shots, spin} }
+// Direct to Screen (1.0.46, opt-in, restart): the game's WebGL renderer
+// factory asks for its context with
+//   o=e.getContext("webgl",{alpha:!!t.overlay,antialias:!1,...})
+// (t = its options; t.overlay is the see-through text layer). Adding
+// desynchronized:!t.overlay makes Chromium hand the world canvas straight to
+// the screen (low-latency canvas) instead of combining it with the page
+// first. Only the game's own options object is edited: no browser function
+// is wrapped or replaced.
+const DIRECT = /([\w$]+)=([\w$]+)\.getContext\("webgl",\{(?=alpha:!!([\w$]+)\.overlay,)/g;
+
 function patchBundle(text, o) {
-  const applied = { hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, shots: false, spin: false, world: false, bars: false, motion: false };
+  const applied = { direct: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, shots: false, spin: false, world: false, bars: false, motion: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -328,6 +338,14 @@ function patchBundle(text, o) {
         applied.bars = true;
       }
     }
+  }
+  if (o.direct) {
+    // all or nothing: exactly one renderer factory
+    const m = [...text.matchAll(DIRECT)];
+    if (m.length === 1) {
+      edits.push([m[0].index + m[0][0].length, 0, 'desynchronized:!' + m[0][3] + '.overlay,']);
+      applied.direct = true;
+    } else applied.directFound = m.length;
   }
   if (o.motion) {
     const u = [...text.matchAll(UNITS)];
