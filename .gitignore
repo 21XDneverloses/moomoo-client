@@ -5,3 +5,4 @@ research/
 extras/user-perf-visuals-v3.user.js
 .DS_Store
 test/shots/
+__pycache__/
