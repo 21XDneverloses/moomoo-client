@@ -954,7 +954,7 @@ const cpuPrev = new Map();   // pid -> cumulative CPU seconds
 function sampleSys() {
   try {
     const cores = os.cpus().length || 1;
-    let app_ = 0, page = 0, gpu = 0, memKB = 0;
+    let app_ = 0, page = 0, gpu = 0, browser = 0, memKB = 0;
     const pagePid = win && !win.isDestroyed() ? win.webContents.getOSProcessId() : -1;
     const now = Date.now(), dt = sysAt ? (now - sysAt) / 1000 : 0;
     sysAt = now;
@@ -972,6 +972,7 @@ function sampleSys() {
       app_ += c; memKB += (m.memory && m.memory.workingSetSize) || 0;
       if (m.pid === pagePid) page += c;
       if (m.type === 'GPU') gpu += c;
+      if (m.type === 'Browser') browser += c;
     }
     for (const pid of cpuPrev.keys()) if (!seen.has(pid)) cpuPrev.delete(pid);
     const t = os.cpus().reduce((a, c) => { const x = c.times; a.idle += x.idle; a.all += x.user + x.nice + x.sys + x.idle + x.irq; return a; }, { idle: 0, all: 0 });
@@ -980,14 +981,14 @@ function sampleSys() {
     sysCpuPrev = t;
     let power = null;
     try { power = powerMonitor.isOnBatteryPower() ? 'battery' : 'plugged in'; } catch { /* unknown */ }
-    sys = { cores, appCores: app_ / 100, appPct: Math.round(app_ / cores), pageCores: page / 100, gpuCores: gpu / 100, sysPct,
+    sys = { cores, appCores: app_ / 100, appPct: Math.round(app_ / cores), pageCores: page / 100, gpuCores: gpu / 100, browserCores: browser / 100, sysPct,
       appMB: Math.round(memKB / 1024), freeMB: Math.round(os.freemem() / 1048576), totalMB: Math.round(os.totalmem() / 1048576), power,
       gpu: gpuSummary ? { name: gpuSummary.name, backend: gpuSummary.backend, highPerf: gpuSummary.highPerf } : null };
     if (config.statsBox && win && !win.isDestroyed()) win.webContents.send('mmc:sys', sys);
   } catch { /* never let this break the app */ }
 }
 const f2 = (v) => (v == null ? '-' : v.toFixed(2));
-const sysLine = () => (sys ? ` appCores=${f2(sys.appCores)} pageCores=${f2(sys.pageCores)} gpuCores=${f2(sys.gpuCores)} sysCpu=${sys.sysPct ?? '-'}%` +
+const sysLine = () => (sys ? ` appCores=${f2(sys.appCores)} pageCores=${f2(sys.pageCores)} gpuCores=${f2(sys.gpuCores)} browserCores=${f2(sys.browserCores)} sysCpu=${sys.sysPct ?? '-'}%` +
   ` appMB=${sys.appMB} freeMB=${sys.freeMB} power=${sys.power ? sys.power.replace(' ', '-') : '-'}` : '');
 let sysTick = 0;
 setInterval(() => { sysTick++; if (config.statsBox || sysTick % 2 === 0) sampleSys(); }, 500);

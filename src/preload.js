@@ -277,6 +277,8 @@ function pageTweaks(cfg, napSync) {
   let background = !!cfg.bgLimited, resumeAuto = 0;
   function setBackground(bg) {
     if (bg && !background && pacerMode === 'auto') resumeAuto = autoFps;
+    // Back in front: lateness seen in the background doesn't count.
+    if (!bg && background && NAP.off !== 'error') { NAP.off = ''; NAP.pauses = 0; NAP.late = 0; NAP.pauseUntil = -1e9; }
     background = bg;
   }
 
@@ -497,7 +499,12 @@ function pageTweaks(cfg, napSync) {
   // the loop doesn't rest during one.
   let napMovesAt = 0, napMovesN = 0, napFlood = false;
   const napOn = () => {
-    if (typeof napSync !== 'function' || cfg.cpuSaver === false || NAP.off) return false;
+    // Not in the background: the background cap sleeps on a timer anyway,
+    // and Windows 11 doesn't honour the app's 1 ms timer for a window that
+    // isn't in front, so rests there came back late and used up the
+    // late-rest allowance (owner's 1.0.44 log: after a few alt-tabs CPU
+    // Saver switched itself off for the whole session).
+    if (typeof napSync !== 'function' || cfg.cpuSaver === false || NAP.off || background) return false;
     const now = performance.now();
     if (now < NAP.pauseUntil) return false;
     if (now - napMovesAt >= 100) { napFlood = INPUT.moves - napMovesN > 300; napMovesAt = now; napMovesN = INPUT.moves; }
