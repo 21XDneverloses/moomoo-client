@@ -1679,6 +1679,15 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   const gameCapturing = () => !!document.querySelector('.keybindBtn.capturing');
   const gamePopupOpen = () => { const p = document.getElementById('settingsPopup'); return !!p && p.style.display === 'block'; };
   // Typing somewhere (game chat, a text box, the menu's search box)?
+  // Menu Key tap while a text box has the focus (see the keydown handler).
+  const MOD_KEY = /^(Shift|Control|Alt|Meta)(Left|Right)$/;
+  let menuTap = false;
+  // Cmd / Ctrl / Alt held with the Menu Key, not counting the Menu Key itself
+  // (a Menu Key of Right Ctrl sets ctrlKey on its own key press).
+  function otherMods(e) {
+    const own = (MOD_KEY.exec(e.code) || [])[1];
+    return (e.metaKey && own !== 'Meta') || (e.ctrlKey && own !== 'Control') || (e.altKey && own !== 'Alt');
+  }
   function typingIn(e) {
     const t = (e.composedPath && e.composedPath()[0]) || e.target;
     if (t && t.closest && t.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]')) return true;
@@ -1704,12 +1713,20 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       return;
     }
     // The Menu Key (Right Shift by default) opens / closes the menu.
-    if (menuKey && e.code === menuKey && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey &&
-        !typingIn(e) && !gameCapturing()) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (panelOpen) closeAll(); else showPanel();
-      return;
+    if (e.code !== menuKey) menuTap = false;   // another key went down: Shift+letter is typing, not a tap
+    if (menuKey && e.code === menuKey && !e.repeat && !otherMods(e) && !gameCapturing()) {
+      if (!typingIn(e)) {
+        menuTap = false;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (panelOpen) closeAll(); else showPanel();
+        return;
+      }
+      // In a text box (the name box on the main menu, chat, the menu's search):
+      // a modifier Menu Key (Shift / Ctrl / Alt / Cmd) types nothing by itself,
+      // so a tap of it alone still opens / closes the menu, on key-up.
+      // Shift + letters for capitals never counts (the letter cancels the tap).
+      if (MOD_KEY.test(menuKey)) menuTap = true;
     }
     // Zoom In / Zoom Out hotkeys (= and - by default, rebindable in the Zoom card).
     // (state is only read once the menu has been opened; until then the launch settings hold.)
@@ -1766,5 +1783,19 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     if (open && !gs) e.stopImmediatePropagation();
   }, true);
   // Key-up shouldn't reach the game either while a menu is open.
-  window.addEventListener('keyup', (e) => { if ((panelOpen && !gs) || escOpen) e.stopImmediatePropagation(); }, true);
+  window.addEventListener('keyup', (e) => {
+    if (menuTap && e.code === menuKey) {
+      menuTap = false;
+      if (!binding && !gameCapturing()) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (panelOpen) closeAll(); else showPanel();
+        return;
+      }
+    }
+    if ((panelOpen && !gs) || escOpen) e.stopImmediatePropagation();
+  }, true);
+  // A click (Shift + click selects text) or leaving the window cancels a Menu Key tap.
+  window.addEventListener('mousedown', () => { menuTap = false; }, true);
+  window.addEventListener('blur', () => { menuTap = false; });
 };
