@@ -875,6 +875,7 @@ function createWindow() {
   win.on('page-title-updated', (e) => e.preventDefault());
   // Unfocused / Minimized Cap follow the window.
   lastBg = null;
+  setWinTimer(wantWinTimer());
   for (const ev of ['focus', 'blur', 'minimize', 'restore', 'hide', 'show']) win.on(ev, onBgChange);
 
   // The game asks "are you sure you want to leave?" when the page closes.
@@ -891,7 +892,7 @@ function createWindow() {
   win.webContents.on('did-navigate', applyZoom);
   win.webContents.on('dom-ready', applyZoom);
   win.webContents.once('did-finish-load', () => readGpuInfo('game'));
-  win.on('closed', () => { win = null; matchKnown = false; presence.stop(); });
+  win.on('closed', () => { win = null; matchKnown = false; presence.stop(); setWinTimer(false); });
 
   win.webContents.on('did-navigate', (_e, url) => { logLine(`page ${url}`); updateTitle(); });
   const presenceSite = (_e, url) => { try { presence.set({ sandbox: isSandboxHost(new URL(url).hostname) }); } catch { /* ignore */ } };
@@ -1316,6 +1317,7 @@ function applySetting(key, value, save = true) {
   if (key === 'showFps') updateTitle();
   if (key === 'discordPresence') applyPresence();
   if (key === 'showOnlineCount') applyOnline();
+  if (key === 'cpuSaver' || key === 'plainMode') setWinTimer(wantWinTimer());
   return true;
 }
 
@@ -1423,6 +1425,32 @@ ipcMain.on('mmc:set', (_e, key, value) => {
 // Zoom In / Zoom Out hotkeys from the page (settings-ui.js): one step, like Cmd/Ctrl + / -.
 ipcMain.on('mmc:zoom-step', (_e, dir) => { if (dir === 1 || dir === -1) stepZoom(dir); });
 ipcMain.on('mmc:reload', () => { if (win) win.webContents.reload(); });
+// Windows rounds this app's timers to ~15.6 ms by default, so a 1-2 ms rest
+// came back 13-24 ms late and CPU Saver kept pausing itself (log from the
+// owner's Windows 11 PC, 2026-12-19). While the game window is open (and
+// CPU Saver is on) the app asks Windows for 1 ms timers, as games and
+// Chrome do (winmm timeBeginPeriod, through koffi); released when the game
+// window closes. If it can't be loaded, nothing changes: the rests keep
+// backing off on their own as before.
+let winTimer = null;
+function setWinTimer(want) {
+  if (!IS_WIN) return;
+  try {
+    if (!winTimer) {
+      const lib = require('koffi').load('winmm.dll');
+      winTimer = { on: false, begin: lib.func('uint32 __stdcall timeBeginPeriod(uint32)'), end: lib.func('uint32 __stdcall timeEndPeriod(uint32)') };
+    }
+    if (winTimer.failed || winTimer.on === !!want) return;
+    const r = (want ? winTimer.begin : winTimer.end)(1);
+    winTimer.on = !!want;
+    logLine(`win-timer ${want ? '1ms' : 'default'} result=${r}`);
+  } catch (e) {
+    winTimer = { failed: true, on: false };
+    logLine(`win-timer unavailable ${String(e && e.message).slice(0, 160)}`);
+  }
+}
+const wantWinTimer = () => !!(win && !win.isDestroyed()) && !config.plainMode && config.cpuSaver !== false;
+
 // CPU Saver (preload.js nap): the game page waits here for 1-4 ms between
 // two game frames instead of spinning through empty frames. Always answered.
 ipcMain.on('mmc:nap', (e, ms) => {
@@ -1613,7 +1641,7 @@ app.on('will-quit', () => presence.stop());
 // Make sure the app is really gone after it is asked to quit: something still
 // shutting down (a hung page, the network monitor, the ad blocker) must not
 // leave a background process behind, which also blocks the Windows installer.
-app.on('before-quit', () => { presence.stop(); online.stop(); setTimeout(() => app.exit(0), 4000).unref(); });
+app.on('before-quit', () => { setWinTimer(false); presence.stop(); online.stop(); setTimeout(() => app.exit(0), 4000).unref(); });
 
 if (process.env.MMC_TEST_CLOSE) {
   app.whenReady().then(() => setTimeout(() => app.quit(), Number(process.env.MMC_TEST_CLOSE)));

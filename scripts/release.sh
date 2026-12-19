@@ -20,6 +20,18 @@ PRIVATE=21XDneverloses/moomoo-client
 PUBLIC=21XDneverloses/moomoo-client-releases
 REL="$HOME/Games/MooMoo Client Release"
 
+# koffi (Windows 1 ms timers, see setWinTimer in src/main.js) needs its
+# Windows binary package, which npm skips on a Mac: fetch it for the build.
+KV=$(node -p "require('./node_modules/koffi/package.json').version")
+if [ ! -f node_modules/@koromix/koffi-win32-x64/package.json ] || [ "$(node -p "require('./node_modules/@koromix/koffi-win32-x64/package.json').version")" != "$KV" ]; then
+  T=$(mktemp -d)
+  (cd "$T" && npm pack "@koromix/koffi-win32-x64@$KV" >/dev/null)
+  rm -rf node_modules/@koromix/koffi-win32-x64 && mkdir -p node_modules/@koromix/koffi-win32-x64
+  tar xzf "$T"/koromix-koffi-win32-x64-*.tgz -C node_modules/@koromix/koffi-win32-x64 --strip-components=1
+  rm -rf "$T"
+fi
+test -f node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node || { echo "koffi Windows binary missing"; exit 1; }
+
 [ "$SKIP_BUILD" = 1 ] || npx electron-builder --mac --win --publish never
 node scripts/portable-yml.js
 
