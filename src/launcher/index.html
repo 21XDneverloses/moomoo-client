@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://moomoo.io; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'none'">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hammersmith+One&family=Inter:wght@400;500;600;700&display=swap">
 <title>MooMoo Client</title>
 <link rel="stylesheet" href="launcher.css">
@@ -25,6 +25,8 @@
       <svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/></svg><span>Home</span></button>
     <button class="nav" data-page="settings" title="Settings">
       <svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Settings</span></button>
+    <button class="nav" data-page="textures" title="Texture Packs">
+      <svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L10 19H5v-5z"/><path d="M12.5 6.5l5 5M5 19l-2 2"/></svg><span>Textures</span></button>
     <button class="nav" data-page="versions" title="Versions">
       <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3"/></svg><span>Versions</span></button>
     <button class="nav" data-page="about" title="About">
@@ -126,6 +128,12 @@
       </div>
     </section>
 
+    <!-- TEXTURES -->
+    <section class="page" id="page-textures">
+      <p class="psub">Swap any texture in the game: hats, weapons, animals, trees, buildings, food. Changes show in the game right away. The same manager is in the game's menu (TEXTURES tab).</p>
+      <div id="texMgr" class="texmgr"></div>
+    </section>
+
     <!-- VERSIONS -->
     <section class="page" id="page-versions">
       <h1 class="ptitle">Versions</h1>
@@ -158,6 +166,7 @@
     <div class="bar-r"><button class="btn small" id="updBtn" hidden></button><button class="btn small blue" id="updCheck">Check for updates</button></div>
   </footer>
 </div>
+<script src="texpack-ui.js"></script>
 <script src="launcher.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, ipcMain, shell, session, screen, powerMonitor, net } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, session, screen, powerMonitor, net, dialog } = require('electron');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
@@ -244,6 +244,9 @@ const DEFAULTS = {
   autohitLabel: true,     // "Autohit" under your player, red while auto-gather is on
   hatNames: true,         // short names/colours for hats in the store
   titleRename: true,      // main menu title "MooMoo Client"
+  // Texture Packs (1.0.48, texmain.js): swap any of the game's textures; live
+  texturePacks: false,   // OPT-IN: use the active pack
+  texturePack: '',       // the active pack (a folder in <userData>/texture-packs)
   // Troubleshooting
   plainMode: false,       // behave exactly like the browser (no page changes, no unlock, no ad blocker, no monitor)
   fpsUnlock: true,        // engine switches that lift the 60 Hz/vsync limit (app restart)
@@ -487,7 +490,7 @@ const patchedBundles = new Map();
 let directState = 'off';   // Direct to Screen: off / applied / not-found(n), logged at match-start
 const bundlePatchWanted = () => {
   if (config.plainMode) return false;
-  return config.visualsOn !== false || !!config.skipIdle || !!config.smoothNet || !!config.motionBlur || !!config.directToScreen;
+  return config.visualsOn !== false || !!config.skipIdle || !!config.smoothNet || !!config.motionBlur || !!config.directToScreen || !!config.texturePacks;
 };
 const GAME_SCRIPT_PATTERNS = [
   { urlPattern: 'https://moomoo.io/assets/index-*.js*', resourceType: 'Script', requestStage: 'Response' },
@@ -502,7 +505,7 @@ function patchGameScript(url, text) {
     hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, chatColor: canvasFx, nameColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
       world: canvasFx, bars: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
       spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed,
-      direct: !!config.directToScreen, motion: !!config.motionBlur, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) });
+      tex: true, direct: !!config.directToScreen, motion: !!config.motionBlur, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) });
     patchedBundles.set(url, hit);
     directState = !config.directToScreen ? 'off' : hit.applied.direct ? 'applied' : 'not-found(' + (hit.applied.directFound ?? 'no-patch') + ')';
     if (config.directToScreen && !hit.applied.direct) logLine(`direct-to-screen not applied: the game's WebGL setup was found ${hit.applied.directFound ?? 0} times (needs exactly 1)`);
@@ -514,6 +517,8 @@ async function onScriptPaused(dbg, p) {
   const go = () => dbg.sendCommand('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
   try {
     const u = new URL(p.request.url);
+    // Texture Packs: the game's images (requested before any response, see texmain.js)
+    if (!p.responseStatusCode && /^\/img\//.test(u.pathname)) { if (!(tex && await tex.onImage(dbg, p))) go(); return; }
     if (!/^(sandbox\.)?moomoo\.io$/.test(u.hostname) || p.responseStatusCode !== 200 || !bundlePatchWanted()) return go();
     const { body, base64Encoded } = await dbg.sendCommand('Fetch.getResponseBody', { requestId: p.requestId });
     const text = base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body;
@@ -543,15 +548,23 @@ function attachDebugger(w) {
   return dbg;
 }
 // Resolves once the game script watch is active, so the first page load is covered.
+const texWanted = () => !!(tex && tex.wanted());
+const fetchPatterns = () => [...(bundlePatchWanted() ? GAME_SCRIPT_PATTERNS : []), ...(texWanted() ? tex.PATTERNS : [])];
+// Texture Packs switched on / off while the game is open: start / stop answering image requests.
+function refreshFetch() {
+  if (!win || win.isDestroyed()) return;
+  if (fetchPatterns().length) installBundlePatch(win);
+  else { try { win.webContents.debugger.sendCommand('Fetch.disable').catch(() => {}); } catch { /* not attached */ } }
+}
 function installBundlePatch(w) {
-  if (!bundlePatchWanted()) return Promise.resolve();
+  if (!bundlePatchWanted() && !texWanted()) return Promise.resolve();
   const dbg = attachDebugger(w);
   if (!dbg) return Promise.resolve();
   if (!dbg.__mmcFetch) {
     dbg.__mmcFetch = true;
     dbg.on('message', (_e, method, params) => { if (method === 'Fetch.requestPaused') onScriptPaused(dbg, params); });
   }
-  return dbg.sendCommand('Fetch.enable', { patterns: GAME_SCRIPT_PATTERNS })
+  return dbg.sendCommand('Fetch.enable', { patterns: fetchPatterns() })
     .catch((e) => logLine('hp-in-canvas unavailable: ' + e.message));
 }
 
@@ -1051,6 +1064,17 @@ ipcMain.on('mmc:switch-site', () => {
 });
 ipcMain.on('mmc:quit-app', () => { logLine('quit-app'); app.quit(); });
 
+// ---- Texture Packs (texmain.js) ----
+let texQuiet = false;   // the pack manager's own setting changes (it updates the page itself)
+let tex = null;
+function setupTextures() {   // after loadConfig()
+  try {
+    tex = require('./texmain')({ ipcMain, dialog, shell, app, cfg: () => config, log: logLine,
+      set: (k, v) => { texQuiet = true; try { applySetting(k, v); } finally { texQuiet = false; } refreshFetch(); },
+      gameWin: () => win, launcherWin: () => launcher });
+  } catch (e) { logLine('texture-packs unavailable: ' + e.message); }
+}
+
 // ---- In-game settings panel ----
 const PANEL_KEYS = {
   fpsCap: { type: 'number', min: 0, max: 2000 },
@@ -1123,6 +1147,8 @@ const PANEL_KEYS = {
   hatNames: { type: 'boolean' },
   titleRename: { type: 'boolean' },
   plainMode: { type: 'boolean' },
+  texturePacks: { type: 'boolean' },
+  texturePack: { type: 'string', pattern: /^$|^[A-Za-z0-9][A-Za-z0-9 _.()'&+-]{0,39}$/ },
   fpsUnlock: { type: 'boolean' },
   visualsOn: { type: 'boolean' },
   netMonitor: { type: 'boolean' },
@@ -1325,13 +1351,14 @@ function applySetting(key, value, save = true) {
   if (key === 'discordPresence') applyPresence();
   if (key === 'showOnlineCount') applyOnline();
   if (key === 'cpuSaver' || key === 'plainMode') setWinTimer(wantWinTimer());
+  if ((key === 'texturePacks' || key === 'texturePack') && tex && !texQuiet) { tex.settingChanged(); refreshFetch(); }
   return true;
 }
 
 // ---- Profiles + presets ----
 // App-wide switches stay out of profiles (updates, launcher, Plain Mode,
 // GPU, the always-on canvas hooks, the menu key).
-const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'keybinds', 'discordPresence', 'showOnlineCount']);
+const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'keybinds', 'discordPresence', 'showOnlineCount', 'texturePacks', 'texturePack']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
 const RESTART_KEYS = ['skipIdle', 'smoothNet', 'fpsUnlock', 'motionBlur', 'directToScreen'];
 const RELOAD_KEYS = ['visualsOn', 'renderPct', 'hideGrid'];
@@ -1617,6 +1644,7 @@ if (gotLock) app.whenReady().then(async () => {
   }
   loadConfig();
   logLine(`app-start ${groupsLine()}`);
+  setupTextures();
   logLine(`platform ${process.platform} ${process.arch} os=${require('os').release()}${IS_WIN ? ` winBuild=${WIN_BUILD} win10=${IS_WIN10 ? 1 : 0}` : ''} electron=${process.versions.electron} chrome=${process.versions.chrome}`);
   logLine(`graphics backend=${GPU_BACKEND} highPerf=${!PLAIN_AT_LAUNCH && EARLY.gpuHighPerf !== false ? 1 : 0} zoom=${config.zoom}`);
   buildMenu();

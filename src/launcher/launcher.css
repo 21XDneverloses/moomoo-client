@@ -246,3 +246,16 @@ html:not(.light) option, html:not(.light) optgroup { background: #1a1d21; color:
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Texture Packs page (texpack-ui.js draws the manager; these colours follow the launcher's theme) */
+#page-textures { display: none; }
+#page-textures.active { display: block; padding-top: 18px; }
+#page-textures .psub { margin-bottom: 10px; }
+.texmgr { display: flex; flex-direction: column; padding: 16px; border-radius: var(--radius);
+  background: var(--glass); box-shadow: inset 0 0 0 1px var(--line), var(--shadow);
+  --tx-text: var(--ink); --tx-muted: var(--ink-soft); --tx-accent: var(--accent); --tx-accent-ink: var(--accent-ink);
+  --tx-panel: var(--glass-2); --tx-field: var(--field); --tx-btn: var(--field-hover); --tx-tile: var(--glass-2); --tx-radius: 12px; font-family: var(--font); }
+.texmgr .tx { flex: 1 1 auto; }
+.texmgr .tx-body { overflow: visible; }
+.texmgr .tx-top h2 { font-family: var(--display); font-weight: 400; font-size: 22px; }
+html.light .texmgr .tx-tile .x { background: rgba(0,0,0,.45); }

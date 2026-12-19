@@ -873,6 +873,18 @@ if (G.visuals) contextBridge.executeInMainWorld({ func: require('./gamedata'), a
 // reads; every one is a live setting, all off by default.
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./hudmods'), args: [config] });
 
+// Texture Packs (texpage.js): the active pack from page start; every change after that live.
+if (G.pageTweaks) {
+  let texInit = { files: {} };
+  try { texInit = ipcRenderer.sendSync('mmc:tex-init') || texInit; } catch (e) { /* app without texture packs */ }
+  contextBridge.executeInMainWorld({ func: require('./texpage'), args: [texInit] });
+  ipcRenderer.on('mmc:tex-files', (_e, files, all) => window.postMessage({ __mmc: 'tex', files, all: !!all }, '*'));
+  // keep a copy of the game's own textures for the launcher and Export Default Pack (once, while packs are on)
+  window.addEventListener('load', () => setTimeout(() => {
+    try { if (ipcRenderer.sendSync('mmc:settings').texturePacks) require('./texsync')(ipcRenderer).catch(() => {}); } catch (e) { /* ignore */ }
+  }, 12000));
+}
+
 // A setting changed in the panel: hand it to the page so it applies live.
 ipcRenderer.on('mmc:cfg', (_e, key, value) => {
   window.postMessage({ __mmc: 'cfg', key, value }, '*');

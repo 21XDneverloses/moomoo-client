@@ -206,6 +206,12 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     kbd { display: inline-block; padding: 1px 6px; border-radius: 5px; background: rgba(0,0,0,.35); color: #fff; font: 12px ui-monospace, Menlo, monospace; }
 
     /* GAME tab: the game's own settings card is slotted in here */
+    .texwrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 14px 16px 12px;
+      --tx-accent: #7ee559; --tx-accent-ink: #fff; --tx-muted: #a9b79a; --tx-panel: rgba(0,0,0,.22); --tx-radius: 12px; --tx-tile-w: 82px; --tx-tile-h: 92px; }
+    .texwrap .tx { gap: 8px; }
+    .texwrap .tx-b { height: 30px; padding: 0 10px; font-size: 12.5px; }
+    .texwrap .tx-top h2 { font-size: 17px; }
+    .texwrap .tx { flex: 1 1 auto; }
     .gamewrap { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 14px 16px 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
     .gamewrap ::slotted(*) { width: min(440px, 100%); }
 
@@ -328,6 +334,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     stack: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7.5 8-7.5s8 3.1 8 7.5"/>',
     discord: '<path d="M7 7.5c3.2-1.3 6.8-1.3 10 0 1.6 2.6 2.4 5.4 2.2 8.6-1.4 1.1-2.8 1.8-4.3 2.2l-.9-1.6M7 7.5C5.4 10.1 4.6 12.9 4.8 16.1c1.4 1.1 2.8 1.8 4.3 2.2l.9-1.6M8 15.5c2.6 1 5.4 1 8 0"/><circle cx="9.5" cy="12.5" r="1"/><circle cx="14.5" cy="12.5" r="1"/>',
+    brush: '<path d="M14.5 4.5l5 5L10 19H5v-5z"/><path d="M12.5 6.5l5 5M5 19l-2 2"/>',
     layout: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/>',
   };
   function icon(name, cls = 'ico') {
@@ -876,6 +883,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       value: () => (Number(state.vignette) > 0 ? Math.round(Number(state.vignette) * 100) + '%' : 'Off'),
       options: () => [
         row('Strength', 'How dark the screen edges get. 0 = off. Applies right away.', slider('vignette', 0, 1, 0.05, (v) => (v > 0 ? Math.round(v * 100) + '%' : 'Off')))] },
+    { id: 'texpacks', name: 'Texture Packs', icon: 'brush', cats: ['visual'], desc: 'Swap any texture: hats, weapons, animals, trees, buildings, food.',
+      key: 'texturePacks', open: () => showTab('textures') },
     { id: 'cursor', name: 'Custom Mouse Pointer', icon: 'cursor', cats: ['visual'], desc: 'Crosshair, dot, ring or your own picture.',
       key: 'cursorOn',
       options: () => [
@@ -1323,6 +1332,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     togglePainters.length = 0;
     zoomCtl = null;
     openMod = null;
+    texMgr = null;
+    texOnChange = null;
     host.remove();
     host = null; root = null; ui = null;
     ensure();
@@ -1439,6 +1450,24 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     card.remove();
   }
 
+  // ---- TEXTURES tab: the texture pack manager (launcher/texpack-ui.js, shared with the launcher) ----
+  let texMgr = null, texOnChange = null;
+  ipcRenderer.on('mmc:tex-changed', (_e, st) => { if (texOnChange) texOnChange(st); });
+  function showTextures() {
+    if (!texMgr) {
+      const build = require('./launcher/texpack-ui');
+      const sync = (force) => require('./texsync')(ipcRenderer, force);
+      texMgr = build({
+        api: { call: (a, ...args) => ipcRenderer.invoke('mmc:tex', a, ...args), onChange: (fn) => { texOnChange = fn; }, syncDefaults: sync },
+        // the game's own file ("?mmc=d": not your replacement)
+        imgSrc: (k) => './img/' + k + '?mmc=d',
+      });
+      ui.texPane.replaceChildren(el('style', {}, texMgr.css), el('div', { class: 'texwrap' }, texMgr.node));
+      texMgr.refresh();
+      // the world / building pictures come from the game page: ask for them once, then show them
+      sync(false).then((n) => { if (n) texMgr.refresh(); }).catch(() => {});
+    } else texMgr.refresh();
+  }
   function showTab(t) {
     ensure();
     ui.tab = t;
@@ -1449,7 +1478,9 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     ui.setPane.classList.toggle('on', t === 'settings');
     ui.gamePane.classList.toggle('on', t === 'game');
     ui.profPane.classList.toggle('on', t === 'profiles');
+    ui.texPane.classList.toggle('on', t === 'textures');
     if (t === 'profiles') paintProfiles();
+    if (t === 'textures') showTextures();
     if (t === 'game') { linksHome(); mountGame(); } else { unmountGame(); linksToCards(); }
     if (!panelOpen) showPanel(t);
   }
@@ -1459,7 +1490,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   function build() {
     cards = [];
     const keyHint = kbd(keyName(menuKey));
-    const navs = [['mods', 'MODS'], ['settings', 'SETTINGS'], ['profiles', 'PROFILES'], ['game', 'GAME']].map(([t, label]) => el('button', { 'data-t': t, onclick: () => showTab(t) }, label));
+    const navs = [['mods', 'MODS'], ['settings', 'SETTINGS'], ['profiles', 'PROFILES'], ['textures', 'TEXTURES'], ['game', 'GAME']].map(([t, label]) => el('button', { 'data-t': t, onclick: () => showTab(t) }, label));
     const logo = el('div', { class: 'logo' });
     logo.innerHTML = LOGO;
     const ver = el('div', { class: 'ver' }, '');
@@ -1484,6 +1515,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     const gameMsg = el('div', { class: 'info', style: 'width:min(440px,100%);margin:0' }, '');
     const gamePane = el('div', { class: 'pane' }, el('div', { class: 'gamewrap' }, gameMsg, el('slot', { name: 'game' })));
     const profPane = el('div', { class: 'pane' });
+    const texPane = el('div', { class: 'pane' });
     const profSel = el('select', { title: 'Profile', onchange: () => profileAction('switch', profSel.value) });
 
     const pendText = el('span', {}, '');
@@ -1503,7 +1535,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           el('h3', {}, 'PROFILE'), profSel,
           el('button', { class: 'sbtn ghost', onclick: () => showTab('game') }, 'GAME SETTINGS'),
           (() => { const b = el('button', { class: 'sbtn', onclick: editHud }, 'EDIT HUD LAYOUT'); return b; })()),
-        el('div', { class: 'content' }, gridPane, optPane, setPane, profPane, gamePane)),
+        el('div', { class: 'content' }, gridPane, optPane, setPane, profPane, texPane, gamePane)),
       el('div', { class: 'foot' },
         el('span', { class: 'msg' }, 'Changes apply right away. ', keyHint, ' or ', kbd(isMac ? '⌘,' : 'Ctrl+,'), ' opens this · ', kbd('Esc'), ' closes it.'),
         pend));
@@ -1559,7 +1591,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     document.documentElement.append(host);
     paintTheme();
     return { backdrop, escBackdrop, esc, gear, online, onlineText, escNote, toast, toastText, toastBtn, gpuInfo: sp.gpuInfo, ver,
-      keyHint, kbFlash, profPane, profSel, navs, chips, cats, empty, gridPane, optPane, setPane, gamePane, gameMsg, pend, pendText, pendBtn, optBar: null, tab: 'mods', searchIn };
+      keyHint, kbFlash, profPane, texPane, profSel, navs, chips, cats, empty, gridPane, optPane, setPane, gamePane, gameMsg, pend, pendText, pendBtn, optBar: null, tab: 'mods', searchIn };
   }
 
   function ensure() {

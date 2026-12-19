@@ -20,4 +20,7 @@ contextBridge.exposeInMainWorld('mmc', {
   onCfg: (fn) => ipcRenderer.on('mmc:cfg', (_e, k, v) => fn(k, v)),
   online: () => ipcRenderer.sendSync('mmc:online-get'),
   onOnline: (fn) => ipcRenderer.on('mmc:online', (_e, n) => fn(n)),
+  // Texture Packs (texmain.js)
+  tex: (action, ...args) => ipcRenderer.invoke('mmc:tex', action, ...args),
+  onTex: (fn) => ipcRenderer.on('mmc:tex-changed', (_e, s) => fn(s)),
 });

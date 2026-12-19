@@ -25,9 +25,25 @@ function go(page) {
   $$('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + page));
   document.querySelector('main').scrollTop = 0;
   if (page === 'versions') loadVersions();
+  if (page === 'textures') showTextures();
 }
 $$('.nav').forEach((b) => { b.onclick = () => go(b.dataset.page); });
 $('#allNotes').onclick = () => go('versions');
+
+// ---- Texture Packs (texpack-ui.js, the same manager as the game's TEXTURES tab) ----
+let texMgr = null;
+function showTextures() {
+  if (!texMgr && typeof buildTexManager === 'function') {
+    /* global buildTexManager */
+    texMgr = buildTexManager({ api: { call: (a, ...args) => mmc.tex(a, ...args), onChange: (fn) => mmc.onTex(fn) },
+      imgSrc: (k) => 'https://moomoo.io/img/' + k });
+    const st = document.createElement('style');
+    st.textContent = texMgr.css;
+    document.head.append(st);
+    $('#texMgr').append(texMgr.node);
+  }
+  if (texMgr) texMgr.refresh();
+}
 
 // ---- settings controls (all apply live) ----
 function set(key, value) { cfg[key] = value; mmc.set(key, value); paint(); }

@@ -62,6 +62,10 @@
 //          or longer / thicker / upright when the Health Bar Size card is on.
 //          Only changes where the bar is drawn. Applied with the canvas
 //          labels (hp / fx); both calls or neither.
+//  tex     Texture Packs (1.0.48): images, world sprites and building
+//          sprites ask window.__mmcTex* (texpage.js) first, see texpatch.js.
+//          Applied whenever the script is patched (Plain Mode off); does
+//          nothing until a pack replaces something.
 //  motion  Motion Blur (1.0.31, its own setting, default off, restart to
 //          switch on): the MoomooVisuals per-sprite blur in the game's own
 //          WebGL renderer, see motionblur.js. Only changes how sprites are
@@ -197,7 +201,7 @@ function findBox(text, A, fillAt) {
 const DIRECT = /([\w$]+)=([\w$]+)\.getContext\("webgl",\{(?=alpha:!!([\w$]+)\.overlay,)/g;
 
 function patchBundle(text, o) {
-  const applied = { direct: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, shots: false, spin: false, world: false, bars: false, motion: false };
+  const applied = { tex: false, direct: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, shots: false, spin: false, world: false, bars: false, motion: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -346,6 +350,11 @@ function patchBundle(text, o) {
       edits.push([m[0].index + m[0][0].length, 0, 'desynchronized:!' + m[0][3] + '.overlay,']);
       applied.direct = true;
     } else applied.directFound = m.length;
+  }
+  if (o.tex) {
+    // Texture Packs (texpatch.js): only asks the client's page script first
+    const r = require('./texpatch').texEdits(text);
+    if (r.applied) { edits.push(...r.edits); applied.tex = true; applied.texParts = r.parts; }
   }
   if (o.motion) {
     const u = [...text.matchAll(UNITS)];
