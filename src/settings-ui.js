@@ -388,6 +388,17 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     return s;
   }
 
+  // Unfocused / Minimized Cap: only ever lowers the cap; 0 = Off.
+  function bgCapSelect(key) {
+    const s = el('select', { onchange: () => set(key, Number(s.value)) });
+    for (const c of [0, 120, 60, 30, 15]) {
+      const o = el('option', { value: String(c) }, c > 0 ? String(c) : 'Off');
+      if (state[key] === c) o.selected = true;
+      s.append(o);
+    }
+    return s;
+  }
+
   // Pick one of a few values (stored as strings), applied live.
   function choice(key, options, after) {
     const s = el('select', { onchange: () => { const from = state[key]; set(key, s.value); if (after) after(from, s.value); } });
@@ -905,6 +916,9 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Match Cap', 'While you are playing. No Limit finds your computer\'s smooth maximum, between 200 and 600-700 FPS (the top depends on your screen).', capSelect('fpsCap')),
         row('Lobby Cap', 'On the main menu and death screen.', capSelect('lobbyCap')),
         row('F8 Cap', 'F8 switches to this cap and back.', capSelect('altCap', false)),
+        row('Unfocused Cap', 'While another app or window has the focus (you are not playing). Saves CPU and battery. Off = keep the normal cap.', bgCapSelect('bgCap')),
+        row('Minimized Cap', 'While the game window is minimized or hidden. Off = keep the normal cap.', bgCapSelect('hiddenCap')),
+        row('CPU Saver', 'Rests between frames instead of drawing thousands of empty frames a second: the same FPS with far less CPU. Off = the old behaviour.', toggle('cpuSaver')),
         row('FPS Unlock', 'Lifts the browser engine\'s 60 Hz / screen-refresh limit. Off = normal browser frame rate. Restart to apply.', toggle('fpsUnlock', 'restart'), true),
         row('FPS In Title Bar', '', toggle('showFps'))] },
     { id: 'gpu-budget', name: 'GPU Budget', icon: 'gauge', cats: ['performance'], desc: 'How much of your graphics card No Limit may use.',

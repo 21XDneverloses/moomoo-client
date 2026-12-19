@@ -179,6 +179,9 @@ const DEFAULTS = {
   fpsCap: IS_WIN10 ? 240 : 120,   // cap while playing; 0 = unlimited; default 120 = a healthy middle, an exact multiple of a 60 Hz screen (Windows 10 starts at 240, see above)
   lobbyCap: 60,       // cap on the main menu and death screen
   altCap: 60,         // what F8 switches to
+  bgCap: 60,          // cap while another app is focused (the game window is in the background); 0 = keep the normal cap
+  hiddenCap: 30,      // cap while the game window is minimized or hidden; 0 = keep the normal cap
+  cpuSaver: true,     // the frame loop rests between game frames instead of spinning (preload.js nap)
   renderPct: 100,     // render scaling, % of the screen's full resolution
   hideGrid: true,
   lightUI: true,
@@ -590,9 +593,23 @@ let inMatch = true;
 let matchKnown = false;   // the page has reported menu / match at least once
 let lastFps = 0;
 
+// Is the game window in the background? 'hidden' = minimized or hidden,
+// 'unfocused' = shown but another app (or another window) has the focus.
+// Dev tests run hidden windows: they keep the normal cap.
+function bgState() {
+  if (!win || win.isDestroyed() || HIDDEN_TEST) return '';
+  if (win.isMinimized() || !win.isVisible()) return 'hidden';
+  if (!win.isFocused()) return 'unfocused';
+  return '';
+}
+// The cap the page runs at right now. Unfocused / Minimized Cap only ever
+// lower it (with FPS unlock a background game window used to keep running at
+// the full match cap, spinning a CPU core while you used other apps).
 const activeCap = () => {
-  if (usingAltCap) return config.altCap;
-  return inMatch ? config.fpsCap : config.lobbyCap;
+  const base = usingAltCap ? config.altCap : inMatch ? config.fpsCap : config.lobbyCap;
+  const bg = bgState();
+  const lim = bg === 'hidden' ? config.hiddenCap : bg === 'unfocused' ? config.bgCap : 0;
+  return lim > 0 && (!(base > 0) || base > lim) ? lim : base;
 };
 
 // devicePixelRatio the game should see; 0 = leave it alone (full resolution).
@@ -615,19 +632,30 @@ const capLabel = (v) => (v > 0 ? `${v} FPS` : 'Unlimited');
 function updateTitle() {
   if (!win) return;
   const fps = config.showFps ? `  ·  ${lastFps} FPS` : '';
-  win.setTitle(`MooMoo Client${currentSandbox() ? ' (Sandbox)' : ''}  ·  cap: ${capLabel(activeCap())}${fps}`);
+  win.setTitle(`MooMoo Client${currentSandbox() ? ' (Sandbox)' : ''}  ·  cap: ${capLabel(activeCap())}${bgState() ? ' (background)' : ''}${fps}`);
 }
 
-function pushCap() {
-  if (win) win.webContents.send('mmc:cap', activeCap(), inMatch, usingAltCap);
+function sendCap() {
+  if (win && !win.isDestroyed()) win.webContents.send('mmc:cap', activeCap(), inMatch, usingAltCap, !!bgState());
   updateTitle();
+}
+function pushCap() {
+  sendCap();
   buildMenu();
+}
+// Focus / minimize changes: only the cap changes (no menu rebuild).
+let lastBg = null;
+function onBgChange() {
+  const bg = bgState();
+  if (bg === lastBg) return;
+  lastBg = bg;
+  sendCap();
 }
 
 function setSetting(key, value, { reload = false } = {}) {
   config[key] = value;
   saveConfig();
-  if (key === 'fpsCap' || key === 'altCap' || key === 'lobbyCap') pushCap();
+  if (key === 'fpsCap' || key === 'altCap' || key === 'lobbyCap' || key === 'bgCap' || key === 'hiddenCap') pushCap();
   else buildMenu();
   if (reload && win) win.webContents.reload();
 }
@@ -845,6 +873,9 @@ function createWindow() {
   });
 
   win.on('page-title-updated', (e) => e.preventDefault());
+  // Unfocused / Minimized Cap follow the window.
+  lastBg = null;
+  for (const ev of ['focus', 'blur', 'minimize', 'restore', 'hide', 'show']) win.on(ev, onBgChange);
 
   // The game asks "are you sure you want to leave?" when the page closes.
   // Electron has no dialog for that and silently cancels the close, which is
@@ -991,7 +1022,7 @@ const groupsLine = () => Object.entries(groups()).map(([k, v]) => `${k}=${v ? 1 
 const pacerTag = () => `${config.renderPct}|${GPU_BACKEND}|${!PLAIN_AT_LAUNCH && EARLY.gpuHighPerf !== false ? 1 : 0}`;
 ipcMain.on('mmc:config', (e) => {
   const g = groups();
-  e.returnValue = { ...config, renderScale: g.dprOverride ? renderScale() : 0, activeCap: activeCap(), groups: g, refreshHz: refreshHz(),
+  e.returnValue = { ...config, renderScale: g.dprOverride ? renderScale() : 0, activeCap: activeCap(), bgLimited: !!bgState(), groups: g, refreshHz: refreshHz(),
     autoMax: IS_WIN10 ? 500 : 2000, pacerTag: pacerTag(), inMatch, altInUse: usingAltCap };
 });
 // window.prompt() for the game page (private lobby password etc.), see src/prompt/main.js.
@@ -1020,6 +1051,9 @@ const PANEL_KEYS = {
   gpuBudget: { type: 'number', min: 50, max: 95, int: true },
   lobbyCap: { type: 'number', min: 0, max: 2000 },
   altCap: { type: 'number', min: 1, max: 2000 },
+  bgCap: { type: 'number', min: 0, max: 2000 },
+  hiddenCap: { type: 'number', min: 0, max: 2000 },
+  cpuSaver: { type: 'boolean' },
   renderPct: { type: 'number', min: 25, max: 100 },
   hideGrid: { type: 'boolean' },
   lightUI: { type: 'boolean' },
@@ -1389,6 +1423,13 @@ ipcMain.on('mmc:set', (_e, key, value) => {
 // Zoom In / Zoom Out hotkeys from the page (settings-ui.js): one step, like Cmd/Ctrl + / -.
 ipcMain.on('mmc:zoom-step', (_e, dir) => { if (dir === 1 || dir === -1) stepZoom(dir); });
 ipcMain.on('mmc:reload', () => { if (win) win.webContents.reload(); });
+// CPU Saver (preload.js nap): the game page waits here for 1-4 ms between
+// two game frames instead of spinning through empty frames. Always answered.
+ipcMain.on('mmc:nap', (e, ms) => {
+  const n = Math.min(4, Math.max(0, Math.floor(Number(ms) || 0)));
+  if (!n) { e.returnValue = 0; return; }
+  setTimeout(() => { e.returnValue = 1; }, n);
+});
 ipcMain.on('mmc:in-match', (_e, value) => {
   const next = !!value;
   matchKnown = true;
@@ -1486,12 +1527,20 @@ function startGame(link, mode) {
   } else {
     createWindow();
     win.on('closed', () => {
-      if (launcher && !launcher.isDestroyed() && config.showLauncher !== false) { launcher.show(); launcher.focus(); }
+      if (launcherParked && config.showLauncher !== false) createLauncher();
+      launcherParked = false;
       setTimeout(autoInstallIfIdle, 1000);   // an update that came in during play
     });
   }
-  if (launcher && !launcher.isDestroyed()) launcher.hide();
+  // The launcher is closed while the game runs (it comes back when the game
+  // window closes): a hidden launcher kept a whole page (~50-100 MB) alive
+  // for nothing. The screenshot test still uses it after Play, so it only hides.
+  if (launcher && !launcher.isDestroyed()) {
+    launcherParked = true;
+    if (process.env.MMC_SHOT) launcher.hide(); else launcher.destroy();
+  }
 }
+let launcherParked = false;   // the launcher was open when the game started: reopen it after
 // Updates install by themselves: a downloaded update is installed (and the
 // client restarted) right away while only the launcher is open, or as soon as
 // the game window closes. A running game is never interrupted.

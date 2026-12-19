@@ -16,7 +16,7 @@ require('./prompt/page')(contextBridge, ipcRenderer);
 // diagnostics.log. Watches only; always on.
 require('./humancheck')(ipcRenderer);
 
-function pageTweaks(cfg) {
+function pageTweaks(cfg, napSync) {
   'use strict';
 
   // Settings changed in the panel arrive here and apply live.
@@ -271,6 +271,14 @@ function pageTweaks(cfg) {
   let ceilingCalmSince = performance.now();
   let recentFrames = [];
   let inMatch = cfg.inMatch !== false, altCap = !!cfg.altInUse;
+  // The game window is in the background (another app focused, minimized):
+  // the app lowers the cap then (Unfocused / Minimized Cap), the lobby GPU
+  // test waits, and No Limit picks up where it was when you come back.
+  let background = !!cfg.bgLimited, resumeAuto = 0;
+  function setBackground(bg) {
+    if (bg && !background && pacerMode === 'auto') resumeAuto = autoFps;
+    background = bg;
+  }
 
   const TAG = String(cfg.pacerTag || '');
   const LEARN_KEY = 'mmc_gpu1';
@@ -300,14 +308,14 @@ function pageTweaks(cfg) {
   function resetPacer(mode) {
     pacerMode = mode;
     pendingStall = null; calmSince = ceilingCalmSince = performance.now();
-    if (mode === 'auto') { ceiling = safeCeiling(); autoFps = Math.min(START_FPS, ceiling); }
+    if (mode === 'auto') { ceiling = safeCeiling(); autoFps = Math.min(Math.max(START_FPS, resumeAuto), ceiling); resumeAuto = 0; }
     else { ceiling = AUTO_MAX; autoFps = Math.min(AUTO_MAX, Math.max(AUTO_MIN, cap)); }
   }
 
   // ---- Lobby test of the GPU limit ----
   let probing = false, probeStart = 0, probeBest = 0, probeSlow = 0, lobbySince = 0, probeRetryAt = 0;
   let probeNote = '';
-  const probeAllowed = () => !inMatch && !altCap && !(Number(cfg.fpsCap) > 0) && !document.hidden;
+  const probeAllowed = () => !inMatch && !altCap && !background && !(Number(cfg.fpsCap) > 0) && !document.hidden;
   const probeDue = () => performance.now() >= probeRetryAt &&
     (!learned || !learned.probedAt || Date.now() - learned.probedAt >= PROBE_EVERY);
   function lobbyProbe(t) {
@@ -466,6 +474,60 @@ function pageTweaks(cfg) {
   // made the loop yield into a flood of moves and cost frames (cap 144 fell
   // to 132 at 8000 held moves/s); moves are batched instead.
   const ipOpts = { includeContinuous: false };
+
+  // ---- CPU Saver: rest between game frames instead of spinning ----
+  // With FPS unlock the engine draws empty frames as fast as it can between
+  // two game frames (each one repaints the 1-pixel poke above): at a 120 cap
+  // that was ~1,500 (slow PC) to ~10,000 (fast PC) empty frames a second,
+  // keeping a CPU core and the GPU process busy the whole time. A timer
+  // can't replace them (measured: the frame clock falls back to 60 FPS), so
+  // the loop now rests *inside* an empty frame: the page waits in the app
+  // (blocked, using no CPU) for 1-2 ms at a time, at most 4 ms per empty
+  // frame, stopping early when a click or key press is waiting and always
+  // ~1 ms before the next game frame is due. Measured on a mock game at cap
+  // 120 (2026-12-19): empty frames ~1,700/s -> ~280/s, page CPU 48% -> 18%,
+  // FPS 105-115 -> 119-120. When rests come back late (the app busy for a
+  // moment, or a coarse timer: Windows can round timers to ~16 ms on
+  // battery), it stops resting for 2 s, then 4, 8, 16, 32 s, and if rests are still
+  // late after that, until restart; a calm minute starts the count over.
+  const NAP_MARGIN = 0.8, NAP_STEP = 2, NAP_TICK_MAX = 4;
+  const NAP = { over: 0, late: 0, naps: 0, ms: 0, off: '', pauseUntil: -1e9, pauses: 0, lateN: 0 };
+  // A flood of mouse moves (over ~3,000 a second, e.g. an 8,000 Hz mouse
+  // spinning) also keeps the app itself busy, so rests would come back late:
+  // the loop doesn't rest during one.
+  let napMovesAt = 0, napMovesN = 0, napFlood = false;
+  const napOn = () => {
+    if (typeof napSync !== 'function' || cfg.cpuSaver === false || NAP.off) return false;
+    const now = performance.now();
+    if (now < NAP.pauseUntil) return false;
+    if (now - napMovesAt >= 100) { napFlood = INPUT.moves - napMovesN > 300; napMovesAt = now; napMovesN = INPUT.moves; }
+    return !napFlood;
+  };
+  function napLate(now) {
+    if (now - NAP.pauseUntil > 60000) NAP.pauses = 0;   // a calm minute since the last pause: start small again
+    NAP.pauseUntil = now + 2000 * 2 ** NAP.pauses;
+    NAP.late = 0; NAP.over = 0;
+    // Still late after 2+4+8+16+32 s of pauses: this computer's timer is
+    // too coarse for it. Off until the next restart.
+    if (++NAP.pauses >= 6) NAP.off = 'late';
+  }
+  function nap(wait) {
+    const start = performance.now();
+    const end = start + Math.min(NAP_TICK_MAX, wait - NAP_MARGIN - NAP.over);
+    for (;;) {
+      const now = performance.now(), left = end - now;
+      if (left < 1) break;
+      if (sched && sched.isInputPending && sched.isInputPending(ipOpts)) break;   // a click / key goes first
+      const ms = Math.min(NAP_STEP, Math.floor(left));
+      try { napSync(ms); } catch (e) { NAP.off = 'error'; break; }
+      const back = performance.now(), extra = back - now - ms;
+      NAP.naps++;
+      NAP.over = Math.min(3, Math.max(0, NAP.over * 0.9 + extra * 0.1));
+      // One very late rest, or a few late ones close together: pause resting.
+      if (extra > 3) { NAP.lateN++; if (extra > 8 || ++NAP.late >= 3) { napLate(back); break; } } else if (NAP.late) NAP.late--;
+    }
+    NAP.ms += performance.now() - start;
+  }
   let sliceDue = false;   // a game frame was drawn: give waiting tasks one turn
   // `slack` = ms until the next game frame is due. A turn for waiting tasks
   // is taken only where it can't delay a game frame (slack > 1 ms), except
@@ -497,6 +559,7 @@ function pageTweaks(cfg) {
   let paceNow = 0;
   function schedule(callback) {
     const tick = (t) => {
+      diag.ticks++;
       // Read the cap on every tick: it changes between lobby and match while
       // a frame is already waiting (deciding once froze the game at cap 0).
       lobbyProbe(t);
@@ -552,8 +615,11 @@ function pageTweaks(cfg) {
         // early and spin again so the frame clock is awake and on time.
         setTimeout(() => { keepClockRunning(); nativeRAF(tick); }, wait - WAKE_MS);
       } else {
+        // CPU Saver: rest here (no CPU) until the next game frame is close.
+        let slack = wait;
+        if (wait >= NAP_MARGIN + 1 && napOn()) { nap(wait); slack = lastFrame + interval - performance.now(); }
         keepClockRunning();
-        nextFrame(tick, wait);
+        nextFrame(tick, slack);
       }
     };
     return nativeRAF(tick);
@@ -563,7 +629,7 @@ function pageTweaks(cfg) {
   // Tells apart "the app was too busy" from "the network or server was slow"
   // when the game's ping (ms) jumps.
   const diag = { inputs: 0, total: 0, frames: 0, lastRaf: 0, gapMax: 0, frameMax: 0, taskMax: 0, msgs: 0, lastMsg: 0, msgGapMax: 0,
-    yields: 0, ipYields: 0, lastFrameAt: 0, frameMsSum: 0, frameN: 0, longMax: 0, longN: 0, loaf: null };
+    yields: 0, ipYields: 0, ticks: 0, lastFrameAt: 0, frameMsSum: 0, frameN: 0, longMax: 0, longN: 0, loaf: null };
   // Shared with the Stats box (read 2-4 times a second).
   const STATS = window[Symbol.for('mmc.stats')] = { fps: 0, cap: 0, pace: 0, auto: false, frameMs: 0, taskMax: 0, longMax: 0, longSrc: '',
     moves: 0, coalesced: 0, held: false, heldMs: 0, ping: null, ups: 0, sys: null };
@@ -642,6 +708,7 @@ function pageTweaks(cfg) {
         ` ping=${window.pingTime ?? '-'} heapMB=${mem} hidden=${document.hidden ? 1 : 0} focus=${document.hasFocus() ? 1 : 0}${winFocus.blurs || winFocus.focuses ? ' winBlur=' + winFocus.blurs + ' winFocus=' + winFocus.focuses : ''}` +
         ` moves=${inputStats.moves} downs=${inputStats.downs} keys=${inputStats.keys} wheel=${inputStats.wheel} heldMs=${r(inputStats.heldMs)}` +
         ` batched=${inputStats.coalesced} yields=${diag.yields} ${autoText()}${loaf}` +
+        ` ticks=${diag.ticks} naps=${NAP.naps} napMs=${r(NAP.ms)}${NAP.lateN ? ' napLate=' + NAP.lateN : ''}${now < NAP.pauseUntil ? ' napPaused=' + NAP.pauses : ''}${NAP.off ? ' napOff=' + NAP.off : ''}${background ? ' bg=1' : ''}` +
         (inLat.n ? ` inN=${inLat.n} inWaitMed=${inLat.waits.slice().sort((a, b) => a - b)[Math.floor((inLat.waits.length - 1) / 2)].toFixed(1)} inWaitAvg=${(inLat.waits.reduce((x, y) => x + y, 0) / Math.max(1, inLat.waits.length)).toFixed(1)} inSlow=${inLat.waits.filter((x) => x > 8).length} inKeyMax=${inLat.keyMax.toFixed(1)} inClickMax=${inLat.clickMax.toFixed(1)} inAfterMove=${inLat.movedRecently} inDispatchMax=${inLat.dispatchMax.toFixed(1)} inFrameAvg=${(inLat.frameSum / Math.max(1, inLat.frameN)).toFixed(1)} inFrameMax=${inLat.frameMax.toFixed(1)}` : '') }, '*');
       if (inLat.n) Object.assign(STATS, { inAvg: inLat.frameSum / Math.max(1, inLat.frameN), inMax: inLat.frameMax, inQueue: inLat.dispatchMax, inAt: now });
       inLat.n = inLat.dispatchMax = inLat.frameMax = inLat.frameSum = inLat.frameN = inLat.keyMax = inLat.clickMax = inLat.movedRecently = 0; inLat.waits.length = 0;
@@ -652,6 +719,7 @@ function pageTweaks(cfg) {
         yieldLvl: yieldLevel(), batchLvl: batchLevel(), autoWhy: AUTO.why, refresh: REFRESH, ipYields: diag.ipYields });
       inputStats.heldMoves = inputStats.moves = inputStats.downs = inputStats.keys = inputStats.wheel = inputStats.coalesced = inputStats.heldMs = 0;
       diag.gapMax = diag.frameMax = diag.taskMax = diag.msgGapMax = 0;
+      NAP.naps = NAP.ms = NAP.lateN = diag.ticks = 0;
       diag.msgs = diag.frames = diag.yields = diag.ipYields = diag.longN = diag.longMax = diag.frameMsSum = diag.frameN = 0;
       diag.loaf = null;
     }, 1000);
@@ -722,6 +790,7 @@ function pageTweaks(cfg) {
       cap = Number(e.data.cap) || 0;
       if ('match' in e.data) inMatch = !!e.data.match;
       if ('alt' in e.data) altCap = !!e.data.alt;
+      if ('bg' in e.data) setBackground(!!e.data.bg);
       lastFrame = 0;
       lastTick = 0;
     }
@@ -768,7 +837,10 @@ function pageTweaks(cfg) {
 const G = config.groups || {};
 // HUD layout / editor first: the overlays below register with it.
 if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./hud'), args: [config] });
-if (G.pageTweaks) contextBridge.executeInMainWorld({ func: pageTweaks, args: [config] });
+// CPU Saver: the frame loop's rest between game frames (see nap() above).
+// A synchronous message to the app, answered after `ms` (1-4) milliseconds.
+const napSync = (ms) => ipcRenderer.sendSync('mmc:nap', ms);
+if (G.pageTweaks) contextBridge.executeInMainWorld({ func: pageTweaks, args: [config, napSync] });
 // Stats box (off by default; F3). Reads the client's own numbers only.
 if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./stats'), args: [config] });
 // Dark theme (CSS only, live): the game's page HUD and the client's overlays.
@@ -808,8 +880,8 @@ ipcRenderer.on('mmc:sys', (_e, sys) => {
   window.postMessage({ __mmc: 'sys', sys }, '*');
 });
 
-ipcRenderer.on('mmc:cap', (_e, cap, match, alt) => {
-  window.postMessage({ __mmc: 'cap', cap, match: match !== false, alt: !!alt }, '*');
+ipcRenderer.on('mmc:cap', (_e, cap, match, alt, bg) => {
+  window.postMessage({ __mmc: 'cap', cap, match: match !== false, alt: !!alt, bg: !!bg }, '*');
 });
 
 const PAGE_KEYS = { statsBox: 'boolean', hudLayout: 'object', hudSnap: 'boolean' };
