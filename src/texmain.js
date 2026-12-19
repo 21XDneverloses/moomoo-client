@@ -17,8 +17,10 @@ const fs = require('fs');
 const { store: makeStore, dataUrl, imageType, cleanName } = require('./texpacks');
 const cat = require('./launcher/texcatalog');
 
-module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameWin, launcherWin, log }) {
-  const store = makeStore(path.join(app.getPath('userData'), 'texture-packs'));
+module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameWin, launcherWin, log, refetch }) {
+  // the built-in pack ships in src/packs (read from app.asar like any other file)
+  const BUILTIN = 'MooMoo Client';
+  const store = makeStore(path.join(app.getPath('userData'), 'texture-packs'), { [BUILTIN]: path.join(__dirname, 'packs', BUILTIN) });
   let active = new Map();   // key -> Buffer of the active pack (only while on)
   const on = () => !!cfg().texturePacks && !cfg().plainMode;
   const activeName = () => (store.exists(cfg().texturePack) ? cfg().texturePack : '');
@@ -38,6 +40,7 @@ module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameW
       if (diff === 'all') w.webContents.send('mmc:tex-files', filesObj(active), true);
       else if (diff) w.webContents.send('mmc:tex-files', diff, false);
     }
+    if (refetch) try { refetch(); } catch { /* best effort */ }
     const s = state();
     for (const t of [gameWin(), launcherWin()]) if (t && !t.isDestroyed()) t.webContents.send('mmc:tex-changed', s);
   }
@@ -52,7 +55,10 @@ module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameW
     let n = activeName();
     const off = !cfg().texturePacks;
     if (off) set('texturePacks', true);
-    if (!n) { n = store.freeName('My Pack'); store.create(n); select(n); } else if (off) settingChanged();
+    if (!n) { n = store.freeName('My Pack'); store.create(n); select(n); }
+    // the built-in pack can't change: edit a copy of it
+    else if (store.isBuiltin(n)) { n = store.copy(n, 'My Pack'); select(n); }
+    else if (off) settingChanged();
     return n;
   }
   function putFile(key, buf) {
@@ -62,8 +68,9 @@ module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameW
     push({ [key]: active.has(key) ? new Uint8Array(active.get(key)) : null });
   }
   function resetFile(key) {
-    const n = activeName();
+    let n = activeName();
     if (!n) return;
+    if (store.isBuiltin(n)) { n = store.copy(n, 'My Pack'); select(n); }
     store.remove(n, key);
     load();
     push({ [key]: null });
@@ -150,7 +157,9 @@ module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameW
 
   // ---- the game's image requests ----
   const PATTERNS = ['https://moomoo.io/img/*', 'https://sandbox.moomoo.io/img/*'].map((urlPattern) => ({ urlPattern, requestStage: 'Request' }));
-  const wanted = () => on();
+  // only catch the game's image requests when the pack has image files (the built-in
+  // pack only has drawn buildings: those never go through the network)
+  const wanted = () => on() && [...active.keys()].some((k) => !cat.drawn(k));
   // -> true if it answered the request
   async function onImage(dbg, p) {
     let u;

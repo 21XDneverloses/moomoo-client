@@ -245,8 +245,8 @@ const DEFAULTS = {
   hatNames: true,         // short names/colours for hats in the store
   titleRename: true,      // main menu title "MooMoo Client"
   // Texture Packs (1.0.48, texmain.js): swap any of the game's textures; live
-  texturePacks: false,   // OPT-IN: use the active pack
-  texturePack: '',       // the active pack (a folder in <userData>/texture-packs)
+  texturePacks: true,    // use the active pack (Francis 12-19: on, with the built-in MooMoo Client pack; can be turned off)
+  texturePack: 'MooMoo Client', // the active pack (built in, or a folder in <userData>/texture-packs)
   // Troubleshooting
   plainMode: false,       // behave exactly like the browser (no page changes, no unlock, no ad blocker, no monitor)
   fpsUnlock: true,        // engine switches that lift the 60 Hz/vsync limit (app restart)
@@ -1074,7 +1074,7 @@ function setupTextures() {   // after loadConfig()
   try {
     tex = require('./texmain')({ ipcMain, dialog, shell, app, cfg: () => config, log: logLine,
       set: (k, v) => { texQuiet = true; try { applySetting(k, v); } finally { texQuiet = false; } refreshFetch(); },
-      gameWin: () => win, launcherWin: () => launcher });
+      gameWin: () => win, launcherWin: () => launcher, refetch: () => refreshFetch() });
   } catch (e) { logLine('texture-packs unavailable: ' + e.message); }
 }
 

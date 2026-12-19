@@ -111,9 +111,15 @@ PNG, JPG, WebP or GIF, 4 MB each at most. Keep the same shape (width : height)
 as the original: the game draws each texture at its own size.
 `;
 
-function store(root) {
+// builtins: { name: folder } packs that come with the client (read only; listed first)
+function store(root, builtins) {
   fs.mkdirSync(root, { recursive: true });
+  const BUILT = builtins || {};
+  const builtinOf = (name) => Object.keys(BUILT).find((b) => b.toLowerCase() === String(name || '').toLowerCase());
+  const isBuiltin = (name) => !!builtinOf(name);
+  const RO = (name) => { if (isBuiltin(name)) throw new Error(builtinOf(name) + ' comes with the client and can\'t be changed. Make a new pack (or edit a texture: a copy is made for you).'); };
   const dirOf = (name) => {
+    if (isBuiltin(name)) return BUILT[builtinOf(name)];
     if (!okName(name)) throw new Error('Use 1-40 letters, numbers, spaces or - _ . ( ) for the name.');
     return path.join(root, name);
   };
@@ -124,9 +130,11 @@ function store(root) {
   function list() {
     let names = [];
     try { names = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory() && okName(d.name)).map((d) => d.name); } catch { /* none */ }
-    return names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((name) => ({ name, count: keys(name).length }));
+    names = names.filter((n) => !isBuiltin(n));
+    return Object.keys(BUILT).map((name) => ({ name, count: keys(name).length, builtin: true }))
+      .concat(names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).map((name) => ({ name, count: keys(name).length })));
   }
-  const exists = (name) => okName(name) && fs.existsSync(path.join(root, name));
+  const exists = (name) => isBuiltin(name) || (okName(name) && fs.existsSync(path.join(root, name)));
   // the textures a pack replaces (keys), from its folders
   function keys(name) {
     const out = [];
@@ -170,14 +178,16 @@ function store(root) {
     if (!imageType(buf)) throw new Error('That isn\'t an image (PNG, JPG, WebP or GIF).');
     if (buf.length > MAX_FILE) throw new Error('Too big (4 MB at most).');
     if (!exists(name)) throw new Error('No pack called ' + name + '.');
+    RO(name);
     if (!keys(name).includes(key) && keys(name).length >= MAX_FILES) throw new Error('That pack is full (' + MAX_FILES + ' textures).');
     const f = fileOf(name, key);
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, buf);
   }
-  function remove(name, key) { try { fs.unlinkSync(fileOf(name, key)); } catch { /* not there */ } }
+  function remove(name, key) { RO(name); try { fs.unlinkSync(fileOf(name, key)); } catch { /* not there */ } }
   function clear(name) { for (const k of keys(name)) remove(name, k); }
   function rename(from, to) {
+    RO(from);
     const n = cleanName(to);
     if (!exists(from)) throw new Error('No pack called ' + from + '.');
     if (!n) throw new Error('Use 1-40 letters, numbers, spaces or - _ . ( ) for the name.');
@@ -186,7 +196,7 @@ function store(root) {
     fs.renameSync(dirOf(from), dirOf(n));
     return n;
   }
-  function del(name) { if (exists(name)) fs.rmSync(dirOf(name), { recursive: true, force: true }); }
+  function del(name) { RO(name); if (exists(name)) fs.rmSync(dirOf(name), { recursive: true, force: true }); }
   // entries: [{ name, size, data() }] (zip) -> a new pack
   function importEntries(entries, suggested) {
     const found = new Map();
@@ -254,7 +264,13 @@ function store(root) {
     for (const [k, b] of readDefaults()) files.push({ name: k, data: b });
     return { zip: writeZip(files), count: files.length - 1 };
   }
-  return { root, list, exists, keys, read, create, freeName, put, remove, clear, rename, del, importZip, importFolder, exportZip,
+  // a new (editable) pack with another pack's textures
+  function copy(from, base) {
+    const n = create(freeName(base || (from + ' copy')));
+    for (const [k, b] of read(from)) put(n, k, b);
+    return n;
+  }
+  return { root, list, exists, isBuiltin, copy, keys, read, create, freeName, put, remove, clear, rename, del, importZip, importFolder, exportZip,
     saveDefaults, readDefaults, exportDefaults, dirOf };
 }
 

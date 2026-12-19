@@ -177,6 +177,20 @@ app.whenReady().then(async () => {
   s = await lj(`mmc.tex('set', '../x.png', new Uint8Array([1,2,3]))`);
   ok(/Not a texture|image/.test(s.error || ''), 'bad key refused: ' + s.error);
 
+  // the built-in MooMoo Client pack: pick it, edit a texture -> an editable copy
+  s = await lj(`mmc.tex('state')`);
+  ok(s.packs[0] && s.packs[0].name === 'MooMoo Client' && s.packs[0].builtin, 'MooMoo Client pack is in the list');
+  s = await lj(`mmc.tex('enable', true)`);
+  s = await lj(`mmc.tex('select', 'MooMoo Client')`);
+  ok(s.active === 'MooMoo Client' && s.replaced.length === 4, 'MooMoo Client pack picked: 4 buildings');
+  await wait(400);
+  ok(await lj(`document.querySelector('#texMgr .tx-bar button.red').disabled`), 'Delete is off for the built-in pack');
+  await shot('launcher-client-pack');
+  s = await lj(`mmc.tex('remove', 'MooMoo Client').catch((e) => ({ error: e.message }))`);
+  ok(s.error && /comes with the client/.test(s.error), 'built-in pack can\'t be deleted');
+  s = await lj(`mmc.tex('set', 'items/apple.png', new Uint8Array(${JSON.stringify([...require('fs').readFileSync(path.join(__dirname, '../src/packs/MooMoo Client/items/spikes.png'))])}))`);
+  ok(/^My Pack/.test(s.active) && s.replaced.length === 5, 'editing it makes an editable copy (' + s.active + ')');
+
   console.log(fails ? fails + ' FAILED' : 'all passed');
   app.exit(fails ? 1 : 0);
 });

@@ -131,10 +131,11 @@
     const mineChip = h('button', { class: 'tx-chip', title: 'Only the textures this pack replaces' }, 'Replaced only');
     mineChip.addEventListener('click', () => { onlyMine = !onlyMine; paintGrid(); });
     const offNote = h('div', { class: 'tx-off' }, '');
+    const builtNote = h('div', { class: 'tx-off' }, 'MooMoo Client comes with the client: clean hexagon spikes that stay inside their hitbox. Replace any texture and a copy of it (My Pack) is made for you to edit. Pick None, or switch packs off, for the game\'s own look.');
     const body = h('div', { class: 'tx-body tx-drop' });
     const node = h('div', { class: 'tx' },
       h('div', { class: 'tx-top' }, h('h2', {}, 'Texture Packs'), h('label', {}, 'PACK'), sel, nameIn, sw),
-      msg, bar, offNote, h('div', { class: 'tx-tools' }, chipsBox, find, mineChip), body);
+      msg, bar, offNote, builtNote, h('div', { class: 'tx-tools' }, chipsBox, find, mineChip), body);
 
     async function run(action, ...args) {
       if (busy && action !== 'select') return;
@@ -159,13 +160,16 @@
       if (!st) return;
       sw.classList.toggle('on', !!st.enabled);
       sw.lastChild.textContent = st.enabled ? 'On' : 'Off';
-      sel.replaceChildren(h('option', { value: '' }, 'None (the game\'s own)'), ...st.packs.map((p) => h('option', { value: p.name }, p.name + '  (' + p.count + ')')));
+      sel.replaceChildren(h('option', { value: '' }, 'None (the game\'s own)'), ...st.packs.map((p) => h('option', { value: p.name }, p.name + (p.builtin ? '  (built in)' : '  (' + p.count + ')'))));
       sel.value = st.active || '';
       const has = !!st.active;
       sel.style.display = renaming ? 'none' : '';
       nameIn.style.display = renaming ? '' : 'none';
       bRename.textContent = renaming ? 'Save' : 'Rename';
+      const built = has && st.packs.some((p) => p.builtin && p.name === st.active);
       for (const b of [bRename, bDel, bExp, bClear]) b.disabled = !has;
+      for (const b of [bRename, bDel, bClear]) if (built) b.disabled = true;
+      builtNote.style.display = built ? '' : 'none';
       offNote.style.display = st.plain || !st.enabled ? '' : 'none';
       offNote.textContent = st.plain ? 'Plain Mode is on, so the game uses its own textures. You can still make and edit packs.'
         : 'Texture packs are off: the game uses its own textures. Switch them on (top right), or replace a texture and they turn on.';
