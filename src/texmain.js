@@ -28,7 +28,7 @@ module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameW
 
   function state(extra) {
     return { enabled: !!cfg().texturePacks, plain: !!cfg().plainMode, active: activeName(), packs: store.list(),
-      replaced: [...active.keys()], catalog: cat.CATEGORIES, folder: store.root, ...extra };
+      replaced: [...active.keys()], catalog: cat.CATEGORIES, labels: cat.LABELS, folder: store.root, ...extra };
   }
   const filesObj = (m) => { const o = {}; for (const [k, b] of m) o[k] = new Uint8Array(b.buffer, b.byteOffset, b.length); return o; };
   // tell the game page (live) and both menus (repaint)

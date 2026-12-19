@@ -61,7 +61,8 @@
   .tx-tile .im { flex: 1 1 auto; width: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; }
   .tx-tile img { max-width: 100%; max-height: 100%; object-fit: contain; image-rendering: auto; }
   .tx-tile .ph { font-size: 11px; color: var(--tx-muted, #a9b79a); text-align: center; padding: 0 4px; }
-  .tx-tile span.n { font-size: 11px; line-height: 1.1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-muted, #cfd9c3); }
+  .tx-tile span.n { font-size: 11px; line-height: 1.15; max-width: 100%; overflow: hidden; text-align: center; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; min-height: 2.3em; color: var(--tx-muted, #cfd9c3); }
   .tx-tile .x { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border: 0; border-radius: 6px; cursor: pointer; line-height: 18px;
     background: rgba(0,0,0,.55); color: #fff; font-size: 14px; padding: 0; }
   .tx-tile .x:hover { background: #c95555; }
@@ -88,7 +89,7 @@
       for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : doc.createTextNode(String(c)));
       return e;
     };
-    const label = (key) => String(key).split('/').pop().replace(/\.(png|jpe?g|webp|gif)$/i, '').replace(/_/g, ' ');
+    const label = (key) => (st && st.labels && st.labels[key]) || String(key).split('/').pop().replace(/\.(png|jpe?g|webp|gif)$/i, '').replace(/_/g, ' ');
     const drawn = (key) => /^(world|items)\//.test(key);
 
     const msg = h('div', { class: 'tx-msg' });
@@ -202,7 +203,7 @@
     function tile(key) {
       const mine = !!thumbs[key];
       const src = thumbs[key] || defs[key] || (drawn(key) ? '' : imgSrc(key));
-      const t = h('div', { class: 'tx-tile' + (mine ? ' mine' : ''), title: key + (mine ? '\nYours. Click to pick another image, x puts the game\'s back.' : '\nClick to pick an image, or drop one here.') },
+      const t = h('div', { class: 'tx-tile' + (mine ? ' mine' : ''), title: label(key) + '  (' + key + ')' + (mine ? '\nYours. Click to pick another image, x puts the game\'s back.' : '\nClick to pick an image, or drop one here.') },
         h('div', { class: 'im' }, src ? h('img', { src, loading: 'lazy', draggable: 'false', alt: '' }) : h('div', { class: 'ph' }, drawn(key) ? 'drawn by the game' : '')),
         h('span', { class: 'n' }, label(key)));
       t.dataset.key = key;

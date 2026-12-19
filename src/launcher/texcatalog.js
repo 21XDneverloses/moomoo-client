@@ -10,11 +10,34 @@
 // Shared by the main process, the in-game menu and the launcher page (plain
 // script there: window.MMC_TEX_CATALOG).
 (function (root) {
-  const hats = [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, '11_p', '11_top', 12, 13, 14, '14_p', '14_top', 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+  // Names from the game's own shop list (in shop order); hats with no shop entry come last.
+  const HAT_NAMES = { 45: 'Shame!', 51: 'Moo Cap', 50: 'Apple Cap', 28: 'Moo Head', 29: 'Pig Head', 30: 'Fluff Head', 36: 'Pandou Head',
+    37: 'Bear Head', 38: 'Monkey Head', 44: 'Polar Head', 35: 'Fez Hat', 42: 'Enigma Hat', 43: 'Blitz Hat', 49: 'Bob XIII Hat', 57: 'Pumpkin',
+    8: 'Bummle Hat', 2: 'Straw Hat', 15: 'Winter Cap', 5: 'Cowboy Hat', 4: 'Ranger Hat', 18: 'Explorer Hat', 31: 'Flipper Hat',
+    1: 'Marksman Cap', 10: 'Bush Gear', 48: 'Halo', 6: 'Soldier Helmet', 59: 'Scout Hat', 23: 'Anti Venom Gear', 13: 'Medic Gear',
+    9: 'Miners Helmet', 32: 'Musketeer Hat', 7: 'Bull Helmet', 22: 'Emp Helmet', 12: 'Booster Hat', 26: 'Barbarian Armor', 60: 'Frost Helm',
+    61: 'Crab Shell', 21: 'Plague Mask', 46: 'Bull Mask', 14: 'Windmill Hat', 11: 'Spike Gear', 53: 'Turret Gear', 20: 'Samurai Armor',
+    58: 'Dark Knight', 27: 'Scavenger Gear', 40: 'Tank Gear', 52: 'Thief Gear', 55: 'Bloodthirster', 56: 'Assassin Gear' };
+  const ACC_NAMES = { 12: 'Snowball', 9: 'Tree Cape', 10: 'Stone Cape', 3: 'Cookie Cape', 8: 'Cow Cape', 11: 'Monkey Tail', 17: 'Apple Basket',
+    6: 'Winter Cape', 4: 'Skull Cape', 5: 'Dash Cape', 2: 'Dragon Cape', 1: 'Super Cape', 7: 'Troll Cape', 14: 'Thorns', 15: 'Blockades',
+    20: 'Devils Tail', 16: 'Sawblade', 13: 'Angel Wings', 19: 'Shadow Wings', 18: 'Blood Wings', 21: 'Corrupt X Wings' };
+  const WEAPON_NAMES = { hammer_1: 'Tool Hammer', axe_1: 'Hand Axe', great_axe_1: 'Great Axe', sword_1: 'Short Sword', samurai_1: 'Katana',
+    spear_1: 'Polearm', bat_1: 'Bat', dagger_1: 'Daggers', stick_1: 'Stick', bow_1: 'Hunting Bow', great_hammer_1: 'Great Hammer',
+    shield_1: 'Wooden Shield', crossbow_1: 'Crossbow', crossbow_2: 'Repeater Crossbow', grab_1: 'McGrabby', musket_1: 'Musket',
+    morningstar_1: 'Morning Star', shield_2: 'Shield 2', shotgun_1: 'Shotgun', arrow_1: 'Arrow', arrow_2: 'Arrow 2', arrow_3: 'Arrow 3',
+    bullet_1: 'Bullet' };
+  const SKINS = { _g: 'Gold', _d: 'Diamond', _r: 'Ruby', _e: 'Emerald' };
+  const hatIds = [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, '11_p', '11_top', 12, 13, 14, '14_p', '14_top', 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
     26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, '53_p', '53_top',
-    54, 55, 56, 57, 58, 59, 60, 61].map((h) => 'hats/hat_' + h + '.png');
-  const acc = [];
-  for (let i = 1; i <= 21; i++) acc.push('accessories/access_' + i + '.png');
+    54, 55, 56, 57, 58, 59, 60, 61];
+  const shopOrder = [45, 51, 50, 28, 29, 30, 36, 37, 38, 44, 35, 42, 43, 49, 57, 8, 2, 15, 5, 4, 18, 31, 1, 10, 48, 6, 59, 23, 13, 9, 32, 7,
+    22, 12, 26, 60, 61, 21, 46, 14, 11, 53, 20, 58, 27, 40, 52, 55, 56]; // the shop's order (object keys would sort by number)
+  const hatRank = (h) => { const i = shopOrder.indexOf(parseInt(h, 10)); return i < 0 ? 1000 + parseInt(h, 10) : i; };
+  const hats = hatIds.slice().sort((a, b) => hatRank(a) - hatRank(b) || String(a).length - String(b).length)
+    .map((h) => 'hats/hat_' + h + '.png');
+  const accIds = [12, 9, 10, 3, 8, 11, 17, 6, 4, 5, 2, 1, 7, 14, 15, 20, 16, 13, 19, 18, 21];
+  for (let i = 1; i <= 21; i++) if (!accIds.includes(i)) accIds.push(i);
+  const acc = accIds.map((i) => 'accessories/access_' + i + '.png');
   // weapons with the gold / diamond / ruby / emerald (_g _d _r _e) skins
   const skinned = ['axe_1', 'bat_1', 'bow_1', 'crossbow_1', 'crossbow_2', 'dagger_1', 'grab_1', 'great_axe_1', 'great_hammer_1', 'hammer_1',
     'musket_1', 'samurai_1', 'shield_1', 'spear_1', 'stick_1', 'sword_1'];
@@ -74,9 +97,25 @@
     return one.length === 1 ? one[0] : null;
   }
   const validKey = (key) => typeof key === 'string' && (KNOWN.has(key) || LOOKS_OK.test(key));
-  const label = (key) => String(key).split('/').pop().replace(EXT, '').replace(/_/g, ' ');
+  const plain = (key) => String(key).split('/').pop().replace(EXT, '').replace(/_/g, ' ');
+  // The game's own name ("Bush Gear", "Katana (Gold)"), else the file name.
+  // hat_N_top = the part drawn on top (spins with you), hat_N_p = the shop/menu picture.
+  const label = (key) => {
+    const k = String(key), f = k.split('/').pop().replace(EXT, '');
+    let m = /^hats\/hat_(\d+)(_p|_top)?$/.exec(k.replace(EXT, ''));
+    if (m) return (HAT_NAMES[m[1]] || 'Hat ' + m[1]) + (m[2] === '_top' ? ' (top)' : m[2] === '_p' ? ' (shop icon)' : '');
+    m = /^accessories\/access_(\d+)$/.exec(k.replace(EXT, ''));
+    if (m) return ACC_NAMES[m[1]] || 'Accessory ' + m[1];
+    if (k.startsWith('weapons/')) {
+      const sk = /(_[gdre])$/.exec(f), base = sk ? f.slice(0, -2) : f;
+      if (WEAPON_NAMES[base]) return WEAPON_NAMES[base] + (sk ? ' (' + SKINS[sk[1]] + ')' : '');
+    }
+    return plain(k);
+  };
 
-  const api = { CATEGORIES, ALL, ITEM_NAMES, keyFor, validKey, drawn, label, EXT };
+  const LABELS = {};
+  for (const k of ALL) LABELS[k] = label(k);
+  const api = { CATEGORIES, ALL, ITEM_NAMES, LABELS, keyFor, validKey, drawn, label, EXT };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MMC_TEX_CATALOG = api;
 })(typeof window !== 'undefined' ? window : this);
