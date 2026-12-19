@@ -18,10 +18,12 @@ function run(cfg, syncTimers, k = 1) {   // k: screen px per list px (Shop Size)
   Object.defineProperty(holder, 'scrollTop', { get: () => st, set: (v) => { st = Math.max(0, Math.min(holder.scrollHeight - holder.clientHeight, v)); } });
   holder.offsetHeight = VIEW;
   holder.getBoundingClientRect = () => ({ left: 0, right: 300 * k, top: 100, bottom: 100 + VIEW * k, height: VIEW * k });
-  holder.contains = () => true;
+  holder.contains = () => true; holder.clientTop = 0; holder.addEventListener = () => {}; holder.removeEventListener = () => {};
   const items = [];
   for (let i = 0; i < ROWS; i++) {
     const it = mk('div'); it.className = 'storeItem';
+    const cls = new Set(['storeItem']);
+    it.classList = { toggle: (c, v) => (v ? cls.add(c) : cls.delete(c)), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) };
     it.offsetTop = 5 + i * ROW; it.offsetHeight = ROW - 4;
     it.getBoundingClientRect = () => ({ left: 0, right: 300 * k, top: 100 + (5 + i * ROW - st) * k, bottom: 100 + (5 + i * ROW - st + ROW - 4) * k });
     items.push(it);
@@ -43,7 +45,8 @@ function run(cfg, syncTimers, k = 1) {   // k: screen px per list px (Shop Size)
     for (const f of listeners.wheel) f(e);
     return e;
   };
-  return { holder, wheel, css, get top() { return st; }, set top(v) { st = v; } };
+  const cut = () => items.map((it, i) => (it.classList.contains('mm-cut') ? i : -1)).filter((i) => i >= 0);
+  return { holder, wheel, css, cut, get top() { return st; }, set top(v) { st = v; } };
 }
 const base = { shopMods: true, shopScrollAnywhere: true, shopScrollLines: 2 };
 for (const extra of [{}, { shopClickThrough: true }, { shopRightThrough: true }, { shopRightThrough: false, shopClickThrough: false }, { shopHide: true, shopClear: true }]) {
@@ -94,6 +97,40 @@ for (const extra of [{}, { shopClickThrough: true }, { shopRightThrough: true },
   let all = true;
   for (let i = 0; i < 8; i++) all = p.wheel(-3, undefined, 150, 5).prevented && all;   // 40 ms of trackpad events
   ok(all && p.top === 2 * PAGE, 'pages: trackpad burst = one page per 35 ms (got ' + p.top / PAGE + ' pages)');
+}
+// Hide Cut-Off Hats (default on): the hat cut by the list's bottom edge is
+// hidden at every Scroll Speed; off, or with 4-Hat Pages paging, nothing is.
+// The list here is 250 px with 60 px rows, so a row is always cut.
+{
+  const p = run(Object.assign({}, base, { shopNoCut: true }), true);
+  ok(/\.mm-cut\{opacity:0!important;pointer-events:none!important\}/.test(p.css), 'cut hats: hidden and take no clicks');
+  ok(p.cut().join() === '4', 'cut hats: at the top, row 5 (cut by the bottom edge) is hidden (got ' + p.cut() + ')');
+  p.wheel(100);
+  ok(p.cut().join() === '6', 'cut hats: after a 2-row step, row 7 is the cut one (got ' + p.cut() + ')');
+  for (let i = 0; i < 20; i++) p.wheel(100);
+  ok(p.cut().join() === '15', 'cut hats: at the very bottom the top row is cut and hidden (got ' + p.cut() + ')');
+  for (const lines of [1, 3, 7]) {
+    const q = run(Object.assign({}, base, { shopNoCut: true, shopScrollLines: lines }), true);
+    let fine = true;
+    for (let i = 0; i < 8; i++) { q.wheel(100); fine = fine && q.cut().length <= 1; }
+    ok(fine, 'cut hats: works at Scroll Speed ' + lines);
+  }
+  const off = run(Object.assign({}, base, { shopNoCut: false }), true);
+  ok(off.cut().length === 0, 'cut hats off: nothing hidden');
+  const pages = run(Object.assign({}, base, { shopNoCut: true, shopPages: true }), true);
+  ok(pages.cut().length === 0, 'cut hats: left to 4-Hat Pages while it pages');
+  const card = run(Object.assign({}, base, { shopNoCut: true, shopMods: false }), true);
+  ok(card.cut().length === 0, 'cut hats: Shop card off = stock game');
+}
+// Scroll bar: hidden with Transparent Shop and whenever the list can't take
+// the mouse (Click-Through / Right-Click Through); shown otherwise.
+{
+  const bar = (extra) => /scrollbar-width:none/.test(run(Object.assign({}, base, extra)).css);
+  ok(bar({ shopClear: true, shopRightThrough: false }), 'scroll bar: hidden with Transparent Shop');
+  ok(bar({ shopRightThrough: true }), 'scroll bar: hidden with Right-Click Through (it could not be dragged)');
+  ok(bar({ shopClickThrough: true }), 'scroll bar: hidden with Click-Through');
+  ok(!bar({ shopRightThrough: false }), 'scroll bar: shown when the list takes the mouse and the shop is not transparent');
+  ok(!bar({ shopMods: false, shopClear: true, shopRightThrough: true }), 'scroll bar: Shop card off = stock game');
 }
 // Shop Size: CSS zoom on the shop only, and Scroll Speed still moves whole rows at any size
 for (const k of [0.5, 1.5, 2]) {

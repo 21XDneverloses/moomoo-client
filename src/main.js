@@ -269,7 +269,7 @@ const DEFAULTS = {
   // settings above; the others are kept here as { name: { key: value } }.
   activeProfile: 'Default',
   profiles: {},
-  shopClear: false, shopHide: false, shopScrollAnywhere: true, shopNoNames: false, shopPages: false, shopClickThrough: false, shopMiddleUnequip: false,
+  shopClear: false, shopHide: false, shopScrollAnywhere: true, shopNoNames: false, shopPages: false, shopNoCut: true, shopClickThrough: false, shopMiddleUnequip: false,
   shopAimLock: false,     // no longer read: Lock Aim Over Shop is now simply Click-Through Shop off
   shopRightThrough: true, // right-clicks go through the shop to the game, as if it were closed
   shopScrollLines: 4,     // hat shop: rows scrolled per mouse-wheel step, the same for everyone (no smooth scroll)
@@ -1151,6 +1151,7 @@ const PANEL_KEYS = {
   shopScrollAnywhere: { type: 'boolean' },
   shopNoNames: { type: 'boolean' },
   shopPages: { type: 'boolean' },
+  shopNoCut: { type: 'boolean' },
   shopClickThrough: { type: 'boolean' },
   shopAimLock: { type: 'boolean' },
   shopMiddleUnequip: { type: 'boolean' },

@@ -6,6 +6,12 @@
 //                     open), but it still opens, scrolls, and takes clicks as usual
 //   shopNoNames       hide hat names (images, prices and buttons stay)
 //   shopPages         4 hats per page, one page per mouse-wheel notch
+//   shopNoCut         Hide Cut-Off Hats: a hat only partly inside the list (cut by its top or bottom
+//                     edge) is hidden and takes no clicks, at every Scroll Speed (4-Hat Pages does
+//                     this by itself)
+//   The shop's scroll bar is hidden whenever it can't be used or shouldn't show: with Transparent
+//   Shop, and with Click-Through / Right-Click Through (the list then takes no mouse, so the bar
+//   can't be dragged; the wheel still scrolls it)
 //   shopClickThrough  off (default): the shop works as in the game.
 //                     on (as in the Invisible Hat Shop script): a left click on a hat you own equips it (no hit),
 //                     Buy still buys (no hit); a left click anywhere on the hat you are wearing (Unequip button
@@ -42,7 +48,10 @@ module.exports = function shopModules(initial) {
   const style = document.createElement('style');
   const CSS = {
     // Always (while the Shop card is on): the shop never smooth-scrolls.
-    shopMods: `#storeHolder{scroll-behavior:auto!important}`,
+    shopMods: `#storeHolder{scroll-behavior:auto!important}
+      #storeHolder .storeItem.mm-cut{opacity:0!important;pointer-events:none!important}`,
+    // No scroll bar (Transparent Shop, or the list can't take the mouse).
+    noBar: `#storeHolder{scrollbar-width:none!important}#storeHolder::-webkit-scrollbar{display:none!important}`,
     shopClear: `#storeMenu,#storeHolder{background:transparent!important;background-image:none!important;border:none!important;outline:none!important;box-shadow:none!important}
       #storeHolder .storeItem{background:transparent!important;background-image:none!important;border:none!important;outline:none!important;box-shadow:none!important}`,
     // Hide Shop Completely: invisible, but it still works (opacity, not
@@ -73,7 +82,8 @@ module.exports = function shopModules(initial) {
   const on = (k) => cfg.shopMods !== false && !!cfg[k];
   const shopZoom = () => { const n = Math.round(Number(cfg.shopZoom)); return Number.isFinite(n) ? Math.max(50, Math.min(200, n)) : 100; };
   function paintCss() {
-    const pick = { shopMods: () => cfg.shopMods !== false, seeThrough: rightOnly, clickThrough: () => on('shopClickThrough') };
+    const pick = { shopMods: () => cfg.shopMods !== false, seeThrough: rightOnly, clickThrough: () => on('shopClickThrough'),
+      noBar: () => on('shopClear') || on('shopClickThrough') || rightOnly() };
     const z = shopZoom();
     style.textContent = Object.keys(CSS).filter((k) => (pick[k] ? pick[k]() : on(k))).map((k) => CSS[k])
       .concat(cfg.shopMods !== false && z !== 100 ? [`#storeMenu{zoom:${z / 100}!important}`] : []).join('\n');
@@ -114,7 +124,7 @@ module.exports = function shopModules(initial) {
   function update() {
     if (!holder) return;
     equipped();
-    if (!on('shopPages')) { if (paged) unpage(); return; }
+    if (!on('shopPages')) { if (paged) unpage(); markCut(); return; }
     const list = items();
     if (!list.length) return;
     // Size the list to exactly 4 hats (measured with nothing forced first).
@@ -130,7 +140,31 @@ module.exports = function shopModules(initial) {
     const finalH = last.offsetTop + last.offsetHeight - list[lastStart].offsetTop;
     holder.style.setProperty('padding-bottom', Math.max(0, h - finalH) + 'px', 'important');
     paged = true;
+    markCut();
     goToPage(Math.min(page, positions.length - 1));
+  }
+  // Hide Cut-Off Hats: hats only partly inside the list are hidden (mm-cut).
+  // Measured on screen against the list's inside (between its borders), so
+  // it works at any Shop Size. Not while 4-Hat Pages pages the list (it hides
+  // other pages itself), and never if no hat at all would fit fully.
+  function markCut() {
+    if (!holder) return;
+    const all = [...holder.querySelectorAll('.storeItem')];
+    const cut = new Set();
+    if (on('shopNoCut') && !paged && shown(holder)) {
+      const r = holder.getBoundingClientRect();
+      const k = holder.offsetHeight > 0 && r.height > 0 ? r.height / holder.offsetHeight : 1;
+      const top = r.top + (holder.clientTop || 0) * k, bottom = top + holder.clientHeight * k;
+      let whole = 0;
+      for (const it of all) {
+        if (!shown(it)) continue;
+        const b = it.getBoundingClientRect();
+        if (b.bottom <= top + 1 || b.top >= bottom - 1) continue;           // fully outside: the list hides it anyway
+        if (b.top < top - 1 || b.bottom > bottom + 1) cut.add(it); else whole++;
+      }
+      if (!whole) cut.clear();
+    }
+    for (const it of all) it.classList.toggle('mm-cut', cut.has(it));
   }
   // Batched: at most one update per tick, on a timer (rAF runs thousands of
   // times a second with the FPS unlock).
@@ -139,11 +173,13 @@ module.exports = function shopModules(initial) {
     updating = true;
     setTimeout(() => { updating = false; try { update(); } catch (e) { /* never break the page */ } }, 16);
   }
+  const onScroll = () => { try { markCut(); } catch (e) { /* never break the page */ } };
   function attach(h) {
     if (holder === h) return;
     if (observer) observer.disconnect();
-    if (holder) unpage();
+    if (holder) { unpage(); holder.removeEventListener('scroll', onScroll); }
     holder = h; page = 0; positions = [];
+    holder.addEventListener('scroll', onScroll, { passive: true });
     observer = new MutationObserver(schedule);
     observer.observe(holder, { childList: true, characterData: true, subtree: true });
     schedule();
@@ -207,6 +243,7 @@ module.exports = function shopModules(initial) {
       top = tops[Math.max(0, Math.min(tops.length - 1, i + n))];
     }
     holder.scrollTop = Math.max(0, Math.min(max, top));
+    markCut();
   }
   // Lock Aim Over Shop: while the shop is see-through (Click-Through or
   // Right-Click Through), mouse moves over it do not turn you, as with the
@@ -229,7 +266,7 @@ module.exports = function shopModules(initial) {
     if (!holder || !inShop(x, y)) return null;
     const vis = holder.getBoundingClientRect();
     for (const it of holder.querySelectorAll('.storeItem')) {
-      if (it.classList.contains('mm-other-page')) continue;
+      if (it.classList.contains('mm-other-page') || it.classList.contains('mm-cut')) continue;
       const b = pick(it);
       if (b && within(it.getBoundingClientRect(), x, y, vis)) return { item: it, button: b, onButton: b !== it && within(b.getBoundingClientRect(), x, y, vis) };
     }
