@@ -135,7 +135,7 @@ app.whenReady().then(async () => {
     await mmc.tex('set', 'items/spikes.png', await mk(96, 96, (g, w) => { g.fillStyle = '#00e5a0'; g.beginPath(); for (let k = 0; k < 12; k++) { const r = (k % 2 ? 0.55 : 1) * w * 0.46; const a = k / 12 * 6.283; g.lineTo(w / 2 + Math.cos(a) * r, w / 2 + Math.sin(a) * r); } g.fill(); g.fillStyle = '#0b3d2e'; g.beginPath(); g.arc(w / 2, w / 2, w * 0.18, 0, 7); g.fill(); }));
     return 1; })()`);
   s = await lj(`mmc.tex('state')`);
-  ok(s.replaced.length === 4 && s.packs[0].count === 4, 'four textures replaced (' + s.replaced.join(', ') + ')');
+  ok(s.replaced.length === 4 && s.packs.find((p) => p.name === 'Neon Pack').count === 4, 'four textures replaced (' + s.replaced.join(', ') + ')');
   const files = sent.filter((x) => x[0] === 'mmc:tex-files');
   ok(files.some((x) => x[2] === false && x[1]['world/tree.png'] instanceof Uint8Array), 'each change sent to the game live');
   ok(fs.existsSync(path.join(DATA, 'texture-packs', 'Neon Pack', 'world', 'tree.png')), 'kept in texture-packs/Neon Pack/world/tree.png');
@@ -182,14 +182,14 @@ app.whenReady().then(async () => {
   ok(s.packs[0] && s.packs[0].name === 'MooMoo Client' && s.packs[0].builtin, 'MooMoo Client pack is in the list');
   s = await lj(`mmc.tex('enable', true)`);
   s = await lj(`mmc.tex('select', 'MooMoo Client')`);
-  ok(s.active === 'MooMoo Client' && s.replaced.length === 4, 'MooMoo Client pack picked: 4 buildings');
+  ok(s.active === 'MooMoo Client' && s.replaced.length === 237, 'MooMoo Client pack picked: every texture');
   await wait(400);
   ok(await lj(`document.querySelector('#texMgr .tx-bar button.red').disabled`), 'Delete is off for the built-in pack');
   await shot('launcher-client-pack');
   s = await lj(`mmc.tex('remove', 'MooMoo Client').catch((e) => ({ error: e.message }))`);
   ok(s.error && /comes with the client/.test(s.error), 'built-in pack can\'t be deleted');
   s = await lj(`mmc.tex('set', 'items/apple.png', new Uint8Array(${JSON.stringify([...require('fs').readFileSync(path.join(__dirname, '../src/packs/MooMoo Client/items/spikes.png'))])}))`);
-  ok(/^My Pack/.test(s.active) && s.replaced.length === 5, 'editing it makes an editable copy (' + s.active + ')');
+  ok(/^My Pack/.test(s.active) && s.replaced.length === 237, 'editing it makes an editable copy (' + s.active + ')');
 
   console.log(fails ? fails + ' FAILED' : 'all passed');
   app.exit(fails ? 1 : 0);

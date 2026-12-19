@@ -131,7 +131,7 @@
     const mineChip = h('button', { class: 'tx-chip', title: 'Only the textures this pack replaces' }, 'Replaced only');
     mineChip.addEventListener('click', () => { onlyMine = !onlyMine; paintGrid(); });
     const offNote = h('div', { class: 'tx-off' }, '');
-    const builtNote = h('div', { class: 'tx-off' }, 'MooMoo Client comes with the client: clean hexagon spikes that stay inside their hitbox. Replace any texture and a copy of it (My Pack) is made for you to edit. Pick None, or switch packs off, for the game\'s own look.');
+    const builtNote = h('div', { class: 'tx-off' }, 'MooMoo Client comes with the client: every texture redrawn in the client's own style (hexagon buildings that stay inside their hitbox). Replace any texture and a copy of it (My Pack) is made for you to edit. Pick None, or switch packs off, for the game\'s own look.');
     const body = h('div', { class: 'tx-body tx-drop' });
     const node = h('div', { class: 'tx' },
       h('div', { class: 'tx-top' }, h('h2', {}, 'Texture Packs'), h('label', {}, 'PACK'), sel, nameIn, sw),

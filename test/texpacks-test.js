@@ -149,14 +149,14 @@ for (const b of bundles) {
   const r2 = fs.mkdtempSync(path.join(os.tmpdir(), 'mmc-texb-'));
   const b = store(r2, { 'MooMoo Client': bdir });
   const l = b.list();
-  ok(l[0] && l[0].name === 'MooMoo Client' && l[0].builtin && l[0].count === 4, 'built-in pack listed first with its 4 spikes ' + JSON.stringify(l));
+  ok(l[0] && l[0].name === 'MooMoo Client' && l[0].builtin && l[0].count === require('../src/launcher/texcatalog').ALL.length, 'built-in pack listed first, every texture redrawn ' + JSON.stringify(l));
   const m = b.read('MooMoo Client');
-  ok(['items/spikes.png', 'items/greater_spikes.png', 'items/poison_spikes.png', 'items/spinning_spikes.png'].every((k) => m.has(k) && imageType(m.get(k)) === 'image/png'), 'built-in pack: 4 PNGs with game keys');
+  ok(['items/spikes.png', 'items/greater_spikes.png', 'items/poison_spikes.png', 'items/spinning_spikes.png'].every((k) => m.has(k) && imageType(m.get(k)) === 'image/png'), 'built-in pack: PNGs with game keys');
   let threw = 0;
   for (const f of [() => b.put('MooMoo Client', 'items/apple.png', PNG), () => b.remove('MooMoo Client', 'items/spikes.png'), () => b.rename('MooMoo Client', 'x'), () => b.del('MooMoo Client'), () => b.create('moomoo client')]) { try { f(); } catch { threw++; } }
   ok(threw === 5 && fs.existsSync(path.join(bdir, 'items', 'spikes.png')), 'built-in pack is read only (and its name is taken)');
   const c = b.copy('MooMoo Client', 'My Pack');
-  ok(c === 'My Pack' && b.read(c).size === 4 && !b.isBuiltin(c), 'copy of the built-in pack is a normal pack');
+  ok(c === 'My Pack' && b.read(c).size === m.size && !b.isBuiltin(c), 'copy of the built-in pack is a normal pack');
 }
 
 console.log(fails ? fails + ' FAILED' : 'all passed');
