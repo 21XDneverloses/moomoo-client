@@ -897,14 +897,6 @@ function createWindow() {
   lastBg = null;
   setWinTimer(wantWinTimer());
   for (const ev of ['focus', 'blur', 'minimize', 'restore', 'hide', 'show']) win.on(ev, onBgChange);
-  // Windows: after a minimize + restore (or a resize / maximize) the window is
-  // active again but the page inside it doesn't get key presses until it is
-  // clicked, so the Menu Key (and every hotkey) did nothing. Hand the page the
-  // keyboard focus back whenever the window gets it.
-  const refocusPage = () => setTimeout(() => {
-    if (win && !win.isDestroyed() && win.isFocused() && !win.webContents.isFocused()) win.webContents.focus();
-  }, 0);
-  for (const ev of ['focus', 'restore', 'maximize', 'unmaximize', 'resized']) win.on(ev, refocusPage);
 
   // The game asks "are you sure you want to leave?" when the page closes.
   // Electron has no dialog for that and silently cancels the close, which is
