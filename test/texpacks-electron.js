@@ -83,6 +83,26 @@ app.whenReady().then(async () => {
   // the image's left half is blue: on the hotbar it stays left, in the world it is turned a quarter (left -> top)
   ok(await px(`i0(N.list[0], true)`, 10, Math.floor(S / 2)) === '0,0,255,255' && await px(`i0(N.list[0], true)`, S - 10, Math.floor(S / 2)) === '255,255,0,255', 'hotbar icon upright');
   ok(await px(`i0(N.list[0], false)`, Math.floor(S / 2), 10) === '0,0,255,255' && await px(`i0(N.list[0], false)`, Math.floor(S / 2), S - 10) === '255,255,0,255', 'world sprite turned a quarter like the game\'s');
+  // the built-in boost pad's arrow and turret's gun point UP in the picture: the client turns world
+  // sprites a quarter like the game, so placed they point where the game's own do (1.0.50 had them a quarter off)
+  for (const [f, col] of [['boost_pad', '242,226,74'], ['turret', '154,160,168']]) {
+    const b64 = fs.readFileSync(path.join(__dirname, '../src/packs/MooMoo Client/items/' + f + '.png')).toString('base64');
+    const [ang, narrow, count] = await js(`(async () => { const i = new Image(); i.src = 'data:image/png;base64,${b64}'; await i.decode();
+      const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.drawImage(i, 0, 0, 256, 256);
+      const d = g.getImageData(0, 0, 256, 256).data, [R, G, B] = '${col}'.split(',').map(Number), pts = [];
+      for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { const o = (y * 256 + x) * 4; if (Math.abs(d[o] - R) + Math.abs(d[o + 1] - G) + Math.abs(d[o + 2] - B) <= 30) pts.push([x, y]); }
+      const cx = pts.reduce((s, q) => s + q[0], 0) / pts.length, cy = pts.reduce((s, q) => s + q[1], 0) / pts.length;
+      // the tip: the shape's point farthest from the middle of the picture
+      let tip = pts[0], best = -1; for (const q of pts) { const dd = (q[0] - 128) ** 2 + (q[1] - 128) ** 2; if (dd > best) { best = dd; tip = q; } }
+      // an arrow: narrow at its point, wide at its base (rows near the top vs near the bottom, columns left vs right)
+      const ys = pts.map((q) => q[1]), xs = pts.map((q) => q[0]), y0 = Math.min(...ys), y1 = Math.max(...ys), x0 = Math.min(...xs), x1 = Math.max(...xs);
+      const rowW = (y) => pts.filter((q) => q[1] === Math.round(y)).length, colH = (x) => pts.filter((q) => q[0] === Math.round(x)).length;
+      const narrow = { up: rowW(y0 + (y1 - y0) * 0.2) < rowW(y0 + (y1 - y0) * 0.8) / 2, down: rowW(y1 - (y1 - y0) * 0.2) < rowW(y1 - (y1 - y0) * 0.8) / 2,
+        left: colH(x0 + (x1 - x0) * 0.2) < colH(x0 + (x1 - x0) * 0.8) / 2, right: colH(x1 - (x1 - x0) * 0.2) < colH(x1 - (x1 - x0) * 0.8) / 2 };
+      return [Math.round(Math.atan2(tip[1] - 128, tip[0] - 128) * 180 / Math.PI), narrow, pts.length]; })()`);
+    const up = f === 'turret' ? Math.abs(ang + 90) <= 15 : narrow.up && !narrow.down && !narrow.left && !narrow.right;
+    ok(count > 50 && up, 'built-in ' + f + ' points up in the picture (' + JSON.stringify(f === 'turret' ? ang : narrow) + '), so placed it faces like the game\'s');
+  }
   ok(await js('resetCalls') > resets0 && await js('barRuns') > bars0, 'live change: the game\'s reset ran and the hotbar was drawn again');
   await js(`window.postMessage({ __mmc: 'tex', files: { 'hats/hat_7.png': null } }, '*'); 1`);
   await wait(200);
