@@ -36,7 +36,7 @@ const spikeStar = (d, n, metal, core, boss, extra) => { d.add(d.part(starP(n, 98
 I.spikes = () => { const d = doc(); return spikeStar(d, 5, 'steel', T.shell, T.gold); };
 I.greater_spikes = () => { const d = doc(); return spikeStar(d, 6, 'steel', T.black, T.gold, d.line(circ(X, X, 42), GOLD, 5)); };
 I.poison_spikes = () => { const d = doc(); return spikeStar(d, 6, tint('leaf', '#6f9a4a'), tint('leaf', '#2f4a24'), tint('emerald', '#9fd84a')); };
-I.spinning_spikes = () => { const d = doc(); let sw = ''; for (let k = 0; k < 3; k++) sw += G(`rotate(${k * 120} ${X} ${X})`, d.line(`M${X} ${X - 44} A44 44 0 0 1 ${X + 38} ${X + 22}`, GOLD, 6)); return spikeStar(d, 6, 'steel', T.shell, T.gold, sw); };
+I.spinning_spikes = () => { const d = doc(); let sw = ''; for (let k = 0; k < 3; k++) sw += G(`rotate(${k * 120} ${X} ${X})`, d.line(`M${X} ${X - 44} A44 44 0 0 1 ${X + 44} ${X}`, GOLD, 6)); return spikeStar(d, 6, 'steel', T.shell, T.gold, sw); };
 function mill(sail1, sail2, hub, arm = 'dwood') { const d = doc();
   for (let i = 0; i < 4; i++) d.add(G(`rotate(${i * 90 + 45} 128 128)`, d.part(rrect(122, 22, 12, 100, 5), arm, { sw: 6 }) + d.part(polyD([[134, 30], [170, 40], [160, 112], [134, 112]]), i % 2 ? sail1 : sail2, { sw: 7 })));
   d.add(d.part(ngon(X, X, 30, 8), hub), d.part(circ(X, X, 12), T.gold, { sw: 6, shade: 2 })); return d.svg(); }
