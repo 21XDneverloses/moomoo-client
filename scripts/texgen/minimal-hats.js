@@ -133,6 +133,53 @@ H[50] = () => p('M40 160 C30 110 70 76 128 76 C190 76 228 110 216 160 C206 200 1
 H[31] = () => mir(p('M62 120 C30 132 14 160 18 186 C40 176 62 168 80 160 Z', '#f8a04a') + p('M86 190 C70 210 66 232 74 248 C94 236 106 222 112 206 Z', '#f8a04a')) + p('M168 46 C176 20 200 18 206 34 C196 48 184 54 168 56 Z', '#c0464a') + e(86, 78, '#f8a04a', X, 116) + eyes2(70, 26, 10); // Flipper Hat
 H[27] = () => mir(p('M70 92 C40 70 14 76 4 96 C30 98 48 104 64 116 Z', '#f0b030') + p('M70 160 C40 182 14 176 4 156 C30 154 48 148 64 136 Z', '#f0b030')) + e(80, 66, '#6c6e72', X, X) + r(112, 74, 32, 108, '#f0b030', 6); // Scavenger Gear: gold claws out to the sides
 
+// ---- second review: traced on a grid from the game's own hats, nothing added ----
+const G = '#4d4f53'; // the game's outline grey
+const q = (d, f, sw = 8) => `<path d="${d}" fill="${f}" stroke="${G}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+const qc = (rad, f, x = X, y = X, sw = 8) => `<circle cx="${x}" cy="${y}" r="${rad}" fill="${f}"${sw ? ` stroke="${G}" stroke-width="${sw}"` : ''}/>`;
+const eyeG = (x, y, rad = 11) => qc(rad, G, x, y, 0) + qc(rad * 0.36, '#ffffff', x - rad * 0.28, y - rad * 0.32, 0);
+const helm = 'M60 68 C100 58 156 58 196 68 C222 74 228 110 222 140 C212 190 172 222 128 222 C84 222 44 190 34 140 C28 110 34 74 60 68 Z';
+const visor = (body, ring, bars) => qc(56, ring, X, 146) + qc(38, body, X, 146) + `<rect x="108" y="116" width="14" height="60" rx="3" fill="${bars}" stroke="${G}" stroke-width="5"/><rect x="134" y="116" width="14" height="60" rx="3" fill="${bars}" stroke="${G}" stroke-width="5"/>`;
+const snow = q('M52 84 C62 56 92 52 108 60 C118 46 140 46 150 58 C168 50 196 56 204 82 C194 78 186 84 178 80 C168 88 156 80 148 86 C136 78 122 86 110 80 C98 88 86 80 76 86 C66 80 60 88 52 84 Z', '#f6f9fc', 6)
+  + `<path d="M36 128 C30 140 36 150 44 148 C42 140 44 134 36 128 Z M220 128 C226 140 220 150 212 148 C214 140 212 134 220 128 Z" fill="#f6f9fc"/>`;
+H[6] = () => q(helm, '#8f9094') + visor('#8f9094', '#c9cacd', '#c9cacd'); // Soldier Helmet
+H[60] = () => q(helm, '#9dbcdc') + visor('#9dbcdc', '#d2e4f6', '#eef6ff') + snow + q('M128 20 L140 40 L134 62 H122 L116 40 Z', '#9fe0ff', 5) + q('M100 40 L108 52 L104 66 L94 64 L92 50 Z', '#9fe0ff', 4) + q('M156 40 L148 52 L152 66 L162 64 L164 50 Z', '#9fe0ff', 4); // Frost Helm: Soldier Helmet, iced over
+H[21] = () => q(helm, '#6c6d71') + visor('#6c6d71', '#8f9094', '#8f9094') + snow; // Plague Mask: the dark helmet with a white top
+H[40] = () => qc(92, '#8f9094', X, 132) + q('M44 104 C50 58 86 38 128 38 C170 38 206 58 212 104 C190 92 160 86 128 86 C96 86 66 92 44 104 Z', '#6f8f86')
+  + eyeG(100, 72) + eyeG(156, 72) + `<path d="M106 112 A22 20 0 0 1 150 112" fill="none" stroke="${G}" stroke-width="18" stroke-linecap="round"/><path d="M106 112 A22 20 0 0 1 150 112" fill="none" stroke="#f6a04d" stroke-width="8" stroke-linecap="round"/>`
+  + q('M58 122 C40 104 18 100 10 112 C22 124 40 136 62 142 Z', '#e2d1b0') + q('M198 122 C216 104 238 100 246 112 C234 124 216 136 194 142 Z', '#e2d1b0')
+  + q('M98 136 C80 156 78 190 88 214 C100 196 108 170 112 146 Z', '#e2d1b0') + q('M158 136 C176 156 178 190 168 214 C156 196 148 170 144 146 Z', '#e2d1b0'); // Tank Gear
+H[55] = () => [[40, 82], [216, 82], [34, 120], [222, 120]].map(([x, y]) => q(`M${x} ${y - 8} L${x + (x < X ? -14 : 14)} ${y} L${x} ${y + 8} Z`, '#e3c84a', 4)).join('')
+  + q('M92 44 L118 52 V40 H138 V52 L164 44 L212 80 L218 140 C214 180 176 210 128 222 C80 210 42 180 38 140 L44 80 Z', '#a89c44')
+  + `<path d="M70 86 L100 64 V100 H156 V64 L186 86 V122 C164 112 92 112 70 122 Z" fill="#7d7434"/><path d="M118 52 V100 H138 V52 Z" fill="#3e3a2a"/>`
+  + `<ellipse cx="64" cy="172" rx="22" ry="14" fill="#c4534f" stroke="${G}" stroke-width="6"/><ellipse cx="192" cy="172" rx="22" ry="14" fill="#c4534f" stroke="${G}" stroke-width="6"/>`
+  + q('M108 146 C108 136 148 136 148 146 L144 214 C140 240 116 240 112 214 Z', '#c4534f'); // Bloodthirster
+H[56] = () => qc(92, '#555366', X, 138) + q('M44 74 C40 52 62 38 82 50 C104 40 152 40 174 50 C194 38 216 52 212 74 C200 122 152 160 128 198 C104 160 56 122 44 74 Z', '#7e7b8f')
+  + `<ellipse cx="128" cy="78" rx="50" ry="24" fill="#90909a"/>` + qc(10, G, 110, 82, 0) + qc(4, '#d8545a', 110, 80, 0) + qc(10, G, 148, 80, 0) + qc(4, '#d8545a', 148, 78, 0); // Assassin Gear
+H[52] = () => p(star(34, 116, 106, X, 126), '#f4f4f4', 5, 'miter') + qc(26, '#e8d2b0', 72, 42) + qc(26, '#e8d2b0', 184, 42) + qc(98, '#6c6d71', X, 128)
+  + q('M36 116 C40 62 82 34 128 34 C174 34 216 62 220 116 C196 100 162 92 128 92 C94 92 60 100 36 116 Z', '#8f9094')
+  + q('M128 74 C148 96 152 122 146 142 C142 160 160 170 162 190 L172 220 H84 L94 190 C96 170 114 160 110 142 C104 122 108 96 128 74 Z', '#f2f2f2'); // Thief Gear
+H[58] = () => q('M68 84 L58 52 L88 70 Z', '#b9babd', 6) + q('M188 84 L198 52 L168 70 Z', '#b9babd', 6)
+  + q('M62 140 C40 124 18 106 8 92 C14 128 34 154 60 164 Z', '#b9babd') + q('M194 140 C216 124 238 106 248 92 C242 128 222 154 196 164 Z', '#b9babd')
+  + q('M54 206 L62 224 L76 214 Z', '#b9babd', 5) + q('M202 206 L194 224 L180 214 Z', '#b9babd', 5)
+  + q('M92 44 L118 52 V40 H138 V52 L164 44 L210 80 L214 150 C206 196 170 216 128 222 C86 216 50 196 42 150 L46 80 Z', '#636468')
+  + `<path d="M70 86 L100 64 V100 H156 V64 L186 86 V120 C164 110 92 110 70 120 Z" fill="#48494d"/><path d="M118 52 V100 H138 V52 Z" fill="#323336"/>`
+  + q('M128 150 C140 160 140 172 128 178 C116 172 116 160 128 150 Z', '#b9babd', 5) + q('M128 178 C140 188 140 200 128 206 C116 200 116 188 128 178 Z', '#b9babd', 5) + q('M128 206 C140 216 138 228 128 238 C118 228 116 216 128 206 Z', '#b9babd', 5); // Dark Knight
+// Monkey Head without the stray line
+H[38] = () => head('#a07c52', '#f0c870', null, c(36, '#f0c870', X - 30, 84, 0) + c(36, '#f0c870', X + 30, 84, 0) + e(30, 26, '#f0c870', X, 60, 0) + c(6, OUT, X - 12, 50, 0) + c(6, OUT, X + 12, 50, 0) + eyes2(98, 26, 11),
+  mir(p('M64 176 C40 186 30 210 40 226 C60 226 80 210 92 192 Z', '#a07c52')));
+// Shame!: the clown's face points to the front (top) like the game's faces; rainbow hair at the back
+H[45] = () => p('M164 160 C196 172 222 200 230 236 C206 224 182 214 158 198 Z', '#e8463c') + p('M92 160 C60 170 30 200 20 236 C44 224 70 214 96 196 Z', '#4f86d8')
+  + p('M128 168 C150 200 150 230 128 248 C106 230 106 200 128 168 Z', '#f6c832') + c(84, '#f6e3c8', X, 118)
+  + rot(180, c(14, '#f2a6a0', X - 44, 104, 0) + c(14, '#f2a6a0', X + 44, 104, 0) + eyes2(96, 24, 10) + line('M86 152 C106 172 150 172 170 152', '#e8302a', 8)) + c(16, '#e8302a', X, 112);
+
+// Spike Gear, traced: grey cap with eyes over a gold face; the spinning star on top;
+// the shop icon has the star turned to the diagonals over the hat
+const sgBase = (rad) => qc(rad, '#a5974c') + q(`M${X - rad + 6} ${X - 6} C${X - rad + 6} ${X - rad * 1.1} ${X + rad - 6} ${X - rad * 1.1} ${X + rad - 6} ${X - 6} C${X + rad * 0.5} ${X - rad * 0.42} ${X - rad * 0.5} ${X - rad * 0.42} ${X - rad + 6} ${X - 6} Z`, '#8f9094', 6) + eyeG(X - rad * 0.36, X - rad * 0.58, rad * 0.14) + eyeG(X + rad * 0.36, X - rad * 0.58, rad * 0.14);
+H[11] = () => sgBase(78);
+H['11_top'] = () => q(star(4, 102, 36, X, X, -Math.PI / 2), '#a8abb0', 7) + qc(46, '#d2bf58');
+H['11_p'] = () => sgBase(94) + q(star(4, 120, 40, X, X, -Math.PI / 4), '#a8abb0', 7) + qc(52, '#d2bf58');
+
 module.exports = () => {
   const out = {};
   for (const k of Object.keys(H)) out['hats/hat_' + k + '.png'] = svg(H[k]());

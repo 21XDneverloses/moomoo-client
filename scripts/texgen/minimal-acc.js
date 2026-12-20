@@ -37,7 +37,11 @@ const A = {
   13: () => svg(wing('#ffffff')), // Angel Wings
   19: () => svg(wing('#2b2d31', '#4a4d55')), // Shadow Wings
   18: () => svg(wing('#d6383a', '#8a1d1d')), // Blood Wings
-  21: () => svg(`<g transform="translate(200 0) scale(-1 1)">${wing('#a8acb4', '#5d636b')}</g>`), // Corrupt X Wings
+  21: () => { let lobe = ''; const cx = 70, cy = 100, RX = 46, RY = 92; const pt = (a, k = 1) => (cx + RX * k * Math.cos(a)).toFixed(1) + ' ' + (cy + RY * k * Math.sin(a)).toFixed(1);
+    lobe += p(`M${cx} ${cy - 12} L${pt(-Math.PI / 2)} A${RX} ${RY} 0 0 1 ${pt(-0.06)} L${cx + 18} ${cy - 6} L${cx + 6} ${cy - 12} Z`, '#b9bcc2');
+    for (let i = 1; i < 7; i++) { const a = -Math.PI / 2 + i * Math.PI * 0.46 / 7; lobe += line(`M${pt(a, 0.35)} L${pt(a, 0.9)}`, '#6c6e74', 4); }
+    return svg(flipY(lobe)); }, // Corrupt X Wings: a ribbed fan behind you, curved edge toward you like the game's
+// Corrupt X Wings: a ribbed fan spread out behind you, like the game's
 };
 
 module.exports = () => {

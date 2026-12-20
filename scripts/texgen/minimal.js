@@ -51,8 +51,8 @@ const M = {
   'items/windmill.png': svg(c(60, '#8a5a2e') + blades(4, 81, 30, '#c99248') + c(24, '#6b431f')),
   'items/faster_windmill.png': svg(c(60, '#6c727a') + blades(4, 81, 30, '#e6e8eb') + c(24, '#4a4e56')),
   'items/power_mill.png': svg(c(60, '#b08a1e') + blades(4, 81, 30, '#f6d24a') + c(24, '#6b4a10')),
-  // mine: a rock with a dark shaft held up by wooden beams
-  'items/mine.png': svg(p(hex(98), '#8a9098', W, 'miter') + p('M86 196 V128 C86 92 170 92 170 128 V196 Z', '#1c1d20', 0) + line('M80 200 V126 C80 82 176 82 176 126 V200', '#a8743c', 14) + line('M60 200 H196', '#6c727a', 6)),
+  // mine: the game's grey hexagon with a pale stone in it
+  'items/mine.png': svg(p(hex(98), '#8f9094', W, 'miter') + p('M96 76 L158 70 L190 120 L168 176 L102 182 L70 130 Z', '#c4c6ca', 5) + line('M120 100 L136 126 L128 150 M150 110 L164 132', '#9a9ca0', 5)),
   'items/sapling.png': svg(p(star(7, 100, 70), '#5fae3c') + p(star(7, 62, 42), '#86d45a', 0) + c(14, '#6b431f', X, X, 0)),
   // pit trap: a round hole at the hitbox, hazard ring
   'items/pit_trap.png': svg(c(96, '#f2c832') + `<circle cx="${X}" cy="${X}" r="96" fill="none" stroke="#2b2d31" stroke-width="16" stroke-dasharray="26 24"/>` + c(66, '#141518', X, X, 5)),
