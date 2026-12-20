@@ -272,7 +272,7 @@ const DEFAULTS = {
   // settings above; the others are kept here as { name: { key: value } }.
   activeProfile: 'Default',
   profiles: {},
-  shopClear: false, shopHide: false, shopScrollAnywhere: true, shopNoNames: false, shopPages: false, shopNoCut: true, shopClickThrough: false, shopMiddleUnequip: false,
+  shopClear: false, shopHide: false, shopScrollAnywhere: true, shopNoNames: false, shopPages: false, shopNoCut: true, shopRows: '0', shopClickThrough: false, shopMiddleUnequip: false,
   shopAimLock: false,     // no longer read: Lock Aim Over Shop is now simply Click-Through Shop off
   shopRightThrough: true, // right-clicks go through the shop to the game, as if it were closed
   shopScrollLines: 4,     // hat shop: rows scrolled per mouse-wheel step, the same for everyone (no smooth scroll)
@@ -348,6 +348,12 @@ const DEFAULTS = {
   // Custom Name Colours (bundle-patch.js 'nameColor' + hudmods.js, live)
   nameColors: false,
   nameSelfColor: '#ffffff', nameTeamColor: '#7ee559', nameEnemyColor: '#ff6b6b',
+  // 1.0.55: Name Opacity (bundle-patch.js 'nameAlpha' + hudmods.js, live), % per group
+  nameAlphaOn: false,
+  nameAlphaSelf: 50, nameAlphaTeam: 50, nameAlphaEnemy: 50, nameAlphaAnimal: 50,
+  // 1.0.55: Map Colours (bundle-patch.js 'mapColor' + hudmods.js, live): ground colours
+  mapColors: false,
+  mapGrass: '#b6db66', mapSnow: '#ffffff', mapDesert: '#dbc666', mapBank: '#dbc666', mapRiver: '#91b2db',
   // 1.0.39: Health Bar Size (bundle-patch.js 'bars' + hudmods.js, live)
   hbarOn: false,
   hbarLength: 100,          // % of the game's length
@@ -405,6 +411,11 @@ function loadConfig() {
     // 1.0.31: Motion Blur is the MoomooVisuals per-sprite blur; the old
     // frame-trail strength (0.1-1) has no meaning there.
     delete saved.motionBlurStrength;
+    // 1.0.55: 4-Hat Pages is gone; No Cut-Off Hats fits the list to whole
+    // rows at any Scroll Speed. Someone who used pages keeps the same feel:
+    // 4 hats shown, 4 rows per wheel step.
+    if (saved.shopPages === true) { saved.shopRows = '4'; saved.shopScrollLines = 4; saved.shopNoCut = true; logLine('shopPages -> shopRows 4 + shopScrollLines 4'); }
+    saved.shopPages = false;
     saved.configVersion = DEFAULTS.configVersion;
     config = { ...DEFAULTS, ...saved };
     if (movedBackend) saveConfig();
@@ -505,7 +516,7 @@ function patchGameScript(url, text) {
     const canvasFx = config.visualsOn !== false;
     const { patchBundle } = require('./bundle-patch');
     const { MOTION_KEYS } = require('./motionblur');
-    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, chatColor: canvasFx, nameColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
+    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, chatColor: canvasFx, nameColor: canvasFx, nameAlpha: canvasFx, mapColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
       world: canvasFx, bars: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
       spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed,
       tex: true, direct: !!config.directToScreen, motion: !!config.motionBlur, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) });
@@ -1181,6 +1192,7 @@ const PANEL_KEYS = {
   shopNoNames: { type: 'boolean' },
   shopPages: { type: 'boolean' },
   shopNoCut: { type: 'boolean' },
+  shopRows: { type: 'string', values: ['0', '1', '2', '3', '4', '5', '6', '7', '8'] },
   shopClickThrough: { type: 'boolean' },
   shopAimLock: { type: 'boolean' },
   shopMiddleUnequip: { type: 'boolean' },
@@ -1294,6 +1306,17 @@ const PANEL_KEYS = {
   nameSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   nameTeamColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   nameEnemyColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  nameAlphaOn: { type: 'boolean' },
+  nameAlphaSelf: { type: 'number', min: 0, max: 100, int: true },
+  nameAlphaTeam: { type: 'number', min: 0, max: 100, int: true },
+  nameAlphaEnemy: { type: 'number', min: 0, max: 100, int: true },
+  nameAlphaAnimal: { type: 'number', min: 0, max: 100, int: true },
+  mapColors: { type: 'boolean' },
+  mapGrass: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  mapSnow: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  mapDesert: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  mapBank: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  mapRiver: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   hbarOn: { type: 'boolean' },
   hbarLength: { type: 'number', min: 50, max: 300, int: true },
   hbarThick: { type: 'number', min: 50, max: 400, int: true },
@@ -1369,7 +1392,7 @@ const PRESETS = {
   Default: { label: 'Client Defaults', desc: 'Every setting back to how the client starts.', values: () => Object.fromEntries(PROFILE_KEYS().map((k) => [k, DEFAULTS[k]])) },
   PvP: { label: 'PvP', desc: 'Exact HP numbers, reload dots, damage numbers, aim line, keystrokes, the fast shop tweaks and smoothing.',
     values: () => ({ hpMode: 'numbers', reloadDots: true, damageNumbers: true, aimLine: true, autohitLabel: true, keystrokes: true, netHud: true,
-      shopMods: true, shopClickThrough: true, shopMiddleUnequip: true, shopRightThrough: true, shopPages: true, smoothNet: true }) },
+      shopMods: true, shopClickThrough: true, shopMiddleUnequip: true, shopRightThrough: true, shopNoCut: true, shopRows: '4', shopScrollLines: 4, smoothNet: true }) },
   Performance: { label: 'Performance', desc: 'Lighter menus, no reflections or vignette, fewer overlays, ads blocked.',
     values: () => ({ lightUI: true, blockAds: true, riverReflections: false, vignette: 0, motionBlur: false, keystrokes: false, statsBox: false, hatNames: false, customMenu: false }) },
   Clean: { label: 'Clean', desc: 'Only the game and HP %: no stats, ping, keystrokes, aim line or labels.',

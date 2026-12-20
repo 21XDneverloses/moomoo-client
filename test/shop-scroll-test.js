@@ -84,51 +84,16 @@ for (const extra of [{}, { shopClickThrough: true }, { shopRightThrough: true },
   const p = run(Object.assign({}, base, { shopScrollLines: 'x' }));
   p.wheel(100); ok(p.top === 4 * ROW, 'a bad value falls back to 4 rows');
 }
-{
-  // 4-Hat Pages: one page per wheel event, with only the 35 ms trackpad gap
-  // (it used to drop every event within 160 ms of the last page turn).
-  const p = run(Object.assign({}, base, { shopPages: true }), true);
-  const PAGE = 4 * ROW;
-  p.wheel(100, undefined, 150, 100);
-  ok(p.top === PAGE, 'pages: one notch = one page (got ' + p.top / ROW + ' rows)');
-  p.wheel(100, undefined, 150, 40);
-  p.wheel(100, undefined, 150, 40);
-  ok(p.top === 3 * PAGE, 'pages: fast notches 40 ms apart each turn a page (got ' + p.top / PAGE + ' pages)');
-  let all = true;
-  for (let i = 0; i < 8; i++) all = p.wheel(-3, undefined, 150, 5).prevented && all;   // 40 ms of trackpad events
-  ok(all && p.top === 2 * PAGE, 'pages: trackpad burst = one page per 35 ms (got ' + p.top / PAGE + ' pages)');
-}
-// Hide Cut-Off Hats (default on): the hat cut by the list's bottom edge is
-// hidden at every Scroll Speed; off, or with 4-Hat Pages paging, nothing is.
-// The list here is 250 px with 60 px rows, so a row is always cut.
-{
-  const p = run(Object.assign({}, base, { shopNoCut: true }), true);
-  ok(/\.mm-cut\{opacity:0!important;pointer-events:none!important\}/.test(p.css), 'cut hats: hidden and take no clicks');
-  ok(p.cut().join() === '4', 'cut hats: at the top, row 5 (cut by the bottom edge) is hidden (got ' + p.cut() + ')');
-  p.wheel(100);
-  ok(p.cut().join() === '6', 'cut hats: after a 2-row step, row 7 is the cut one (got ' + p.cut() + ')');
-  for (let i = 0; i < 20; i++) p.wheel(100);
-  ok(p.cut().join() === '15', 'cut hats: at the very bottom the top row is cut and hidden (got ' + p.cut() + ')');
-  for (const lines of [1, 3, 7]) {
-    const q = run(Object.assign({}, base, { shopNoCut: true, shopScrollLines: lines }), true);
-    let fine = true;
-    for (let i = 0; i < 8; i++) { q.wheel(100); fine = fine && q.cut().length <= 1; }
-    ok(fine, 'cut hats: works at Scroll Speed ' + lines);
-  }
-  const off = run(Object.assign({}, base, { shopNoCut: false }), true);
-  ok(off.cut().length === 0, 'cut hats off: nothing hidden');
-  const pages = run(Object.assign({}, base, { shopNoCut: true, shopPages: true }), true);
-  ok(pages.cut().length === 0, 'cut hats: left to 4-Hat Pages while it pages');
-  const card = run(Object.assign({}, base, { shopNoCut: true, shopMods: false }), true);
-  ok(card.cut().length === 0, 'cut hats: Shop card off = stock game');
-}
-// Scroll bar: hidden with Transparent Shop and whenever the list can't take
-// the mouse (Click-Through / Right-Click Through); shown otherwise.
+// 4-Hat Pages is gone (1.0.55); No Cut-Off Hats / Hats Shown need a real
+// page: npx electron test/shop-fit-electron.js
+// Scroll bar: hidden only with Transparent Shop (1.0.55: with Click-Through /
+// Right-Click Through it works again, see shop-fit-electron.js).
 {
   const bar = (extra) => /scrollbar-width:none/.test(run(Object.assign({}, base, extra)).css);
   ok(bar({ shopClear: true, shopRightThrough: false }), 'scroll bar: hidden with Transparent Shop');
-  ok(bar({ shopRightThrough: true }), 'scroll bar: hidden with Right-Click Through (it could not be dragged)');
-  ok(bar({ shopClickThrough: true }), 'scroll bar: hidden with Click-Through');
+  ok(!bar({ shopRightThrough: true }), 'scroll bar: shown with Right-Click Through');
+  ok(!bar({ shopClickThrough: true }), 'scroll bar: shown with Click-Through');
+  ok(bar({ shopClickThrough: true, shopClear: true }), 'scroll bar: hidden with Transparent + Click-Through');
   ok(!bar({ shopRightThrough: false }), 'scroll bar: shown when the list takes the mouse and the shop is not transparent');
   ok(!bar({ shopMods: false, shopClear: true, shopRightThrough: true }), 'scroll bar: Shop card off = stock game');
 }

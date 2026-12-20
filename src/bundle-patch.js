@@ -91,6 +91,8 @@ const NAMES = /(\w+)==(\w+)&&\w+\(\)\?null:\1\.clan\);if\((\w+)\.text!=""\|\|\(\
 // window.__mmcKeepShots is true. Nothing is sent; the game's own blur/focus
 // handlers are left exactly as they are.
 const BLUR_FLAG = /window\.onblur=function\(\)\{(\w+)=!1\}/g;
+// the ground fill at the top of the draw loop (Map Colours)
+const MAP_GROUND = /([\w$]+)\.snowBiomeTop-([\w$]+)<=0&&\1\.mapScale-\1\.snowBiomeTop-\2>=/g;
 const CHAT = /(\w+)\.chatCountdown<=0&&\(\1\.chatCountdown=0\);/g;
 // the chat bubble's text: renderer.text(player.chatMessage, ...
 const CHAT_TEXT = /([\w$]+)\.text\(([\w$]+)\.chatMessage,/g;
@@ -201,7 +203,7 @@ function findBox(text, A, fillAt) {
 const DIRECT = /([\w$]+)=([\w$]+)\.getContext\("webgl",\{(?=alpha:!!([\w$]+)\.overlay,)/g;
 
 function patchBundle(text, o) {
-  const applied = { tex: false, direct: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, shots: false, spin: false, world: false, bars: false, motion: false };
+  const applied = { tex: false, direct: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, nameAlpha: false, mapColor: false, shots: false, spin: false, world: false, bars: false, motion: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -297,6 +299,52 @@ function patchBundle(text, o) {
         const c = call[0][1], at = start + call[0].index + call[0][0].length - 1 - c.length;
         edits.push([at, c.length, '(window.__mmcNameColor&&window.__mmcNameColor(' + p + ')||' + c + ')']);
         applied.nameColor = true;
+      }
+    }
+  }
+  if (o.nameAlpha) {
+    // Name Opacity (1.0.55): the whole label (clan tag, name, crown, icon) is
+    // drawn at window.__mmcNameAlpha(player, isMe) (hudmods.js) times the
+    // canvas's own alpha; 1 = as the game draws it. Health bars are outside
+    // that block and untouched. Only if the block's ctx and its end are found.
+    const m = [...text.matchAll(NAMES)];
+    if (m.length === 1) {
+      const [full, p, me] = m[0], start = m[0].index, win = text.slice(start, start + 1400);
+      const ctx = /([\w$]+)\.drawImage\([\w$]+\.crown,/.exec(win);
+      // the text renderer: the world one, or the sharp text layer on hi-DPI screens
+      const lab = /=([\w$]+)\.label\([\w$]+,/.exec(win);
+      const end = win.indexOf('}' + p + '.health>0&&(');
+      if (ctx && lab && end > full.length && win[full.length] === '{') {
+        const A = ctx[1], L = lab[1];
+        const set = (v) => A + '.globalAlpha=' + v + (L !== A ? ',' + L + '!==' + A + '&&(' + L + '.globalAlpha=' + v + ')' : '');
+        edits.push([start + full.length + 1, 0, 'const __mmcNa=window.__mmcNameAlpha?window.__mmcNameAlpha(' + p + ',' + p + '==' + me + '):1,__mmcGa=' + A + '.globalAlpha;__mmcNa<1&&(' + set('__mmcGa*__mmcNa') + ');']);
+        edits.push([start + end, 0, ';__mmcNa<1&&(' + set('__mmcGa') + ')']);
+        applied.nameAlpha = true;
+      }
+    }
+  }
+  if (o.mapColor) {
+    // Map Colours (1.0.55): the game fills the ground each frame with fixed
+    // colours: grass #b6db66, desert #dbc666, snow #fff, then the river's
+    // sand bank (#dbc666) and water (#91b2db). Each of those literals (only
+    // in that one stretch of the draw loop) asks window.__mmcMapCol first
+    // (hudmods.js): null / missing = the game's own colour. Only the ground
+    // colour changes: trees, rocks, buildings, players and the river's shape
+    // and current are drawn as before. All or nothing.
+    const m = [...text.matchAll(MAP_GROUND)];
+    if (m.length === 1) {
+      const start = m[0].index, stop = text.indexOf('"#91b2db"', start);
+      const seg = stop > start && stop - start < 2000 ? text.slice(start, stop + 9) : '';
+      const want = { '"#b6db66"': 'grass', '"#dbc666"': 'desert', '"#fff"': 'snow', '"#91b2db"': 'river' };
+      const hits = [...seg.matchAll(/"#(?:b6db66|dbc666|fff|91b2db)"/g)];
+      const n = (c) => hits.filter((h) => h[0] === c).length;
+      const bank = seg.lastIndexOf('"#dbc666"');
+      if (n('"#b6db66"') === 3 && n('"#dbc666"') === 3 && n('"#fff"') === 2 && n('"#91b2db"') === 1 && /^"#dbc666",[\w$]+\(/.test(seg.slice(bank))) {
+        for (const h of hits) {
+          const k = h.index === bank ? 'bank' : want[h[0]];
+          edits.push([start + h.index, h[0].length, '(window.__mmcMapCol&&window.__mmcMapCol.' + k + '||' + h[0] + ')']);
+        }
+        applied.mapColor = true;
       }
     }
   }

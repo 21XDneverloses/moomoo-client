@@ -5,13 +5,17 @@
 //   shopHide          hide the whole shop: you can't see it (or the item info box, top left, while it is
 //                     open), but it still opens, scrolls, and takes clicks as usual
 //   shopNoNames       hide hat names (images, prices and buttons stay)
-//   shopPages         4 hats per page, one page per mouse-wheel notch
-//   shopNoCut         Hide Cut-Off Hats: a hat only partly inside the list (cut by its top or bottom
-//                     edge) is hidden and takes no clicks, at every Scroll Speed (4-Hat Pages does
-//                     this by itself)
-//   The shop's scroll bar is hidden whenever it can't be used or shouldn't show: with Transparent
-//   Shop, and with Click-Through / Right-Click Through (the list then takes no mouse, so the bar
-//   can't be dragged; the wheel still scrolls it)
+//   shopNoCut         No Cut-Off Hats (1.0.55): the list's height is fitted to whole rows of hats
+//                     and every scroll (wheel, scroll bar, its arrows) stops on a row, so no hat is
+//                     ever cut by the list's top or bottom edge, at every Scroll Speed. A hat left
+//                     partly in view (only while the scroll bar is being dragged) is hidden and
+//                     takes no clicks.
+//   shopRows          Hats Shown: 0 = as many whole rows as the game's box holds, 1-8 = that many
+//                     (fits the list like No Cut-Off Hats). Replaces 4-Hat Pages (shopPages, no
+//                     longer read; old configs move to Hats Shown 4 + Scroll Speed 4).
+//   The shop's scroll bar is hidden with Transparent Shop. Otherwise it works with every setting:
+//   with Click-Through / Right-Click Through the list takes no mouse, so while the mouse is on the
+//   bar (or dragging it) the list takes the mouse again, and only the bar.
 //   shopClickThrough  off (default): the shop works as in the game.
 //                     on (as in the Invisible Hat Shop script): a left click on a hat you own equips it (no hit),
 //                     Buy still buys (no hit); a left click anywhere on the hat you are wearing (Unequip button
@@ -41,16 +45,17 @@ module.exports = function shopModules(initial) {
   if (window[KEY]) return;
   window[KEY] = true;
   const cfg = Object.assign({}, initial);
-  const PAGE_SIZE = 4, BOTTOM_CLEARANCE = 18;
-  let holder = null, observer = null, page = 0, positions = [], updating = false, paged = false, lastStep = -Infinity;
-  const STEP_GAP = 35;   // ms: one step (rows, or a page with 4-Hat Pages) per wheel event, at most one per 35 ms (a trackpad sends dozens a second)
+  let holder = null, observer = null, updating = false, lastStep = -Infinity;
+  let fit = null;        // while the list is fitted to whole rows: { snaps: [scrollTop of each row] }
+  let barHot = false, barDrag = false;
+  const STEP_GAP = 35;   // ms: one step (rows) per wheel event, at most one per 35 ms (a trackpad sends dozens a second)
 
   const style = document.createElement('style');
   const CSS = {
     // Always (while the Shop card is on): the shop never smooth-scrolls.
     shopMods: `#storeHolder{scroll-behavior:auto!important}
       #storeHolder .storeItem.mm-cut{opacity:0!important;pointer-events:none!important}`,
-    // No scroll bar (Transparent Shop, or the list can't take the mouse).
+    // No scroll bar (Transparent Shop).
     noBar: `#storeHolder{scrollbar-width:none!important}#storeHolder::-webkit-scrollbar{display:none!important}`,
     shopClear: `#storeMenu,#storeHolder{background:transparent!important;background-image:none!important;border:none!important;outline:none!important;box-shadow:none!important}
       #storeHolder .storeItem{background:transparent!important;background-image:none!important;border:none!important;outline:none!important;box-shadow:none!important}`,
@@ -62,28 +67,30 @@ module.exports = function shopModules(initial) {
       body:has(#storeMenu[style*="block"]) #itemInfoHolder{display:none!important}`,
     shopNoNames: `#storeHolder .storeItem>span:not(.itemPrice){visibility:hidden!important}
       #storeHolder .hatPreview,#storeHolder .storeItem img{visibility:visible!important;opacity:1!important}`,
-    shopPages: `#storeHolder{overflow-x:hidden!important;overflow-y:auto!important;scrollbar-width:none!important;scroll-behavior:auto!important;
-      overscroll-behavior:contain!important;box-sizing:border-box!important;position:relative!important;contain:paint!important}
-      #storeHolder::-webkit-scrollbar{display:none!important}
-      #storeHolder .storeItem.mm-other-page{opacity:0!important;pointer-events:none!important}`,
+    // Fitted list (No Cut-Off Hats / Hats Shown): its height and bottom
+    // padding are set inline.
+    fitted: `#storeHolder.mm-fit{overscroll-behavior:contain!important}`,
     // See-through shop (Click-Through or Right-Click Through): the game's CSS
     // gives #storeHolder pointer-events:all and the cards fill it, so the
     // whole list, buttons included, is made see-through and left clicks are
     // handed to the shop in the mousedown handler below.
     seeThrough: `#storeMenu,#storeHolder,#storeHolder *{pointer-events:none!important}`,
+    // The mouse is on the scroll bar (or dragging it): the list takes the
+    // mouse again so the bar works; its hats stay see-through.
+    barHot: `#storeMenu #storeHolder.mm-bar-hot{pointer-events:auto!important}`,
     // Click-Through, exactly as in the Invisible Hat Shop script: CSS only.
     // Hats keep taking clicks (the game's own card / button handlers equip
     // and buy), while the gaps, the hat you are wearing and other pages let
     // clicks through to the game.
     clickThrough: `#storeMenu,#storeHolder{pointer-events:none!important}
       #storeHolder .storeItem{pointer-events:auto!important}
-      #storeHolder .storeItem.mm-equipped-hat,#storeHolder .storeItem.mm-equipped-hat *,#storeHolder .storeItem.mm-other-page{pointer-events:none!important}`,
+      #storeHolder .storeItem.mm-equipped-hat,#storeHolder .storeItem.mm-equipped-hat *,#storeHolder .storeItem.mm-cut{pointer-events:none!important}`,
   };
   const on = (k) => cfg.shopMods !== false && !!cfg[k];
   const shopZoom = () => { const n = Math.round(Number(cfg.shopZoom)); return Number.isFinite(n) ? Math.max(50, Math.min(200, n)) : 100; };
   function paintCss() {
     const pick = { shopMods: () => cfg.shopMods !== false, seeThrough: rightOnly, clickThrough: () => on('shopClickThrough'),
-      noBar: () => on('shopClear') || on('shopClickThrough') || rightOnly() };
+      noBar: () => on('shopClear'), fitted: wantFit, barHot: () => cfg.shopMods !== false };
     const z = shopZoom();
     style.textContent = Object.keys(CSS).filter((k) => (pick[k] ? pick[k]() : on(k))).map((k) => CSS[k])
       .concat(cfg.shopMods !== false && z !== 100 ? [`#storeMenu{zoom:${z / 100}!important}`] : []).join('\n');
@@ -101,21 +108,71 @@ module.exports = function shopModules(initial) {
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   };
 
-  function unpage() {
+  // ---- No Cut-Off Hats / Hats Shown: fit the list to whole rows ----
+  const rowsWanted = () => { const n = Math.round(Number(cfg.shopRows)); return Number.isFinite(n) && n > 0 ? Math.min(8, n) : 0; };
+  function wantFit() { return on('shopNoCut') || (cfg.shopMods !== false && rowsWanted() > 0); }
+  // screen px per list px (Shop Size zooms the shop)
+  const scaleOf = () => { const r = holder.getBoundingClientRect(); return holder.offsetHeight > 0 && r.height > 0 ? r.height / holder.offsetHeight : 1; };
+  // Rows of hats: [{ top, bottom }] in the list's own content pixels (scrollTop's), top to bottom.
+  function rows() {
+    const r = holder.getBoundingClientRect(), k = scaleOf(), base = r.top + (holder.clientTop || 0) * k;
+    const out = [];
+    for (const it of items()) {
+      const b = it.getBoundingClientRect();
+      const top = (b.top - base) / k + holder.scrollTop, bottom = (b.bottom - base) / k + holder.scrollTop;
+      const row = out.find((w) => Math.abs(w.top - top) < 4);
+      if (row) row.bottom = Math.max(row.bottom, bottom); else out.push({ top, bottom });
+    }
+    return out.sort((a, b) => a.top - b.top);
+  }
+  const PROPS = ['height', 'max-height', 'min-height', 'padding-bottom'];
+  function unfit() {
     if (!holder) return;
-    for (const p of ['height', 'max-height', 'padding-bottom']) holder.style.removeProperty(p);
-    for (const it of holder.querySelectorAll('.mm-other-page')) it.classList.remove('mm-other-page');
-    positions = []; paged = false;
+    for (const p of PROPS) holder.style.removeProperty(p);
+    holder.classList.remove('mm-fit');
+    fit = null;
   }
-  function showPage() {
-    const list = items(), start = page * PAGE_SIZE;
-    list.forEach((it, i) => it.classList.toggle('mm-other-page', i < start || i >= start + PAGE_SIZE));
+  // Height = whole rows (the game's own height rounded down, or Hats Shown),
+  // with half of the gap between rows above and below; extra bottom padding
+  // so the very bottom of the list is a row stop too. Each row's stop puts
+  // that row at the top, with nothing of the row above or n rows below.
+  function doFit() {
+    const keep = holder.scrollTop;
+    unfit();
+    const list = rows();
+    if (!shown(holder) || list.length < 1) return;
+    const h = list[0].bottom - list[0].top;
+    const pitch = list.length > 1 ? list[1].top - list[0].top : h;
+    if (!(h > 0) || !(pitch >= h)) return;
+    const gap = pitch - h, above = Math.min(Math.max(0, list[0].top), Math.floor(gap / 2)), below = Math.floor(gap / 2);
+    const cs = getComputedStyle(holder), border = cs.boxSizing === 'border-box';
+    const pt = parseFloat(cs.paddingTop) || 0, pb = parseFloat(cs.paddingBottom) || 0;
+    const frame = holder.offsetHeight - holder.clientHeight;          // borders (+ a horizontal bar)
+    const roomRows = Math.max(1, Math.floor((holder.clientHeight - above - below - h) / pitch) + 1);
+    const n = Math.min(list.length, rowsWanted() || roomRows);
+    const inner = above + (n - 1) * pitch + h + below;
+    // the CSS height for a given bottom padding (the game's box is content-box)
+    const setH = (padB) => {
+      const v = Math.max(0, border ? inner + frame : inner - pt - padB);
+      holder.style.setProperty('height', v + 'px', 'important');
+      holder.style.setProperty('max-height', v + 'px', 'important');
+    };
+    holder.classList.add('mm-fit');
+    holder.style.setProperty('min-height', '0px', 'important');
+    setH(pb);
+    const snaps = list.map((w) => Math.max(0, w.top - above));
+    const last = snaps[Math.max(0, list.length - n)];
+    const max = holder.scrollHeight - holder.clientHeight;
+    if (max < last) { holder.style.setProperty('padding-bottom', (pb + last - max) + 'px', 'important'); setH(pb + last - max); }
+    fit = { snaps: snaps.slice(0, Math.max(1, list.length - n + 1)) };
+    holder.scrollTop = nearest(keep);
   }
-  function goToPage(n) {
-    if (!holder || !positions.length) return;
-    page = Math.max(0, Math.min(n, positions.length - 1));
-    holder.scrollTop = positions[page];
-    showPage();
+  // the row stop closest to scrollTop t (the list's own top / bottom without a fit)
+  function nearest(t) {
+    if (!fit || !fit.snaps.length) return t;
+    let best = fit.snaps[0];
+    for (const v of fit.snaps) if (Math.abs(v - t) < Math.abs(best - t)) best = v;
+    return best;
   }
   function equipped() {
     if (!holder) return;
@@ -124,34 +181,18 @@ module.exports = function shopModules(initial) {
   function update() {
     if (!holder) return;
     equipped();
-    if (!on('shopPages')) { if (paged) unpage(); markCut(); return; }
-    const list = items();
-    if (!list.length) return;
-    // Size the list to exactly 4 hats (measured with nothing forced first).
-    for (const p of ['height', 'max-height', 'padding-bottom']) holder.style.removeProperty(p);
-    const first = list[0], fourth = list[Math.min(PAGE_SIZE, list.length) - 1];
-    const h = fourth.offsetTop + fourth.offsetHeight - first.offsetTop + BOTTOM_CLEARANCE;
-    if (h <= 0) return;
-    holder.style.setProperty('height', h + 'px', 'important');
-    holder.style.setProperty('max-height', h + 'px', 'important');
-    positions = [];
-    for (let i = 0; i < list.length; i += PAGE_SIZE) positions.push(list[i].offsetTop - first.offsetTop);
-    const lastStart = Math.floor((list.length - 1) / PAGE_SIZE) * PAGE_SIZE, last = list[list.length - 1];
-    const finalH = last.offsetTop + last.offsetHeight - list[lastStart].offsetTop;
-    holder.style.setProperty('padding-bottom', Math.max(0, h - finalH) + 'px', 'important');
-    paged = true;
+    if (wantFit()) doFit(); else if (fit || holder.classList.contains('mm-fit')) unfit();
     markCut();
-    goToPage(Math.min(page, positions.length - 1));
   }
-  // Hide Cut-Off Hats: hats only partly inside the list are hidden (mm-cut).
+  // Hats only partly inside the list are hidden (mm-cut): with the list fitted
+  // that only happens between row stops (while the scroll bar is dragged).
   // Measured on screen against the list's inside (between its borders), so
-  // it works at any Shop Size. Not while 4-Hat Pages pages the list (it hides
-  // other pages itself), and never if no hat at all would fit fully.
+  // it works at any Shop Size; never if no hat at all would fit fully.
   function markCut() {
     if (!holder) return;
     const all = [...holder.querySelectorAll('.storeItem')];
     const cut = new Set();
-    if (on('shopNoCut') && !paged && shown(holder)) {
+    if (wantFit() && shown(holder)) {
       const r = holder.getBoundingClientRect();
       const k = holder.offsetHeight > 0 && r.height > 0 ? r.height / holder.offsetHeight : 1;
       const top = r.top + (holder.clientTop || 0) * k, bottom = top + holder.clientHeight * k;
@@ -174,14 +215,30 @@ module.exports = function shopModules(initial) {
     setTimeout(() => { updating = false; try { update(); } catch (e) { /* never break the page */ } }, 16);
   }
   const onScroll = () => { try { markCut(); } catch (e) { /* never break the page */ } };
+  // A scroll that ends between row stops (the scroll bar's arrows or track,
+  // keyboard) settles on the nearest row; not while the bar is held.
+  const onScrollEnd = () => {
+    try {
+      if (!fit || barDrag) return;
+      const t = nearest(holder.scrollTop);
+      if (Math.abs(t - holder.scrollTop) > 1) holder.scrollTop = t;
+      markCut();
+    } catch (e) { /* never break the page */ }
+  };
+  let menuObserver = null;
   function attach(h) {
     if (holder === h) return;
     if (observer) observer.disconnect();
-    if (holder) { unpage(); holder.removeEventListener('scroll', onScroll); }
-    holder = h; page = 0; positions = [];
+    if (holder) { unfit(); holder.removeEventListener('scroll', onScroll); holder.removeEventListener('scrollend', onScrollEnd); }
+    holder = h;
     holder.addEventListener('scroll', onScroll, { passive: true });
+    holder.addEventListener('scrollend', onScrollEnd, { passive: true });
     observer = new MutationObserver(schedule);
     observer.observe(holder, { childList: true, characterData: true, subtree: true });
+    // the shop opening / closing (the game shows #storeMenu with display:block)
+    if (menuObserver) menuObserver.disconnect();
+    const menu = document.getElementById('storeMenu');
+    if (menu) { menuObserver = new MutationObserver(schedule); menuObserver.observe(menu, { attributes: true, attributeFilter: ['style', 'class'] }); }
     schedule();
   }
 
@@ -194,17 +251,6 @@ module.exports = function shopModules(initial) {
   window.addEventListener('wheel', (e) => {
     if (cfg.shopMods === false || !holder || !shown(holder) || !gameSurface(e.target)) return;
     if (!on('shopScrollAnywhere') && !inShop(e.clientX, e.clientY)) return;
-    if (on('shopPages') && positions.length) {
-      e.preventDefault(); e.stopImmediatePropagation();
-      if (!e.deltaY) return;
-      // Same rule as Scroll Speed: one page per wheel event, only the 35 ms
-      // trackpad gap (no longer a 160 ms lock that dropped fast notches).
-      const now = performance.now();
-      if (now - lastStep < STEP_GAP) return;
-      lastStep = now;
-      goToPage(page + Math.sign(e.deltaY));
-      return;
-    }
     // Scroll Speed: the browser never scrolls the shop itself (its step size
     // and smooth scrolling differ by OS, mouse and whether the list takes the
     // mouse); every wheel step moves the same number of rows, instantly.
@@ -216,31 +262,21 @@ module.exports = function shopModules(initial) {
     scrollRows(Math.sign(e.deltaY) * lines());
   }, { capture: true, passive: false });
   const lines = () => { const n = Math.round(Number(cfg.shopScrollLines)); return Number.isFinite(n) ? Math.max(1, Math.min(10, n)) : 4; };
-  // The top of each row of hats, as a scrollTop (hats side by side share a row).
-  // Measured on screen, then turned into the list's own pixels (scrollTop's),
-  // which differ from screen pixels while Shop Size is not 100 %.
-  function rowTops() {
-    const r = holder.getBoundingClientRect();
-    const k = holder.offsetHeight > 0 && r.height > 0 ? r.height / holder.offsetHeight : 1;
-    const tops = [];
-    for (const it of items()) {
-      const t = Math.round((it.getBoundingClientRect().top - r.top) / k + holder.scrollTop);
-      if (!tops.some((v) => Math.abs(v - t) < 4)) tops.push(t);
-    }
-    tops.sort((a, b) => a - b);
-    return tops.map((t) => t - tops[0]);
-  }
+  // Every wheel step moves to the row stop n rows away: the fitted list's
+  // stops, or else the top of each row of hats (so a fitted list never
+  // shows a cut hat).
   function scrollRows(n) {
-    const tops = rowTops(), max = holder.scrollHeight - holder.clientHeight;
+    const max = holder.scrollHeight - holder.clientHeight;
+    const stops = fit ? fit.snaps : rows().map((w) => w.top - rows()[0].top);
     let top;
-    if (tops.length < 2) top = holder.scrollTop + n * 40;
+    if (stops.length < 2) top = holder.scrollTop + n * 40;
     else {
-      // the row now at the top (the last row that starts at or above it)
+      // the row now at the top (the last stop at or above it)
       let i = 0;
-      while (i + 1 < tops.length && tops[i + 1] <= holder.scrollTop + 2) i++;
+      while (i + 1 < stops.length && stops[i + 1] <= holder.scrollTop + 2) i++;
       // scrolled to the very bottom between two rows: going up starts from the row below
-      if (n < 0 && tops[i] < holder.scrollTop - 2 && holder.scrollTop >= max - 2) i++;
-      top = tops[Math.max(0, Math.min(tops.length - 1, i + n))];
+      if (n < 0 && stops[i] < holder.scrollTop - 2 && holder.scrollTop >= max - 2) i++;
+      top = stops[Math.max(0, Math.min(stops.length - 1, i + n))];
     }
     holder.scrollTop = Math.max(0, Math.min(max, top));
     markCut();
@@ -252,6 +288,41 @@ module.exports = function shopModules(initial) {
   const aimLock = (e) => { if (aimLocked() && inShop(e.clientX, e.clientY)) e.stopImmediatePropagation(); };
   document.addEventListener('mousemove', aimLock, true);
   document.addEventListener('pointermove', aimLock, true);
+
+  // ---- the scroll bar ----
+  // With Click-Through / Right-Click Through the list takes no mouse, so its
+  // scroll bar could not be used. While the mouse is on the bar's strip (the
+  // list's right edge) or a drag that started there is held, the list gets
+  // the mouse back (mm-bar-hot) and the browser's own bar works as usual:
+  // drag, arrows, track. Its hats stay see-through. Hidden with Transparent
+  // Shop (noBar).
+  function inBar(x, y) {
+    if (!holder || cfg.shopMods === false || on('shopClear') || !inShop(x, y)) return false;
+    if (holder.scrollHeight <= holder.clientHeight + 1) return false;
+    const r = holder.getBoundingClientRect(), k = scaleOf();
+    const cs = getComputedStyle(holder), bl = parseFloat(cs.borderLeftWidth) || 0, br = parseFloat(cs.borderRightWidth) || 0;
+    const w = holder.offsetWidth - holder.clientWidth - bl - br;   // the bar's width (0 = overlay bars, macOS)
+    const strip = Math.max(w, 12) * k, right = r.right - br * k;
+    return x >= right - strip && x <= right;
+  }
+  function setBarHot(v) {
+    if (v === barHot && (!holder || holder.classList.contains('mm-bar-hot') === v)) return;
+    barHot = v;
+    if (holder) holder.classList.toggle('mm-bar-hot', v);
+  }
+  window.addEventListener('mousemove', (e) => {
+    if (!e.isTrusted || !holder) return;
+    // the browser does not always send mouseup after a scroll bar drag
+    if (barDrag && !(e.buttons & 1)) { barDrag = false; onScrollEnd(); }
+    setBarHot(barDrag || inBar(e.clientX, e.clientY));
+  }, true);
+  window.addEventListener('mouseup', (e) => {
+    if (!barDrag) return;
+    barDrag = false;
+    setBarHot(inBar(e.clientX, e.clientY));
+    onScrollEnd();
+  }, true);
+  window.addEventListener('blur', () => { if (barDrag) { barDrag = false; setBarHot(false); onScrollEnd(); } });
 
   // A card's buttons: Equip / Unequip on things you own, Buy on the rest.
   const buttonOf = (item, re) => [...item.querySelectorAll('.joinAlBtn, button, [role="button"]')].find((b) => re.test(b.textContent.trim())) || null;
@@ -266,7 +337,7 @@ module.exports = function shopModules(initial) {
     if (!holder || !inShop(x, y)) return null;
     const vis = holder.getBoundingClientRect();
     for (const it of holder.querySelectorAll('.storeItem')) {
-      if (it.classList.contains('mm-other-page') || it.classList.contains('mm-cut')) continue;
+      if (it.classList.contains('mm-cut')) continue;
       const b = pick(it);
       if (b && within(it.getBoundingClientRect(), x, y, vis)) return { item: it, button: b, onButton: b !== it && within(b.getBoundingClientRect(), x, y, vis) };
     }
@@ -294,6 +365,8 @@ module.exports = function shopModules(initial) {
     if (!e.isTrusted || cfg.shopMods === false) return;
     swallow = -1;
     const x = e.clientX, y = e.clientY;
+    // a press on the scroll bar is the bar's: the browser drags / steps it
+    if (e.button === 0 && inBar(x, y)) { barDrag = true; setBarHot(true); return; }
     // middle-click anywhere on the equipped card
     if (e.button === 1 && cfg.shopMiddleUnequip) {
       const hit = cardAt(x, y, unequipButton);

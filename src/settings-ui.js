@@ -441,6 +441,27 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     return c;
   }
 
+  // Map Colours: a preset fills every ground colour at once (the swatches follow).
+  const MAP_KEYS = ['mapGrass', 'mapSnow', 'mapDesert', 'mapBank', 'mapRiver'];
+  const MAP_PRESETS = {
+    game: ['#b6db66', '#ffffff', '#dbc666', '#dbc666', '#91b2db'],
+    dark: ['#4f6b34', '#9aa3ad', '#8a7c45', '#8a7c45', '#3d5470'],
+    winter: ['#cfe3c8', '#e9f2fb', '#e3d8b8', '#e3d8b8', '#8fb7de'],
+    autumn: ['#c9a14a', '#f2ede4', '#d9a066', '#d9a066', '#6f9cc4'],
+    soft: ['#a7c47e', '#eef1f4', '#cdbf8e', '#cdbf8e', '#8eaecf'],
+  };
+  const mapSwatches = {};
+  function mapColor(key, fallback) { return (mapSwatches[key] = colorPick(key, fallback)); }
+  function mapPreset() {
+    const s = el('select', { onchange: () => {
+      const cols = MAP_PRESETS[s.value];
+      if (cols) MAP_KEYS.forEach((k, i) => { set(k, cols[i]); if (mapSwatches[k]) mapSwatches[k].value = cols[i]; });
+      s.value = '';
+    } });
+    for (const [v, label] of [['', 'Pick one…'], ['game', 'Game (default)'], ['dark', 'Dark'], ['winter', 'Winter'], ['autumn', 'Autumn'], ['soft', 'Soft']]) s.append(el('option', { value: v }, label));
+    return s;
+  }
+
   let cursorStyleSel = null;
   // Custom Mouse Pointer: pick a picture, shrunk to 64 px PNG before it is saved
   function cursorPicker() {
@@ -801,19 +822,19 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       key: 'startRes',
       options: () => [el('div', { class: 'info' }, 'Sets the game\'s own follow-unlock flag (the one its "follow us" link sets); the game reports it when you spawn. Off removes it (fully after a reload).')] },
 
-    { id: 'shop', name: 'Shop', icon: 'hat', cats: ['shop'], desc: 'Hat shop tweaks: size, hide, pages, click-through, right-click through, names.',
+    { id: 'shop', name: 'Shop', icon: 'hat', cats: ['shop'], desc: 'Hat shop tweaks: size, hide, whole hats, click-through, right-click through, names.',
       key: 'shopMods',
       options: () => [
         el('div', { class: 'info' }, 'The bar at the top switches all of these together; each keeps its own setting.'),
-        row('Transparent Shop', 'No background, borders or scroll bar on the hat / accessory shop.', toggle('shopClear')),
+        row('Transparent Shop', 'No background, borders or scroll bar on the hat / accessory shop (the mouse wheel still scrolls it). Without it the scroll bar works with every shop setting.', toggle('shopClear')),
         row('Hide Shop Completely', 'The shop is invisible, and so is the item info box (top left) while it is open. It still opens, scrolls and takes clicks as usual.', toggle('shopHide')),
         row('Hat Names', 'Short names and colours for hats in the shop.', toggle('hatNames')),
         row('Hide Hat Names', 'Only the pictures, prices and buttons (overrides Hat Names).', toggle('shopNoNames')),
         row('Scroll Shop Anywhere', 'While the shop is open, the mouse wheel scrolls it wherever your mouse is. Off: only with the mouse over the shop.', toggle('shopScrollAnywhere')),
         row('Shop Size', 'Makes the hat shop bigger or smaller, without changing the game or the rest of the page (that is the Zoom card). 100 % is the game\'s own size.', slider('shopZoom', 50, 200, 5, (v) => v + ' %')),
         row('Scroll Speed', 'Rows of hats the shop moves per mouse-wheel step. The same for everyone, whatever your other shop settings, and never smooth-scrolled.', slider('shopScrollLines', 1, 10, 1, (v) => v + (v === 1 ? ' row' : ' rows'))),
-        row('Hide Cut-Off Hats', 'Hides a hat that is only partly in the list (cut off at its top or bottom edge), at every Scroll Speed. 4-Hat Pages does this by itself.', toggle('shopNoCut')),
-        row('4-Hat Pages', 'The shop shows 4 hats at a time; each mouse-wheel notch turns one page (instead of Scroll Speed). Leave it off to use Scroll Speed; Hide Cut-Off Hats keeps cut hats hidden either way.', toggle('shopPages')),
+        row('No Cut-Off Hats', 'The list is sized to whole hats and every scroll (wheel, scroll bar, its arrows) stops on a row, so no hat is ever cut off at its top or bottom edge, at every Scroll Speed.', toggle('shopNoCut')),
+        row('Hats Shown', 'How many rows of hats the list shows. Auto = as many whole hats as the game\'s own box holds. Set it and Scroll Speed to the same number to turn pages (4 and 4 = the old 4-Hat Pages).', choice('shopRows', [['0', 'Auto'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5'], ['6', '6'], ['7', '7'], ['8', '8']])),
         row('Click-Through Shop', 'On: clicking a hat you own equips it and Buy still buys, without hitting. Clicking anywhere on the hat you wear, or between hats, hits in the game. Your aim never turns while the mouse is over the shop.', toggle('shopClickThrough')),
         row('Right-Click Through', 'While Click-Through is off: right-clicks go to the game as if the shop were closed. Left clicks still use the shop.', toggle('shopRightThrough')),
         row('Middle-Click Unequip', 'Middle-click anywhere on your equipped hat or accessory to take it off. While this is on, it is the only way: the Unequip button does nothing.', toggle('shopMiddleUnequip'))] },
@@ -910,6 +931,24 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('My Name', '', colorPick('nameSelfColor', '#ffffff')),
         row('Team', 'Players in your tribe.', colorPick('nameTeamColor', '#7ee559')),
         row('Enemies', 'Everyone else.', colorPick('nameEnemyColor', '#ff6b6b'))] },
+    { id: 'namealpha', name: 'Name Opacity', icon: 'people', cats: ['visual'], desc: 'See-through names over players and animals.',
+      key: 'nameAlphaOn',
+      options: () => [
+        el('div', { class: 'info' }, 'Fades the names over players (clan tag and crown too): yours, your tribe\'s and everyone else\'s, each with its own slider. Health bars stay as they are. Focus Mode still hides the names it hides; turn on its Keep My Name (or set Player Names to Show) to see them faded. Drawn by the game itself, so it needs the in-canvas labels (on unless Plain Mode is on). Only you see it.'),
+        row('My Name', '', slider('nameAlphaSelf', 0, 100, 5, (v) => v + '%')),
+        row('Team', 'Players in your tribe.', slider('nameAlphaTeam', 0, 100, 5, (v) => v + '%')),
+        row('Enemies', 'Everyone else.', slider('nameAlphaEnemy', 0, 100, 5, (v) => v + '%')),
+        row('Animals', 'Names over animals.', slider('nameAlphaAnimal', 0, 100, 5, (v) => v + '%'))] },
+    { id: 'mapcolors', name: 'Map Colours', icon: 'brush', cats: ['visual'], desc: 'Your own colours for grass, snow, desert and river.',
+      key: 'mapColors',
+      options: () => [
+        el('div', { class: 'info' }, 'Changes the colour of the ground: the grass (forest), the snow (winter) and desert, and the river. Trees, rocks, buildings, players and the river\'s current are drawn as before, and nothing about where things are changes. Drawn by the game itself, so it needs the in-canvas labels (on unless Plain Mode is on). Only you see it.'),
+        row('Preset', 'Sets all five at once.', mapPreset()),
+        row('Grass', 'The forest in the middle of the map.', mapColor('mapGrass', '#b6db66')),
+        row('Snow', 'The winter biome at the top.', mapColor('mapSnow', '#ffffff')),
+        row('Desert', 'The desert at the bottom.', mapColor('mapDesert', '#dbc666')),
+        row('River Bank', 'The sand along the river.', mapColor('mapBank', '#dbc666')),
+        row('River', 'The water.', mapColor('mapRiver', '#91b2db'))] },
     { id: 'menu', name: 'Custom Main Menu', icon: 'home', cats: ['visual'], desc: 'The main menu in the MooMoo Client look.',
       key: 'customMenu' },
     { id: 'zoom', name: 'Zoom', icon: 'zoom', cats: ['visual'], desc: 'Bigger or smaller menus, chat, shop and overlays.',

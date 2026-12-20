@@ -39,6 +39,7 @@ module.exports = function hudModsPage(initial) {
     if (e.data.__mmc !== 'cfg') return;
     cfg[e.data.key] = e.data.value;
     cfgRev++;
+    if (/^map(Colors|Grass|Snow|Desert|Bank|River)$/.test(e.data.key)) mapCols();
     if (e.data.key === 'mapKey' || e.data.key === 'mapKeyMode') setMapOpen(false);
   });
 
@@ -717,6 +718,34 @@ module.exports = function hudModsPage(initial) {
       return /^#[0-9a-f]{6}$/i.test(c || '') ? c : void 0;
     } catch (e) { return void 0; }
   };
+
+  // ---- Name Opacity (1.0.55) ----
+  // The game asks window.__mmcNameAlpha(player, isMe) for the opacity of a
+  // whole name label (clan tag, name, crown, icon) before drawing it
+  // (bundle-patch.js 'nameAlpha'); 1 = as the game draws it. Your name, your
+  // tribe's, everyone else's and animals' each have their own slider. Focus
+  // Mode still decides which names are drawn at all (Keep My Name, Show),
+  // this only fades the ones that are. Only changes what you see.
+  window.__mmcNameAlpha = function (p, me) {
+    try {
+      if (!cfg.nameAlphaOn || !p) return 1;
+      if (!p.isPlayer) return pct(cfg.nameAlphaAnimal, 100);
+      if (me) return pct(cfg.nameAlphaSelf, 100);
+      const G = gd();
+      const mate = !!(G && (isTribe(G, p.sid) || (p.team != null && p.team === G.selfTeam)));
+      return pct(mate ? cfg.nameAlphaTeam : cfg.nameAlphaEnemy, 100);
+    } catch (e) { return 1; }
+  };
+
+  // ---- Map Colours (1.0.55) ----
+  // The game's ground fill (grass, snow, desert, the river's sand bank and
+  // water) asks window.__mmcMapCol.<part> first (bundle-patch.js 'mapColor');
+  // null = the game's own colours. Only the ground colour changes.
+  function mapCols() {
+    const ok = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : null);
+    window.__mmcMapCol = cfg.mapColors ? { grass: ok(cfg.mapGrass), snow: ok(cfg.mapSnow), desert: ok(cfg.mapDesert), bank: ok(cfg.mapBank), river: ok(cfg.mapRiver) } : null;
+  }
+  mapCols();
 
   // ---- Health Bar Size (1.0.39) ----
   // The game draws a unit's health bar as a dark box (2 x healthBarWidth +

@@ -516,6 +516,24 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   send('nameEnemyColor', 'red;x');
   ok(window.__mmcNameColor(pl(foe)) === '#abcdef' || window.__mmcNameColor(pl(foe)) === undefined, 'name colours: a bad colour is never used');
   send('nameColors', false);
+  // ---- Name Opacity (1.0.55) ----
+  ok(window.__mmcNameAlpha(pl(gMe), true) === 1, 'name opacity off: 100 %');
+  send('nameAlphaOn', true); send('nameAlphaSelf', 30); send('nameAlphaTeam', 60); send('nameAlphaEnemy', 90); send('nameAlphaAnimal', 0);
+  ok(window.__mmcNameAlpha(pl(gMe), true) === 0.3, 'name opacity: my name 30 %');
+  ok(window.__mmcNameAlpha(pl(foe), false) === 0.9, 'name opacity: enemy 90 %');
+  run(H.team, ['T1', 1]);
+  ok(window.__mmcNameAlpha(pl(Object.assign({}, foe, { team: 'T1' })), false) === 0.6, 'name opacity: team 60 %');
+  run(H.team, [oldTeam == null ? null : oldTeam, oldTeam == null ? 0 : 1]);
+  ok(window.__mmcNameAlpha({ sid: 99, name: 'Cow' }, false) === 0, 'name opacity: animals 0 %');
+  send('nameAlphaEnemy', 'x');
+  ok(window.__mmcNameAlpha(pl(foe), false) === 1, 'name opacity: a bad value = 100 %');
+  send('nameAlphaOn', false);
+  // ---- Map Colours (1.0.55) ----
+  ok(window.__mmcMapCol == null, 'map colours off: the game\'s');
+  send('mapColors', true); send('mapGrass', '#123456'); send('mapSnow', 'bad');
+  ok(window.__mmcMapCol && window.__mmcMapCol.grass === '#123456' && window.__mmcMapCol.snow === null, 'map colours: set live, a bad colour = the game\'s');
+  send('mapColors', false);
+  ok(window.__mmcMapCol === null, 'map colours off again');
   send('turretHatBar', true); send('turretHatStyle', 'bar');
   update(ME, 1000, 1000, 0, 0, null, 53);
   G.self.hatShotAt = performance.now() - 1250;
