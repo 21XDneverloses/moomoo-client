@@ -37,7 +37,7 @@ const A = {
   13: () => svg(wing('#ffffff')), // Angel Wings
   19: () => svg(wing('#2b2d31', '#4a4d55')), // Shadow Wings
   18: () => svg(wing('#d6383a', '#8a1d1d')), // Blood Wings
-  21: () => svg(wing('#8a9098', '#4a4d55')), // Corrupt X Wings
+  21: () => svg(`<g transform="translate(200 0) scale(-1 1)">${wing('#a8acb4', '#5d636b')}</g>`), // Corrupt X Wings
 };
 
 module.exports = () => {

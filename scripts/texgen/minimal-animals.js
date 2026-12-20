@@ -58,6 +58,51 @@ A.enemy = () => svg(256, 256, bad.line('M150 150 L214 214', '#6b4a2a', 16) + bad
 // Treasure (128 x 128): a chest, gold lock
 A.crate_1 = () => svg(128, 128, ok.p('M14 30 H114 V104 H14 Z', '#9a6b43', 6, 'miter') + ok.line('M14 54 H114', OUT, 6) + ok.p('M54 46 H74 V72 H54 Z', '#f2c832', 5, 'miter'));
 
+// ---- the bosses and big hostiles, traced from the game's own pictures (same
+// layout and features) with fur edges and simple shading; red eyes say "hostile".
+const fur = (cx, cy, rx, ry, n, d, a0 = 0, a1 = Math.PI * 2) => { const pts = [], full = a1 - a0 >= Math.PI * 2 - 1e-6;
+  for (let i = 0; i <= n * 2; i++) { const t = a0 + (a1 - a0) * i / (n * 2), q = i % 2 ? 1 : 1 + d; pts.push([cx + rx * q * Math.cos(t), cy + ry * q * Math.sin(t)]); }
+  return 'M' + pts.map((v) => v[0].toFixed(1) + ' ' + v[1].toFixed(1)).join('L') + (full ? 'Z' : ''); };
+const P = (d, f, sw = 8) => `<path d="${d}" fill="${f}" stroke="${OUT}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+const F = (d, f, o = 1) => `<path d="${d}" fill="${f}" opacity="${o}"/>`;
+const C = (r, f, x, y, sw = 8) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"${sw ? ` stroke="${OUT}" stroke-width="${sw}"` : ''}/>`;
+const E = (rx, ry, f, x, y, sw = 8) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${f}"${sw ? ` stroke="${OUT}" stroke-width="${sw}"` : ''}/>`;
+const L = (d, col, w) => `<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const redEye = (x, y, r = 9) => C(r + 3, '#1a1b1e', x, y, 0) + C(r * 0.6, RED, x, y, 0);
+// Yeti: white fur body, blue-grey face with a frown and teeth, big pale paws
+A.yeti_1 = () => svg(263, 300, P(fur(131, 120, 104, 104, 22, 0.07), '#eef3f8') + F('M60 70 C80 40 120 30 150 34 C110 46 84 70 74 110 Z', '#ffffff', 0.9)
+  + F(fur(131, 150, 90, 60, 14, 0.06, 0.1, Math.PI - 0.1), '#d3e2ee', 0.8)
+  + mirror(263, P(fur(46, 230, 28, 40, 7, 0.12), '#eef3f8') + E(20, 14, '#bcd2e6', 46, 262, 6))
+  + P(fur(131, 212, 62, 58, 16, 0.12), '#f4f7fa') + P('M92 200 C92 176 170 176 170 200 L168 244 C160 262 102 262 94 244 Z', '#a9c4de')
+  + L('M98 196 L124 206 M164 196 L138 206', OUT, 7) + redEye(112, 212, 8) + redEye(150, 212, 8)
+  + E(22, 14, '#7f8f9e', 131, 236, 6) + P('M110 248 H152 L148 262 H114 Z', '#ffffff', 5));
+// Boar: brown body with a dark bristle mane down the back, head at the bottom with tusks
+A.boar_1 = () => svg(263, 300, P('M131 18 C196 18 214 80 212 136 C210 182 190 206 131 210 C72 206 52 182 50 136 C48 80 66 18 131 18 Z', '#7a5338')
+  + F('M80 60 C90 40 110 30 130 28 C104 44 92 70 88 104 Z', '#94694a') + P(fur(131, 104, 20, 86, 12, 0.9, -Math.PI / 2 - 1.2, -Math.PI / 2 + 1.2), '#3e2a20', 0)
+  + `<path d="M131 22 L150 50 L140 60 L156 82 L142 92 L156 116 L140 126 L150 150 L131 176 L112 150 L122 126 L106 116 L120 92 L106 82 L122 60 L112 50 Z" fill="#3e2a20" stroke="${OUT}" stroke-width="6" stroke-linejoin="round"/>`
+  + mirror(263, P('M82 186 L74 146 L110 168 Z', '#7a5338', 7) + F('M84 178 L80 156 L100 170 Z', '#c99a7a')) + P('M76 222 C76 178 186 178 186 222 C186 262 160 282 131 282 C102 282 76 262 76 222 Z', '#7a5338')
+  + mirror(263, P('M98 248 C84 256 78 270 84 282 C94 272 100 264 108 258 Z', '#f1e6cf', 6)) + E(30, 22, '#9a6b4f', 131, 258, 7) + E(6, 8, OUT, 120, 258, 0) + E(6, 8, OUT, 142, 258, 0) + redEye(108, 220, 8) + redEye(154, 220, 8));
+// MOOFIE: brown fur mane behind, dark body, a spiked tail on top, teal wolf head with a red gem
+A.wolf_2 = () => svg(263, 300, P(fur(131, 140, 112, 112, 22, 0.08, Math.PI, Math.PI * 2), '#7a6040') + P('M24 140 H238 C238 210 200 236 131 236 C62 236 24 210 24 140 Z', '#7a6040', 0)
+  + C(92, '#4a4d52', 131, 150) + P('M131 20 C150 20 158 40 150 60 C162 72 160 94 146 104 L131 150 L116 104 C102 94 100 72 112 60 C104 40 112 20 131 20 Z', '#3f5f55', 7)
+  + mirror(263, P('M78 210 L70 156 L112 182 Z', '#3f5f55', 8) + F('M82 200 L78 170 L102 186 Z', '#2a403a'))
+  + P(fur(131, 226, 64, 52, 14, 0.1), '#3f5f55') + P('M98 236 C98 212 164 212 164 236 L150 284 C144 294 118 294 112 284 Z', '#6f9a90', 7)
+  + P('M131 188 L140 200 L131 212 L122 200 Z', '#e03a3a', 5) + redEye(108, 228, 8) + redEye(154, 228, 8) + E(9, 7, OUT, 131, 282, 0));
+// Crab King (640 x 640, drawn at 2x): spiky red shell, gold crown, jointed legs, big claws
+A.crab_1 = () => { const leg = (a) => P(`M${160 + 70 * Math.cos(a)} ${150 + 70 * Math.sin(a)} L${160 + 112 * Math.cos(a)} ${150 + 104 * Math.sin(a)} L${160 + 134 * Math.cos(a + (Math.cos(a) > 0 ? 0.35 : -0.35))} ${150 + 140 * Math.sin(a + (Math.cos(a) > 0 ? 0.35 : -0.35))}`, 'none', 0)
+  + L(`M${160 + 70 * Math.cos(a)} ${150 + 70 * Math.sin(a)} L${160 + 112 * Math.cos(a)} ${150 + 104 * Math.sin(a)} L${160 + 134 * Math.cos(a + (Math.cos(a) > 0 ? 0.35 : -0.35))} ${150 + 140 * Math.sin(a + (Math.cos(a) > 0 ? 0.35 : -0.35))}`, OUT, 18)
+  + L(`M${160 + 70 * Math.cos(a)} ${150 + 70 * Math.sin(a)} L${160 + 112 * Math.cos(a)} ${150 + 104 * Math.sin(a)} L${160 + 134 * Math.cos(a + (Math.cos(a) > 0 ? 0.35 : -0.35))} ${150 + 140 * Math.sin(a + (Math.cos(a) > 0 ? 0.35 : -0.35))}`, '#e8563a', 9);
+  const claw = (s) => P(`M${160 + s * 34} 214 C${160 + s * 70} 216 ${160 + s * 90} 250 ${160 + s * 82} 290 L${160 + s * 64} 274 L${160 + s * 60} 296 C${160 + s * 30} 292 ${160 + s * 18} 262 ${160 + s * 24} 236 Z`, '#e8563a', 8) + F(`M${160 + s * 44} 226 C${160 + s * 64} 232 ${160 + s * 74} 252 ${160 + s * 72} 270 C${160 + s * 60} 258 ${160 + s * 50} 244 ${160 + s * 44} 226 Z`, '#ff8a6a', 0.9);
+  const legs = [-0.5, -0.15, 0.2, 0.55].map((t) => leg(t) + leg(Math.PI - t)).join('');
+  return svg(640, 640, `<g transform="scale(2)">${legs + claw(-1) + claw(1) + P(fur(160, 140, 84, 80, 16, 0.12), '#e0482e')
+    + F('M98 106 C116 76 150 64 178 66 C140 80 118 104 110 140 Z', '#ff7a5a', 0.85) + [[120, 130], [196, 126], [150, 180], [176, 160], [132, 100]].map(([x, y]) => F(`M${x} ${y - 8} L${x + 8} ${y + 6} L${x - 8} ${y + 6} Z`, '#ff8a6a')).join('')
+    + P('M130 82 L136 56 L148 74 L160 48 L172 74 L184 56 L190 82 Z', '#f6cf3a', 6) + mirror(320, L('M146 206 L140 180', OUT, 8) + C(9, '#f6cf3a', 140, 178, 5) + C(4, OUT, 140, 178, 0))}</g>`); };
+// MOOSTAFA (256 x 256): horned helmet, fur collar, teal face with red eyes, spiked club to the right
+A.enemy = () => svg(256, 256, P('M40 176 H190 L194 190 H40 Z', '#6b4a2a', 6) + P(fur(214, 184, 30, 34, 10, 0.25), '#8a8e9a', 6) + C(10, '#6a6e7a', 214, 184, 0)
+  + P(fur(112, 128, 76, 70, 22, 0.1), '#9a7a52', 7) + mirror(224, P('M60 80 L50 46 L84 68 Z', '#6c727a', 7))
+  + P('M48 118 C48 70 176 70 176 118 C176 140 160 150 112 150 C64 150 48 140 48 118 Z', '#6c727a', 7) + P('M112 60 L132 96 L120 140 L112 150 L104 140 L92 96 Z', '#3a3d42', 5)
+  + P('M70 140 C70 120 154 120 154 140 L150 172 C140 186 84 186 74 172 Z', '#5f9a8a', 7) + redEye(94, 154, 8) + redEye(130, 154, 8));
+
 module.exports = () => {
   const out = {};
   for (const k of Object.keys(A)) out['animals/' + k + '.png'] = A[k]();

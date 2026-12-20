@@ -40,11 +40,13 @@ const M = {
   'items/wood_wall.png': svg(p(hex(98), '#8a5a2e', W, 'miter') + `<clipPath id="w"><path d="${hex(76)}"/></clipPath><g clip-path="url(#w)">` + [0, 1, 2, 3, 4].map((i) => r(40, 50 + i * 32, 176, 28, i % 2 ? '#b8823e' : '#c99248', 4, 0)).join('') + line('M60 78 H200 M60 110 H200 M60 142 H200 M60 174 H200', '#6b431f', 4) + '</g>' + p(hex(76), 'none', 4, 'miter')),
   'items/stone_wall.png': svg(p(hex(98), '#7d838b', W, 'miter') + `<clipPath id="s"><path d="${hex(76)}"/></clipPath><g clip-path="url(#s)"><rect x="40" y="40" width="176" height="176" fill="#b4b9c0"/>` + line('M40 92 H216 M40 128 H216 M40 164 H216 M100 56 V92 M156 56 V92 M76 92 V128 M128 92 V128 M180 92 V128 M100 128 V164 M156 128 V164 M76 164 V200 M128 164 V200 M180 164 V200', '#6c727a', 5) + '</g>' + p(hex(76), 'none', 4, 'miter')),
   'items/castle_wall.png': svg(p(oct(98), '#4a4e56', W, 'miter') + [0, 1, 2, 3, 4, 5, 6, 7].map((i) => rot(i * 45 + 22.5, r(X - 15, X - 96, 30, 26, '#6c727a', 3, 4))).join('') + c(62, '#80868e', X, X, 5) + `<clipPath id="k"><circle cx="128" cy="128" r="60"/></clipPath><g clip-path="url(#k)">` + line('M60 104 H196 M60 136 H196 M60 168 H196 M100 72 V104 M156 72 V104 M128 104 V136 M84 104 V136 M172 104 V136 M100 136 V168 M156 136 V168', '#4a4e56', 5) + '</g>'),
-  // spikes: the game's star of sharp grey spikes round a core; the core says which
-  'items/spikes.png': svg(p(star(5, 98, 50), '#c2c6cc', W, 'miter') + c(46, '#a8743c') + c(22, '#c99248', X, X, 0)),
-  'items/greater_spikes.png': svg(p(star(6, 98, 56), '#8a9098', W, 'miter') + c(50, '#6c727a') + c(24, '#e03a3a', X, X, 4)),
-  'items/poison_spikes.png': svg(p(star(6, 98, 56), '#86d43a', W, 'miter') + c(50, '#5a8a2a') + c(24, '#9a3fd0', X, X, 4)),
-  'items/spinning_spikes.png': svg(swirl(6, 98, 52, '#c2c6cc') + c(48, '#f08a24') + c(20, '#ffd34a', X, X, 4)),
+  // spikes: one family, the game's own design (grey spikes round a round core,
+  // 5 points for Spikes, 6 for the rest), told apart the game's way: Greater is
+  // bigger and darker, Poison is green, Spinning has curved blades on its core.
+  'items/spikes.png': svg(p(star(5, 98, 46), '#a3a6ab', W, 'miter') + c(46, '#a5974c') + c(26, '#c9b758', X, X, 0)),
+  'items/greater_spikes.png': svg(p(star(6, 98, 54), '#7c8087', W, 'miter') + c(52, '#8a7e3c') + c(30, '#b0a04a', X, X, 0)),
+  'items/poison_spikes.png': svg(p(star(6, 98, 54), '#7bb34a', W, 'miter') + c(52, '#5e8a3a') + c(30, '#9a3fd0', X, X, 0)),
+  'items/spinning_spikes.png': svg(p(star(6, 98, 54), '#a3a6ab', W, 'miter') + c(52, '#a5974c') + [0, 120, 240].map((d) => rot(d, line('M128 128 C148 108 150 90 140 80', '#5a4e1c', 9))).join('') + c(12, '#5a4e1c', X, X, 0)),
   // windmills: the game's cross of blades, tier by colour
   'items/windmill.png': svg(c(60, '#8a5a2e') + blades(4, 81, 30, '#c99248') + c(24, '#6b431f')),
   'items/faster_windmill.png': svg(c(60, '#6c727a') + blades(4, 81, 30, '#e6e8eb') + c(24, '#4a4e56')),
@@ -61,7 +63,7 @@ const M = {
   'items/teleporter.png': svg(c(96, '#80868e') + c(78, '#6c727a', X, X, 0) + c(46, '#e070e8') + c(20, '#ffd0ff', X, X, 0)),
   'items/blocker.png': svg(c(96, '#80868e') + c(78, '#6c727a', X, X, 0) + rot(45, p('M110 50 H146 V110 H206 V146 H146 V206 H110 V146 H50 V110 H110 Z', '#ff4a4a', W, 'miter'))),
   // turret: round gold base, grey head, a long gun barrel
-  'items/turret.png': svg(c(96, '#b08a1e') + c(78, '#8a6a10', X, X, 0) + r(X, X - 18, 98, 36, '#3a3d42', 6) + c(54, '#9aa0a8') + c(24, '#6c727a', X, X, 0)),
+  'items/turret.png': svg(c(96, '#a5974c') + c(78, '#8a7e3c', X, X, 0) + r(X, X - 22, 96, 44, '#9aa0a8', 6) + c(56, '#a8acb2') + c(30, '#8a9098', X, X, 0)),
   // platform: a round deck of wooden planks
   'items/platform.png': svg(c(96, '#6b431f') + `<clipPath id="pl"><circle cx="128" cy="128" r="88"/></clipPath><g clip-path="url(#pl)">` + [0, 1, 2, 3, 4, 5].map((i) => r(30, 42 + i * 30, 196, 26, i % 2 ? '#c99248' : '#e0b06a', 3, 0)).join('') + '</g>'),
 };

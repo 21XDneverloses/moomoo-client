@@ -87,6 +87,52 @@ H['11_p'] = () => H['11_top']() + H[11]();
 H['14_p'] = () => H[14]() + H['14_top']();
 H['53_p'] = () => H[53]() + H['53_top']();
 
+// ---- redone after review: traced from the game's own hats (same layout, same
+// feature positions, front = top), with a cleaner outline and more contrast.
+const eye2 = (x, y, rad = 11) => c(rad, OUT, x, y, 0) + c(rad * 0.38, '#ffffff', x - rad * 0.3, y - rad * 0.35, 0);
+const eyes2 = (y, dx, rad) => eye2(X - dx, y, rad) + eye2(X + dx, y, rad);
+// game animal heads: round head, face at the front (top), two big ear/paw lobes at the back corners
+const head = (fur, lobe, inner, face, back = '') => mir(p('M70 168 C40 170 22 196 30 222 C46 230 76 222 96 196 Z', lobe) + (inner ? `<path d="M64 184 C46 190 40 206 46 216 C60 214 76 204 86 192 Z" fill="${inner}"/>` : '')) + back + c(92, fur, X, 122) + face;
+H[29] = () => head('#f9d0d6', '#e8a8b2', null, e(36, 24, '#f2b8c0', X, 44) + e(7, 10, '#c07884', X - 14, 44, 0) + e(7, 10, '#c07884', X + 14, 44, 0) + eyes2(100, 26, 11)); // Pig Head
+H[44] = () => head('#f2f2f2', '#f2f2f2', '#c8c8c8', e(24, 34, '#cfcfcf', X, 52, 0) + c(11, OUT, X, 70, 0) + eyes2(106, 26, 11)); // Polar Head
+H[38] = () => head('#a07c52', '#f0c870', null, c(36, '#f0c870', X - 30, 84, 0) + c(36, '#f0c870', X + 30, 84, 0) + e(30, 26, '#f0c870', X, 60, 0) + `<path d="M58 84 C58 40 198 40 198 84 C198 118 170 126 128 124 C86 126 58 118 58 84 Z" fill="none" stroke="${OUT}" stroke-width="${W}"/>` + c(6, OUT, X - 12, 50, 0) + c(6, OUT, X + 12, 50, 0) + eyes2(98, 26, 11),
+  mir(p('M64 176 C40 186 30 210 40 226 C60 226 80 210 92 192 Z', '#a07c52'))); // Monkey Head
+H[36] = () => head('#efefef', '#4a4a4a', null, mir(e(30, 24, '#4a4a4a', X - 34, 92, 0)) + e(16, 10, OUT, X, 58, 0) + eyes2(94, 32, 10)); // Pandou Head
+H[37] = () => head('#a5855f', '#a5855f', '#e6e2da', e(18, 28, '#efefef', X, 46, 0) + c(9, OUT, X, 56, 0) + eyes2(100, 26, 11)); // Bear Head
+H[28] = () => mir(p('M92 172 C80 190 74 210 82 232 C96 216 106 200 112 184 Z', '#d6c2a2')) + head('#ffffff', '#4a4a4a', null, e(36, 24, '#e8c0c6', X, 44) + e(7, 10, '#b07884', X - 14, 44, 0) + e(7, 10, '#b07884', X + 14, 44, 0) + eyes2(104, 26, 11)); // Moo Head
+H[30] = () => head('#ecd0a2', '#ecd0a2', '#f4c8d8', c(16, '#d8a88a', X - 50, 74, 0) + c(16, '#d8a88a', X + 50, 74, 0) + line('M128 32 V58', OUT, 6) + eyes2(106, 22, 10)
+  + p('M84 196 C70 176 92 160 108 170 C116 154 140 154 148 170 C164 160 186 176 172 196 C180 214 160 228 146 218 C136 232 120 232 110 218 C96 228 76 214 84 196 Z', '#f4f4f0')); // Fluff Head: face front, wool at the back
+H[57] = () => rot(180, dome('#f08a24', 90) + line('M128 38 V22', '#4a7a26', 14) + p('M82 98 L106 98 L94 76 Z', '#2b2d31', 0) + p('M150 98 L174 98 L162 76 Z', '#2b2d31', 0) + p('M76 140 L96 156 L112 142 L128 158 L144 142 L160 156 L180 140 C170 176 86 176 76 140 Z', '#2b2d31', 0)); // Pumpkin: stem at the back like the game's
+H[49] = () => p('M62 50 H194 C222 50 236 74 236 128 C236 182 222 206 194 206 H62 C34 206 20 182 20 128 C20 74 34 50 62 50 Z', '#6f9a3a') + [...Array(10)].map((_, i) => rot(i * 36 + 18, r(X - 10, 8, 20, 24, '#8a9098', 4, 5))).join('') + p('M62 50 H194 C222 50 236 74 236 128 C236 182 222 206 194 206 H62 C34 206 20 182 20 128 C20 74 34 50 62 50 Z', '#6f9a3a')
+  + `<text x="128" y="146" transform="rotate(180 128 128)" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="54" fill="#ffffff" stroke="${OUT}" stroke-width="4" paint-order="stroke">XIII</text>`; // Bob XIII Hat
+H[45] = () => mir(p('M92 160 C60 170 30 200 20 236 C44 224 70 214 96 196 Z', '#4f86d8') + p('M150 160 C186 170 214 196 226 230 C200 220 176 212 150 196 Z', 'none', 0)) + p('M164 160 C196 172 222 200 230 236 C206 224 182 214 158 198 Z', '#e8463c') + p('M92 160 C60 170 30 200 20 236 C44 224 70 214 96 196 Z', '#4f86d8')
+  + p('M128 168 C150 200 150 230 128 248 C106 230 106 200 128 168 Z', '#f6c832') + c(84, '#f6e3c8', X, 118) + r(116, 6, 24, 56, '#e8463c', 10) + c(14, '#f2a6a0', X - 44, 104, 0) + c(14, '#f2a6a0', X + 44, 104, 0)
+  + eyes2(96, 24, 10) + c(16, '#e8302a', X, 124) + p('M84 152 C104 170 152 170 172 152', 'none') + line('M86 152 C106 172 150 172 170 152', '#e8302a', 8); // Shame!: clown face, red nose and smile, rainbow hair
+H[46] = () => mir(p('M66 170 C40 176 22 200 26 232 C40 218 60 210 80 204 Z', '#e8dcc4')) + c(92, '#a07c52', X, 122) + e(42, 30, '#d8d2c8', X, 58) + `<path d="M108 58 A20 20 0 0 1 148 58" fill="none" stroke="${OUT}" stroke-width="16"/><path d="M108 58 A20 20 0 0 1 148 58" fill="none" stroke="#f2c832" stroke-width="8"/>` + eyes2(110, 26, 11); // Bull Mask
+H[6] = () => p('M60 56 H196 C228 56 244 84 244 128 C244 172 228 200 196 200 H60 C28 200 12 172 12 128 C12 84 28 56 60 56 Z', '#8a9098') + c(66, '#c2c6cc') + c(46, '#8a9098') + r(106, 96, 16, 64, '#e6e8eb', 4, 5) + r(134, 96, 16, 64, '#e6e8eb', 4, 5); // Soldier Helmet
+H[11] = () => c(88, '#a8963c') + p('M40 128 C40 60 216 60 216 128 C190 110 160 104 128 104 C96 104 66 110 40 128 Z', '#9aa0a8') + eyes2(76, 26, 10); // Spike Gear (base): grey top, gold face
+H['11_top'] = () => p(star(4, 118, 40, X, X, -Math.PI / 2), '#9aa0a8', W, 'miter') + c(54, '#d8c25a'); // the spinning 4-point spike star
+H['11_p'] = () => H['11_top']() + `<g transform="translate(128 128) scale(0.62) translate(-128 -128)">${H[11]()}</g>`;
+H[53] = () => c(88, '#8a6e50'); // Turret Gear (base): the game's brown
+H['53_top'] = () => r(X - 22, 8, 44, 80, '#9aa0a8', 6) + c(50, '#9aa0a8'); // the turret on top
+H['53_p'] = () => H[53]() + H['53_top']();
+H[40] = () => mir(p('M54 104 C30 92 14 104 8 126 C26 122 42 124 58 132 Z', '#e8dcc4') + p('M96 176 C88 200 92 222 106 240 C112 220 112 200 112 182 Z', '#e8dcc4')) + c(92, '#9aa0a8', X, 122) + p('M48 96 C48 40 208 40 208 96 C180 84 156 80 128 80 C100 80 76 84 48 96 Z', '#6f8c82') + eyes2(64, 22, 9) + `<path d="M100 92 A28 22 0 0 1 156 92" fill="none" stroke="${OUT}" stroke-width="16"/><path d="M100 92 A28 22 0 0 1 156 92" fill="none" stroke="#f0a040" stroke-width="8"/>`
+  + mir(p('M100 130 C86 160 92 190 110 206 C112 184 114 160 116 140 Z', '#e8dcc4')); // Tank Gear: grey dome, teal cap, orange visor, tusks
+H[52] = () => p(star(30, 116, 104, X, X), '#f4f4f4', 5, 'miter') + mir(c(24, '#e8d2b0', 50, 34)) + c(96, '#6c6e72', X, X) + p('M40 96 C40 40 216 40 216 96 C190 84 160 80 128 80 C96 80 66 84 40 96 Z', '#8a8e94') + p('M128 74 C150 100 164 130 160 168 C154 200 140 214 128 226 C116 214 102 200 96 168 C92 130 106 100 128 74 Z', '#f4f4f4'); // Thief Gear: raccoon mask, white blaze, white fur rim
+H[55] = () => mir(p('M44 96 L20 78 L34 112 Z', '#d8c25a', 5, 'miter') + c(20, '#c0464a', 56, 162)) + c(94, '#8a8a3a') + p('M60 60 H112 V40 H144 V60 H196 C196 90 180 100 160 100 H96 C76 100 60 90 60 60 Z', '#5a5a22') + p('M70 110 C90 100 166 100 186 110', 'none') + p('M112 130 C112 180 128 224 128 224 C128 224 144 180 144 130 Z', '#c0464a'); // Bloodthirster
+H[58] = () => mir(p('M70 92 C44 82 22 92 10 122 C34 118 52 120 70 128 Z', '#c2c6cc') + p('M56 60 L40 30 L74 50 Z', '#c2c6cc', 5, 'miter') + p('M48 170 L22 182 L52 192 Z', '#c2c6cc', 5, 'miter')) + p(star(10, 100, 84, X, X), '#4a4d52', W, 'miter') + c(80, '#3a3d42') + p('M108 40 H148 V112 H108 Z', '#2b2d31', 0) + p('M128 150 L144 176 L128 232 L112 176 Z', '#c2c6cc'); // Dark Knight: dark spiked helm, horns, crest
+H[56] = () => c(92, '#5c5a6c') + p('M44 72 L52 26 L88 50 C110 40 146 40 168 50 L204 26 L212 72 C210 120 170 150 128 196 C86 150 46 120 44 72 Z', '#8a8496') + c(8, '#e0464a', X - 22, 64, 4) + c(8, '#e0464a', X + 22, 64, 4); // Assassin Gear: grey hood V, red eyes
+
+// caps the game draws as a bowl over the back of the head
+const bowl = 'M34 96 C34 44 222 44 222 96 C222 168 176 214 128 214 C80 214 34 168 34 96 Z';
+H[15] = () => p(bowl, '#5a8ae0') + c(30, '#ffffff', X, 176); // Winter Cap: white pompom at the back
+H[8] = () => p(bowl, '#d65a4c') + c(30, '#f2a66a', X, 176); // Bummle Hat
+H[22] = () => p(bowl, '#8a9098') + `<path d="M60 92 C60 62 196 62 196 92" fill="none" stroke="#c2c6cc" stroke-width="12"/><path d="M84 100 C84 80 172 80 172 100" fill="none" stroke="#c2c6cc" stroke-width="10"/>` + p('M108 104 C108 96 148 96 148 104 L144 190 C140 214 116 214 112 190 Z', '#d84a4a'); // Emp Helmet: red drop at the back
+H[51] = () => p('M44 160 C30 110 70 70 128 70 C196 70 230 110 214 160 C204 200 160 214 128 214 C92 214 52 200 44 160 Z', '#ffffff') + c(24, '#2b2d31', 80, 172, 0) + c(18, '#2b2d31', 190, 150, 0) + p('M110 96 H172 C192 96 196 140 172 144 H110 C90 140 90 96 110 96 Z', '#f2b8c0') + e(6, 9, '#b07884', 124, 120, 0) + e(6, 9, '#b07884', 156, 120, 0); // Moo Cap
+H[50] = () => p('M40 160 C30 110 70 76 128 76 C190 76 228 110 216 160 C206 200 164 212 128 212 C90 212 50 200 40 160 Z', '#d0484a') + p('M40 140 C60 96 190 90 220 130 C190 112 70 116 40 140 Z', '#a8343a', 0) + c(26, '#ffffff', 150, 118) + c(10, '#d0484a', 154, 118, 0); // Apple Cap
+H[31] = () => mir(p('M62 120 C30 132 14 160 18 186 C40 176 62 168 80 160 Z', '#f8a04a') + p('M86 190 C70 210 66 232 74 248 C94 236 106 222 112 206 Z', '#f8a04a')) + p('M168 46 C176 20 200 18 206 34 C196 48 184 54 168 56 Z', '#c0464a') + e(86, 78, '#f8a04a', X, 116) + eyes2(70, 26, 10); // Flipper Hat
+H[27] = () => mir(p('M70 92 C40 70 14 76 4 96 C30 98 48 104 64 116 Z', '#f0b030') + p('M70 160 C40 182 14 176 4 156 C30 154 48 148 64 136 Z', '#f0b030')) + e(80, 66, '#6c6e72', X, X) + r(112, 74, 32, 108, '#f0b030', 6); // Scavenger Gear: gold claws out to the sides
+
 module.exports = () => {
   const out = {};
   for (const k of Object.keys(H)) out['hats/hat_' + k + '.png'] = svg(H[k]());
