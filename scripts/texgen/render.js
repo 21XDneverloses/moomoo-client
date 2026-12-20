@@ -10,7 +10,7 @@ const args = process.argv.slice(2).filter((a) => !a.startsWith('-') && !/render\
 const outDir = path.resolve(args[0] || 'texgen-out');
 const want = args.slice(1);
 const KNOWN = new Set(require('../../src/launcher/texcatalog').ALL);
-const ALL = ['weapons', 'hats', 'accessories', 'animals', 'icons', 'resources', 'world', 'items'];
+const ALL = ['minimal', 'minimal-weapons', 'minimal-hats', 'minimal-acc', 'minimal-animals', 'minimal-icons']; // the PvP set (1.0.50+)
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });

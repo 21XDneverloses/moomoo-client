@@ -180,6 +180,20 @@ H[11] = () => sgBase(78);
 H['11_top'] = () => q(star(4, 102, 36, X, X, -Math.PI / 2), '#a8abb0', 7) + qc(46, '#d2bf58');
 H['11_p'] = () => sgBase(94) + q(star(4, 120, 40, X, X, -Math.PI / 4), '#a8abb0', 7) + qc(52, '#d2bf58');
 
+// third review: Pig and Fluff hats get the game's ears (big lobes over the back corners of the head)
+const earsOn = (fill, inner) => mir(q('M96 154 C66 128 34 130 24 148 C28 176 52 204 84 216 C88 192 90 172 96 154 Z', fill, 8) + (inner ? `<path d="M80 168 C60 152 42 152 38 160 C42 178 58 196 76 202 Z" fill="${inner}"/>` : ''));
+H[29] = () => qc(92, '#f9d0d6', X, 128) + q('M92 60 C92 34 164 34 164 60 C164 82 92 82 92 60 Z', '#f2b8c0', 7) + e(8, 12, '#4a3a3e', X - 16, 60, 0) + e(8, 12, '#4a3a3e', X + 16, 60, 0) + eyeG(100, 104) + eyeG(156, 104) + earsOn('#eab0b6'); // Pig Head
+H[30] = () => qc(92, '#ecd0a2', X, 126) + qc(16, '#d8a88a', X - 50, 74, 0) + qc(16, '#d8a88a', X + 50, 74, 0) + `<path d="M128 36 V66" stroke="${G}" stroke-width="6"/>` + q('M112 68 L144 68 L128 80 Z', G, 0) + eyeG(106, 112, 10) + eyeG(150, 112, 10)
+  + earsOn('#ecd0a2', '#f4c8d8') + q('M84 196 C70 176 92 160 108 170 C116 154 140 154 148 170 C164 160 186 176 172 196 C180 214 160 228 146 218 C136 232 120 232 110 218 C96 228 76 214 84 196 Z', '#ecebe8', 7); // Fluff Head: wool on the back
+// Bob XIII: rounded green body inside a full ring of gear teeth, text reads IIIX like the game's
+H[49] = () => [...Array(11)].map((_, i) => rot(i * (360 / 11), `<rect x="116" y="22" width="24" height="30" rx="4" fill="#a5a7ab" stroke="${G}" stroke-width="7"/>`)).join('')
+  + q('M50 92 C58 62 94 54 128 54 C162 54 198 62 206 92 C216 140 186 198 128 200 C70 198 40 140 50 92 Z', '#7e9a3a', 9)
+  + `<text x="128" y="148" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="52" fill="#ffffff" stroke="${G}" stroke-width="9" paint-order="stroke">IIIX</text>`;
+// Marksman Cap: olive brim, light green crown off to the side, yellow band, red feather at the back left
+H[1] = () => q('M50 168 C30 176 22 194 30 200 C44 198 64 186 76 174 Z', '#c4534f', 7)
+  + q('M40 110 C40 72 90 54 140 58 C196 62 222 90 214 140 C206 186 168 214 120 210 C70 206 40 160 40 110 Z', '#73923a', 9)
+  + `<path d="M98 94 A62 62 0 0 1 200 126" fill="none" stroke="#f2c832" stroke-width="9" stroke-linecap="round"/>` + qc(56, '#9cbb58', 150, 148, 10);
+
 module.exports = () => {
   const out = {};
   for (const k of Object.keys(H)) out['hats/hat_' + k + '.png'] = svg(H[k]());
