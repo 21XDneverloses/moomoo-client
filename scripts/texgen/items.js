@@ -29,12 +29,14 @@ function bricks(d, base, c, gold) { d.add(d.part(wallHex, base)); let b = '';
   d.add(clip(d, wallHex, b), d.line(wallHex, OUT, 10)); if (gold) d.add(`<path d="${ngon(X, X, 84, 6, Math.PI / 6)}" fill="none" stroke="${OUT}" stroke-width="16"/><path d="${ngon(X, X, 84, 6, Math.PI / 6)}" fill="none" stroke="${GOLD}" stroke-width="7"/>`); }
 I.stone_wall = () => { const d = doc(); bricks(d, 'dstone', '#a3a7ae'); return d.svg(); };
 I.castle_wall = () => { const d = doc(); bricks(d, T.black, '#5d636c', true); return d.svg(); };
-// spikes: hexagons inside the hitbox, black and gold
-const spikeHex = (d, ring1, ring2, core) => { d.add(d.part(hex(X, X, 98), ring1, { sharp: true }), d.part(hex(X, X, 62), ring2, { sharp: true, sw: 9 })); if (core) d.add(core); return d.svg(); };
-I.spikes = () => { const d = doc(); return spikeHex(d, 'steel', T.shell); };
-I.greater_spikes = () => { const d = doc(); return spikeHex(d, 'steel', T.shell, d.part(circ(X, X, 22), T.gold, { sw: 7 })); };
-I.poison_spikes = () => { const d = doc(); return spikeHex(d, tint('leaf', '#6f9a4a'), tint('leaf', '#3c5a2c'), d.part(circ(X, X, 22), tint('emerald', '#9fd84a'), { sw: 7 })); };
-I.spinning_spikes = () => { const d = doc(); return spikeHex(d, 'steel', T.shell, d.part(hex(X, X, 50, Math.PI / 6), T.shell2, { sharp: true, sw: 8 }) + d.part(circ(X, X, 22), T.gold, { sw: 7 })); };
+// spikes: a sharp star like the game's (5 points, 6 for the others), points out to
+// the hitbox, a round black centre with a gold boss
+const starP = (n, ro, ri, rot = -Math.PI / 2) => { const p = []; for (let i = 0; i < n * 2; i++) { const a = rot + i * Math.PI / n, r = i % 2 ? ri : ro; p.push([X + r * Math.cos(a), X + r * Math.sin(a)]); } return polyD(p); };
+const spikeStar = (d, n, metal, core, boss, extra) => { d.add(d.part(starP(n, 98, 58), metal, { sharp: true }), d.part(circ(X, X, 56), core, { sw: 9 })); if (extra) d.add(extra); d.add(d.part(circ(X, X, 26), boss, { sw: 7 })); return d.svg(); };
+I.spikes = () => { const d = doc(); return spikeStar(d, 5, 'steel', T.shell, T.gold); };
+I.greater_spikes = () => { const d = doc(); return spikeStar(d, 6, 'steel', T.black, T.gold, d.line(circ(X, X, 42), GOLD, 5)); };
+I.poison_spikes = () => { const d = doc(); return spikeStar(d, 6, tint('leaf', '#6f9a4a'), tint('leaf', '#2f4a24'), tint('emerald', '#9fd84a')); };
+I.spinning_spikes = () => { const d = doc(); let sw = ''; for (let k = 0; k < 3; k++) sw += G(`rotate(${k * 120} ${X} ${X})`, d.line(`M${X} ${X - 44} A44 44 0 0 1 ${X + 38} ${X + 22}`, GOLD, 6)); return spikeStar(d, 6, 'steel', T.shell, T.gold, sw); };
 function mill(sail1, sail2, hub, arm = 'dwood') { const d = doc();
   for (let i = 0; i < 4; i++) d.add(G(`rotate(${i * 90 + 45} 128 128)`, d.part(rrect(122, 22, 12, 100, 5), arm, { sw: 6 }) + d.part(polyD([[134, 30], [170, 40], [160, 112], [134, 112]]), i % 2 ? sail1 : sail2, { sw: 7 })));
   d.add(d.part(ngon(X, X, 30, 8), hub), d.part(circ(X, X, 12), T.gold, { sw: 6, shade: 2 })); return d.svg(); }
