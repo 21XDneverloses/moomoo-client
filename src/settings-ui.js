@@ -1716,6 +1716,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   // Menu Key tap while a text box has the focus (see the keydown handler).
   const MOD_KEY = /^(Shift|Control|Alt|Meta)(Left|Right)$/;
   let menuTap = false;
+  let menuDown = false;   // the Menu Key is down (cleared on its key-up and when the window loses focus)
   // Cmd / Ctrl / Alt held with the Menu Key, not counting the Menu Key itself
   // (a Menu Key of Right Ctrl sets ctrlKey on its own key press).
   function otherMods(e) {
@@ -1763,7 +1764,12 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     // The Menu Key (Right Shift by default) opens / closes the menu.
     if (e.code === menuKey || e.key === 'Shift') logMenuKey('down', e);
     if (e.code !== menuKey) menuTap = false;   // another key went down: Shift+letter is typing, not a tap
-    if (menuKey && e.code === menuKey && !e.repeat && !otherMods(e) && !gameCapturing()) {
+    // Windows, after a minimize / resize: the first auto-repeat of a held key
+    // can arrive without repeat=true, which re-closed the menu ~0.3 s after it
+    // opened. A Menu Key press only counts after the key has come back up.
+    const menuHeld = e.code === menuKey && menuDown;
+    if (e.code === menuKey) menuDown = true;
+    if (menuKey && e.code === menuKey && !e.repeat && !menuHeld && !otherMods(e) && !gameCapturing()) {
       if (!typingIn(e)) {
         menuTap = false;
         e.preventDefault();
@@ -1834,6 +1840,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   // Key-up shouldn't reach the game either while a menu is open.
   window.addEventListener('keyup', (e) => {
     if (e.code === menuKey || e.key === 'Shift') logMenuKey('up', e);
+    if (e.code === menuKey) menuDown = false;
     if (menuTap && e.code === menuKey) {
       menuTap = false;
       if (!binding && !gameCapturing()) {
@@ -1847,5 +1854,5 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   }, true);
   // A click (Shift + click selects text) or leaving the window cancels a Menu Key tap.
   window.addEventListener('mousedown', () => { menuTap = false; }, true);
-  window.addEventListener('blur', () => { menuTap = false; });
+  window.addEventListener('blur', () => { menuTap = false; menuDown = false; });
 };
