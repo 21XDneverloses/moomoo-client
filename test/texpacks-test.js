@@ -143,6 +143,20 @@ for (const b of bundles) {
   try { execFileSync(process.execPath, ['--check', tmp], { stdio: 'pipe' }); ok(true, b + ': patched script parses'); } catch (e) { ok(false, b + ': patched script parses ' + String(e.stderr).slice(0, 300)); }
 }
 
+// ---- the built-in Existenz pack (third-party art, 1.0.54) ----
+{
+  const cat = require('../src/launcher/texcatalog');
+  const edir = path.join(__dirname, '..', 'src', 'packs', 'Existenz pack');
+  const r3 = fs.mkdtempSync(path.join(os.tmpdir(), 'mmc-texe-'));
+  const b = store(r3, { 'MooMoo Client': path.join(__dirname, '..', 'src', 'packs', 'MooMoo Client'), 'Existenz pack': edir });
+  const l = b.list();
+  ok(l[1] && l[1].name === 'Existenz pack' && l[1].builtin && l[1].count > 0, 'Existenz pack listed second, built in ' + JSON.stringify(l.slice(0, 2)));
+  const m = b.read('Existenz pack');
+  ok([...m.keys()].every((k) => cat.ALL.includes(k) && /^(hats|accessories|weapons|animals)\//.test(k)), 'Existenz pack: only hats, accessories, weapons, animals (no trees, bushes, buildings: nothing that changes visibility or hitboxes)');
+  ok([...m.values()].every((v) => imageType(v)), 'Existenz pack: every file is an image');
+  ok(fs.readFileSync(path.join(__dirname, '..', 'src', 'packs', 'CREDITS.md'), 'utf8').includes('Existenz'), 'Existenz pack art is credited');
+}
+
 // ---- the built-in MooMoo Client pack ----
 {
   const bdir = path.join(__dirname, '..', 'src', 'packs', 'MooMoo Client');

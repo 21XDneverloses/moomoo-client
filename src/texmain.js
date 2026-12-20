@@ -19,8 +19,11 @@ const cat = require('./launcher/texcatalog');
 
 module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameWin, launcherWin, log, refetch }) {
   // the built-in pack ships in src/packs (read from app.asar like any other file)
+  // "Existenz pack" (1.0.54): third-party community art, see src/packs/CREDITS.md
   const BUILTIN = 'MooMoo Client';
-  const store = makeStore(path.join(app.getPath('userData'), 'texture-packs'), { [BUILTIN]: path.join(__dirname, 'packs', BUILTIN) });
+  const EXTRA_BUILTINS = ['Existenz pack'];
+  const store = makeStore(path.join(app.getPath('userData'), 'texture-packs'),
+    Object.fromEntries([BUILTIN, ...EXTRA_BUILTINS].map((n) => [n, path.join(__dirname, 'packs', n)])));
   let active = new Map();   // key -> Buffer of the active pack (only while on)
   const on = () => !!cfg().texturePacks && !cfg().plainMode;
   const activeName = () => (store.exists(cfg().texturePack) ? cfg().texturePack : '');
