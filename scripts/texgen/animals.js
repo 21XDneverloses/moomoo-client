@@ -101,6 +101,65 @@ A.crate_1 = () => { const d = new Doc(128, 128); // treasure crate
   for (const [x, y] of [[10, 10], [94, 10], [10, 94], [94, 94]]) d.add(d.part(rrect(x, y, 24, 24, 6), T.gold, { sw: 6 }));
   d.add(d.part(circ(64, 64, 12), T.gold, { sw: 6 })); return d.svg(); };
 
+
+// ---------- bosses and bulls, on the game's own canvases and layouts ----------
+// Bull / Bully (bull_2 / bull_1, 263 x 300): long body, round head at the
+// bottom, horns sweeping out and down, a gold nose ring.
+function bull(fur, face, eyes) { const d = new Doc(263, 300), C = 131;
+  d.add(d.part(ell(C, 100, 76, 92), fur));
+  d.add(d.flat(ell(C, 96, 28, 62), sh(K.c0(fur), -0.25), 0.55));
+  const horn = d.part('M86 176 C62 164 40 176 34 214 C46 202 60 196 80 200 Z', T.cream, { sharp: true });
+  d.add(horn, `<g transform="translate(263 0) scale(-1 1)">${horn}</g>`);
+  d.add(d.part(circ(C, 206, 70), face));
+  for (const s of [-1, 1]) d.add(angryEye(d, C, 196, s, 30, eyes));
+  d.add(d.part(ell(C, 240, 48, 32), tint('fur', '#c9c2b4'), { sw: 8 }), both2(d.flat(ell(C - 16, 236, 6, 8), OUT), 263));
+  d.add(`<path d="M110 256 A21 20 0 0 0 152 256" fill="none" stroke="${OUT}" stroke-width="15"/><path d="M110 256 A21 20 0 0 0 152 256" fill="none" stroke="${GOLD}" stroke-width="7"/>`);
+  return d.svg(); }
+const both2 = (s, w) => s + `<g transform="translate(${w} 0) scale(-1 1)">${s}</g>`;
+A.bull_1 = () => bull(tint('fur', '#4a4d52'), tint('fur', '#5a5e64'), GOLD);       // Bully
+A.bull_2 = () => bull(tint('fur', '#6b4a33'), tint('fur', '#7a5640'), GOLD);       // Bull
+// MOOFIE (wolf_2, 263 x 300): boss wolf with a bristling mane, tail up, gem on the brow
+A.wolf_2 = () => { const d = new Doc(263, 300), C = 131;
+  d.add(d.part('M131 6 C150 6 156 40 150 80 L112 80 C106 40 112 6 131 6 Z', tint('fur', '#2f4a40')));
+  d.add(d.part(spiky(C, 124, 88, 88, 26, 0.1), tint('fur', '#6b5236'), { sharp: true }));
+  d.add(d.part(circ(C, 120, 66), tint('fur', '#2b3036')));
+  const ear = d.part(polyD([[78, 196], [70, 136], [112, 168]]), tint('fur', '#2f4a40'), { sharp: true }) + d.flat(polyD([[82, 186], [78, 150], [104, 170]]), '#7a3b3f');
+  d.add(both2(ear, 263));
+  d.add(d.part('M131 150 C176 150 200 176 194 210 L168 250 L131 296 L94 250 L68 210 C62 176 86 150 131 150 Z', tint('fur', '#3f5a50'), { sharp: true }));
+  d.add(d.flat('M131 214 L160 238 L131 290 L102 238 Z', '#6f8f84'));
+  for (const s of [-1, 1]) d.add(angryEye(d, C, 210, s, 32, '#e5343f'));
+  d.add(d.part(polyD([[C, 162], [C + 10, 178], [C, 194], [C - 10, 178]]), T.gold, { sharp: true, sw: 5, shade: 2 }));
+  d.add(d.part('M108 256 L154 256 L131 288 Z', tint('leather', '#5a1e24'), { sw: 6, sharp: true }), fangs(d, [114, 126, 136, 148], 256, 16, 5));
+  d.add(d.part(polyD([[124, 284], [138, 284], [131, 296]]), T.black, { sw: 4, sharp: true, shade: 1 }));
+  return d.svg(); };
+// MOOSTAFA (enemy, 256 x 256): a horned, helmeted brute with a spiked mace on a pole
+A.enemy = () => { const d = new Doc(256, 256), cx = 112, cy = 140;
+  d.add(d.line('M56 176 L214 176', OUT, 22), d.line('M56 176 L214 176', '#6b4628', 12));
+  d.add(d.part(spiky(224, 168, 30, 30, 8, 0.32), T.shell, { sharp: true, sw: 7 }), K.ring(224, 168, 12, GOLD, 5));
+  d.add(d.part(spiky(cx, cy, 54, 54, 22, 0.1), tint('fur', '#6b5236'), { sharp: true, sw: 7 }));
+  d.add(d.part(circ(cx - 34, 188, 15), tint('skin', '#7fa39a'), { sw: 6 }), d.part(circ(cx + 34, 188, 15), tint('skin', '#7fa39a'), { sw: 6 }));
+  d.add(both2(d.part('M84 112 C70 104 66 88 72 70 C78 86 88 94 100 98 Z', T.cream, { sharp: true, sw: 6 }), 224));
+  d.add(d.part(circ(cx, cy - 6, 40), T.black, { sw: 7 }), d.part(polyD([[cx, 70], [cx + 12, 108], [cx - 12, 108]]), T.shell2, { sharp: true, sw: 6 }));
+  d.add(d.line(`M${cx - 36} ${cy + 4} Q${cx} ${cy - 16} ${cx + 36} ${cy + 4}`, OUT, 14), d.line(`M${cx - 36} ${cy + 4} Q${cx} ${cy - 16} ${cx + 36} ${cy + 4}`, GOLD, 6));
+  d.add(d.part(ell(cx, cy + 22, 36, 22), tint('skin', '#7fa39a'), { sw: 7 }));
+  for (const s of [-1, 1]) d.add(angryEye(d, cx, cy + 18, s, 20, '#e5343f'));
+  return d.svg(); };
+// Crab King (crab_1, 640 x 640, drawn at half size and doubled): spiky shell,
+// gold crown, eyes on stalks, two big pincers at the front (bottom)
+A.crab_1 = () => { const d = new Doc(640, 640), C = 160;
+  const legs = [0, 1, 2].map((i) => { const y = 70 + i * 34; return d.part(`M${C - 60} ${y} L${C - 118} ${y - 16} L${C - 138} ${y + 14} L${C - 120} ${y + 6} L${C - 66} ${y + 20} Z`, tint('cloth', '#c8392f'), { sw: 7, sharp: true }); }).join('');
+  d.add(both2(legs, 320));
+  const claw = d.part('M134 178 C96 186 64 224 68 266 C70 292 90 312 118 316 L112 290 L136 298 L126 270 L152 264 C160 236 158 202 134 178 Z', tint('cloth', '#d8423a'), { sharp: true });
+  d.add(both2(claw, 320));
+  d.add(both2(d.line('M140 176 L134 192', OUT, 9) + d.part(circ(134, 196, 9), T.gold, { sw: 5, shade: 2 }), 320));
+  const shell = []; for (let i = 0; i < 28; i++) { const a = i * Math.PI / 14, r = i % 2 ? 80 : 92; shell.push([C + r * Math.cos(a), 98 + r * Math.sin(a)]); }
+  d.add(d.part(polyD(shell), tint('cloth', '#d2463a'), { sharp: true }), d.part(circ(C, 100, 58), tint('cloth', '#e0594c'), { sw: 6 }));
+  for (const [x, y] of [[136, 82], [186, 92], [150, 128], [190, 136], [124, 118]]) d.add(spike(d, [[x - 6, y + 6], [x, y - 10], [x + 6, y + 6]], tint('cloth', '#f08a6a'), 3));
+  d.add(d.part('M126 46 L132 22 L146 38 L160 14 L174 38 L188 22 L194 46 Z', T.gold, { sharp: true, sw: 6 }));
+  for (const s of [-1, 1]) d.add(angryEye(d, C, 158, s, 26, GOLD));
+  d.body = `<g transform="scale(2)">${d.body}</g>`;
+  return d.svg(); };
+
 module.exports = function animals() {
   const keys = ['cow_1', 'pig_1', 'sheep_1', 'bull_1', 'bull_2', 'wolf_1', 'wolf_2', 'chicken_1', 'duck_1', 'fish_1', 'crab_1', 'boar_1', 'yeti_1', 'enemy', 'sid', 'vince', 'crate_1'];
   const out = {}; for (const k of keys) out['animals/' + k + '.png'] = A[k](); return out; };
