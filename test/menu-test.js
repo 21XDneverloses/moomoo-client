@@ -41,6 +41,13 @@ module.exports = function menuTest(getWin, app) {
           await d.sendCommand('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, base)); await wait(250);
         }
         if (st.win) { for (const a of [].concat(st.win)) { if (a === 'size') win.setSize(800, 600); else if (a === 'big') win.setSize(1280, 900); else win[a](); await wait(600); } }
+        if (st.ghost) {   // Right Shift down, a second keydown WITHOUT repeat (the Windows ghost), then up
+          const d = wc.debugger; if (!d.isAttached()) d.attach('1.3');
+          const sh = { code: 'ShiftRight', key: 'Shift', windowsVirtualKeyCode: 16, location: 2 };
+          await d.sendCommand('Input.dispatchKeyEvent', Object.assign({ type: 'rawKeyDown' }, sh)); await wait(350);
+          await d.sendCommand('Input.dispatchKeyEvent', Object.assign({ type: 'rawKeyDown' }, sh)); await wait(50);
+          await d.sendCommand('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, sh)); await wait(250);
+        }
         if (st.capsTest) {   // hold Right Shift, type A, release Right Shift
           const d = wc.debugger; if (!d.isAttached()) d.attach('1.3');
           const sh = { code: 'ShiftRight', key: 'Shift', windowsVirtualKeyCode: 16, location: 2, modifiers: 8 };
