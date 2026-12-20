@@ -1722,6 +1722,20 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     const own = (MOD_KEY.exec(e.code) || [])[1];
     return (e.metaKey && own !== 'Meta') || (e.ctrlKey && own !== 'Control') || (e.altKey && own !== 'Alt');
   }
+  // Diagnostics: only Menu Key presses (never any other key), max 40 lines a minute.
+  let mkLogN = 0, mkLogT = 0;
+  function logMenuKey(type, e) {
+    const now = Date.now();
+    if (now - mkLogT > 60000) { mkLogT = now; mkLogN = 0; }
+    if (++mkLogN > 40) return;
+    const a = document.activeElement, r = root && root.activeElement;
+    ipcRenderer.send('mmc:diag', 'menukey ' + type + ' code=' + e.code + ' key=' + e.key + ' kc=' + e.keyCode +
+      ' rep=' + (e.repeat ? 1 : 0) + ' mods=' + (e.ctrlKey ? 'c' : '') + (e.altKey ? 'a' : '') + (e.metaKey ? 'm' : '') + (e.shiftKey ? 's' : '') +
+      ' comp=' + (e.isComposing ? 1 : 0) + ' typing=' + (typingIn(e) ? 1 : 0) + ' capt=' + (gameCapturing() ? 1 : 0) +
+      ' tap=' + (menuTap ? 1 : 0) + ' bind=' + (binding ? 1 : 0) + ' open=' + (panelOpen ? 1 : 0) + (escOpen ? 'e' : '') +
+      ' active=' + (a ? a.tagName + (a.id ? '#' + a.id : '') : '-') + (r ? ' shadow=' + r.tagName : '') +
+      ' hidden=' + (document.hidden ? 1 : 0) + ' trusted=' + (e.isTrusted ? 1 : 0));
+  }
   function typingIn(e) {
     const t = (e.composedPath && e.composedPath()[0]) || e.target;
     if (t && t.closest && t.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]')) return true;
@@ -1747,6 +1761,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       return;
     }
     // The Menu Key (Right Shift by default) opens / closes the menu.
+    if (e.code === menuKey || e.key === 'Shift') logMenuKey('down', e);
     if (e.code !== menuKey) menuTap = false;   // another key went down: Shift+letter is typing, not a tap
     if (menuKey && e.code === menuKey && !e.repeat && !otherMods(e) && !gameCapturing()) {
       if (!typingIn(e)) {
@@ -1818,6 +1833,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   }, true);
   // Key-up shouldn't reach the game either while a menu is open.
   window.addEventListener('keyup', (e) => {
+    if (e.code === menuKey || e.key === 'Shift') logMenuKey('up', e);
     if (menuTap && e.code === menuKey) {
       menuTap = false;
       if (!binding && !gameCapturing()) {
