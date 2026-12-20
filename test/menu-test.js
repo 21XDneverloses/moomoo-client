@@ -34,6 +34,20 @@ module.exports = function menuTest(getWin, app) {
           wc.sendInputEvent({ type: 'mouseUp', x, y, button, clickCount: 1 }); await wait(250);
         }
         if (st.key) { wc.sendInputEvent({ type: 'keyDown', keyCode: st.key, modifiers: st.mods || [] }); await wait(30); wc.sendInputEvent({ type: 'keyUp', keyCode: st.key, modifiers: st.mods || [] }); await wait(250); }
+        if (st.cdpKey) {   // a real key with an exact code (e.g. ShiftRight), through the DevTools protocol
+          const d = wc.debugger; if (!d.isAttached()) d.attach('1.3');
+          const k = st.cdpKey; const base = { code: k.code, key: k.key || k.code, windowsVirtualKeyCode: k.vk || 0, location: k.location || 0, modifiers: k.modifiers || 0 };
+          await d.sendCommand('Input.dispatchKeyEvent', Object.assign({ type: 'rawKeyDown' }, base)); await wait(30);
+          await d.sendCommand('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, base)); await wait(250);
+        }
+        if (st.capsTest) {   // hold Right Shift, type A, release Right Shift
+          const d = wc.debugger; if (!d.isAttached()) d.attach('1.3');
+          const sh = { code: 'ShiftRight', key: 'Shift', windowsVirtualKeyCode: 16, location: 2, modifiers: 8 };
+          await d.sendCommand('Input.dispatchKeyEvent', Object.assign({ type: 'rawKeyDown' }, sh)); await wait(30);
+          await d.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', code: 'KeyA', key: 'A', text: 'A', windowsVirtualKeyCode: 65, modifiers: 8 }); await wait(30);
+          await d.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', code: 'KeyA', key: 'A', windowsVirtualKeyCode: 65, modifiers: 8 }); await wait(30);
+          await d.sendCommand('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, sh, { modifiers: 0 })); await wait(250);
+        }
         if (st.type) { for (const ch of st.type) { wc.sendInputEvent({ type: 'char', keyCode: ch }); await wait(30); } await wait(200); }
         if (st.shot) { await wait(250); fs.writeFileSync(path.join(dir, st.shot + '.png'), (await wc.capturePage()).toPNG()); }
       } catch (e) { res['error_' + Object.keys(st)[0]] = String(e && e.message || e); }
