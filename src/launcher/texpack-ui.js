@@ -131,7 +131,12 @@
     const mineChip = h('button', { class: 'tx-chip', title: 'Only the textures this pack replaces' }, 'Replaced only');
     mineChip.addEventListener('click', () => { onlyMine = !onlyMine; paintGrid(); });
     const offNote = h('div', { class: 'tx-off' }, '');
-    const builtNote = h('div', { class: 'tx-off' }, 'MooMoo Client comes with the client: every texture redrawn in black and gold, in the game\'s own simple style (spikes are sharp stars like the game\'s). Replace any texture and a copy of it (My Pack) is made for you to edit. Pick None, or switch packs off, for the game\'s own look.');
+    const BUILT_NOTES = {
+      'MooMoo Client': 'MooMoo Client comes with the client: the game\'s textures redrawn for PvP, every building filling its hitbox. Replace any texture and a copy of it (My Pack) is made for you to edit. Pick None, or switch packs off, for the game\'s own look.',
+      'Existenz pack': 'Existenz pack comes with the client: community art (borrowed, not made by MooMoo Client) for hats, accessories, weapons and animals. Trees, bushes and buildings stay the game\'s. Replace any texture and a copy of it (My Pack) is made for you to edit. Pick None, or switch packs off, for the game\'s own look.',
+    };
+    const builtNote = h('div', { class: 'tx-off' }, '');
+    let builtActive = false;
     const body = h('div', { class: 'tx-body tx-drop' });
     const node = h('div', { class: 'tx' },
       h('div', { class: 'tx-top' }, h('h2', {}, 'Texture Packs'), h('label', {}, 'PACK'), sel, nameIn, sw),
@@ -170,6 +175,8 @@
       for (const b of [bRename, bDel, bExp, bClear]) b.disabled = !has;
       for (const b of [bRename, bDel, bClear]) if (built) b.disabled = true;
       builtNote.style.display = built ? '' : 'none';
+      builtActive = built;
+      if (built) builtNote.textContent = BUILT_NOTES[st.active] || (st.active + ' comes with the client. Replace any texture and a copy of it (My Pack) is made for you to edit.');
       offNote.style.display = st.plain || !st.enabled ? '' : 'none';
       offNote.textContent = st.plain ? 'Plain Mode is on, so the game uses its own textures. You can still make and edit packs.'
         : 'Texture packs are off: the game uses its own textures. Switch them on (top right), or replace a texture and they turn on.';
@@ -207,11 +214,12 @@
     function tile(key) {
       const mine = !!thumbs[key];
       const src = thumbs[key] || defs[key] || (drawn(key) ? '' : imgSrc(key));
-      const t = h('div', { class: 'tx-tile' + (mine ? ' mine' : ''), title: label(key) + '  (' + key + ')' + (mine ? '\nYours. Click to pick another image, x puts the game\'s back.' : '\nClick to pick an image, or drop one here.') },
+      const t = h('div', { class: 'tx-tile' + (mine ? ' mine' : ''), title: label(key) + '  (' + key + ')' + (mine && builtActive ? '\nFrom this pack. Click to pick another image (a copy, My Pack, is made for you).' : mine ? '\nYours. Click to pick another image, x puts the game\'s back.' : '\nClick to pick an image, or drop one here.') },
         h('div', { class: 'im' }, src ? h('img', { src, loading: 'lazy', draggable: 'false', alt: '' }) : h('div', { class: 'ph' }, drawn(key) ? 'drawn by the game' : '')),
         h('span', { class: 'n' }, label(key)));
       t.dataset.key = key;
-      if (mine) {
+      if (mine && builtActive) t.append(h('span', { class: 'tag' }, 'PACK'));
+      else if (mine) {
         t.append(h('span', { class: 'tag' }, 'YOURS'));
         const x = h('button', { class: 'x', title: 'Put the game\'s back' }, '×');
         x.addEventListener('click', (e) => { e.stopPropagation(); run('reset', key); });
