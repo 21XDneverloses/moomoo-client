@@ -43,8 +43,19 @@ module.exports = function texPage(init) {
     g.translate(size / 2, size / 2);
     if (rot) g.rotate(rot);
     const w0 = img.naturalWidth || img.width || 1, h0 = img.naturalHeight || img.height || 1;
+    // any size of picture fits the game's own sprite size: whole, centred, shape kept
     const s = Math.min(size / w0, size / h0);
-    g.drawImage(img, -w0 * s / 2, -h0 * s / 2, w0 * s, h0 * s);
+    let src = img, sw = w0, sh = h0;
+    // a big shrink in one go looks rough: halve it step by step first
+    while (sw * s < sw / 2 && sw > 2 && sh > 2) {
+      const h = document.createElement('canvas');
+      h.width = Math.max(1, Math.round(sw / 2)); h.height = Math.max(1, Math.round(sh / 2));
+      const hg = h.getContext('2d'); hg.imageSmoothingQuality = 'high';
+      hg.drawImage(src, 0, 0, sw, sh, 0, 0, h.width, h.height);
+      src = h; sw = h.width; sh = h.height;
+    }
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(src, 0, 0, sw, sh, -w0 * s / 2, -h0 * s / 2, w0 * s, h0 * s);
     sprites.set(k, c);
     return c;
   }
@@ -123,20 +134,29 @@ module.exports = function texPage(init) {
         const ys = [ms / 2, top / 2, ms - top / 2];
         const scales = [C.treeScales, C.bushScales, C.rockScales, C.rockScales];
         const cache = f.resCache || {};
+        // the game keeps every sprite it draws. One drawn here for Export must not stay
+        // in its cache: the bush code reads the game's own render state (the object it
+        // is drawing), so a bush drawn from here can come out the wrong size and, kept,
+        // would show cut off in the world. Only what was already there stays.
+        const had = new Set(Object.keys(cache));
         RES.forEach((row, type) => row.forEach((name, biome) => {
           const key = 'world/' + name + '.png';
           if (out[key] || (type === 3 && biome)) return;
           // the biggest one the game has drawn already, else draw one (some kinds need the game's state and are skipped)
           let best = null, bs = 0;
           for (const ck of Object.keys(cache)) { const p = ck.split('_'); if (+p[0] === type && +p[2] === biome && +p[1] > bs && cache[ck]) { bs = +p[1]; best = cache[ck]; } }
+          // a bush (not the cactus) the game hasn't drawn yet: skipped, it needs the game's state
+          if (!best && type === 1 && biome !== 2) return;
           if (!best) {
             const sc = scales[type], scale = Array.isArray(sc) && sc.length ? sc[sc.length - 1] : 90;
             try { best = f.res({ type, scale, x: ms / 2, y: ys[biome], sid: 1 }); } catch (e) { best = null; }
           }
           if (best && best.width) try { out[key] = best.toDataURL('image/png'); } catch (e) { /* skip */ }
         }));
+        for (const ck of Object.keys(cache)) if (!had.has(ck)) delete cache[ck];
       }
       if (f.item && f.list) {
+        const ic = f.itemCache || [], hadI = new Set(Object.keys(ic));
         for (const it of f.list) {
           if (!it || !it.name) continue;
           const key = 'items/' + String(it.name).replace(/ /g, '_') + '.png';
@@ -153,6 +173,7 @@ module.exports = function texPage(init) {
             out[key] = c.toDataURL('image/png');
           } catch (e) { /* skip */ }
         }
+        for (const id of Object.keys(ic)) if (!hadI.has(id)) delete ic[id];
       }
     } finally { bypass = false; }
     return out;

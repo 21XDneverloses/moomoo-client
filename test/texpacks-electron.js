@@ -86,6 +86,22 @@ app.whenReady().then(async () => {
   const defs = await js(`new Promise((d) => { addEventListener('message', (e) => { if (e.data && e.data.__mmc === 'tex-defaults') d(Object.keys(e.data.images).sort()); }); postMessage({ __mmc: 'tex-defaults-req', id: 'x' }, '*'); })`);
   ok(defs.includes('world/tree.png') && defs.includes('world/rock_desert.png') && defs.includes('items/wood_wall.png') && defs.includes('items/apple.png'), 'the game\'s own world / building pictures for Export (' + defs.length + ')');
   ok(await px(`U2({ type: 0, scale: 100, y: 7200 })`, 105, 105) === '255,0,0,255', 'still yours after collecting the game\'s');
+  // collecting the game's pictures must not leave its own sprite cache changed (a bush
+  // drawn from there came out the wrong size and showed cut off in the world)
+  await js(`for (const k of Object.keys(oc)) delete oc[k]; xl.length = 0; 1`);
+  const ocKeys = await js(`new Promise((d) => { addEventListener('message', (e) => { if (e.data && e.data.__mmc === 'tex-defaults' && e.data.id === 'y') d(Object.keys(oc).length + ':' + Object.keys(xl).length); }); postMessage({ __mmc: 'tex-defaults-req', id: 'y' }, '*'); })`);
+  ok(ocKeys === '0:0', 'collecting the game\'s pictures leaves the game\'s sprite cache as it was (' + ocKeys + ')');
+  // any size of picture is fitted to the game's own sprite size: whole, centred, shape kept
+  for (const [w, h] of [[64, 64], [1024, 1024], [1024, 256]]) {
+    await js(`(async () => { window.postMessage({ __mmc: 'tex', files: { 'world/tree.png': await mk(${w}, ${h}, (g) => { g.fillStyle = '#ff0000'; g.fillRect(0, 0, ${w}, ${h}); }) } }, '*'); return 1; })()`);
+    await wait(300);
+    const sz = await js(`U2({ type: 0, scale: 100, y: 7200 }).width`);
+    const mid = await px(`U2({ type: 0, scale: 100, y: 7200 })`, 105, 105);
+    const top = await px(`U2({ type: 0, scale: 100, y: 7200 })`, 105, 3);
+    ok(sz === Math.round(100 * 2.1 + 5.5) && mid === '255,0,0,255' && (w === h ? top === '255,0,0,255' : top.endsWith(',0')), `${w}x${h} tree picture fits the game's sprite (${sz}px, not cut off${w === h ? '' : ', not stretched'})`);
+  }
+  await js(`(async () => { window.postMessage({ __mmc: 'tex', files: { 'world/tree.png': F['world/tree.png'] } }, '*'); return 1; })()`);
+  await wait(300);
   await js(`window.postMessage({ __mmc: 'tex', files: {}, all: true }, '*'); 1`);
   await wait(300);
   ok(await px(`U2({ type: 0, scale: 100, y: 7200 })`, 105, 105) === '0,255,0,255' && await px(`i0(N.list[0], false)`, 66, 66) === '128,128,128,255', 'packs off: every texture back to the game\'s');

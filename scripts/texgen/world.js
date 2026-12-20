@@ -16,7 +16,7 @@ W.tree_snow = () => { const d = tree('pine', tint('leaf', '#3f8a62'), '#ffffff')
   for (const [x, y, r, s] of [[96, 96, 22, 1], [160, 100, 20, 2], [128, 140, 24, 3], [100, 168, 18, 4], [166, 164, 20, 5]]) d.add(d.part(blob(x, y, r, 8, 0.15, s), 'snow', { sw: 6 }));
   return d.svg(); };
 W.tree_desert = () => { const d = doc(); // a dry palm
-  for (let i = 0; i < 7; i++) d.add(K.G(`rotate(${i * 360 / 7} 128 128)`, d.part('M128 128 C150 100 168 60 160 14 C140 44 120 80 116 124 Z', tint('leaf', '#8aa83a'), { sharp: true })));
+  for (let i = 0; i < 7; i++) d.add(K.G(`rotate(${i * 360 / 7} 128 128)`, d.part('M128 128 C148 102 162 66 156 24 C138 50 120 82 116 124 Z', tint('leaf', '#8aa83a'), { sharp: true })));
   d.add(d.part(circ(X, X, 26), tint('wood', '#8a6440'), { sw: 8 })); return d.svg(); };
 function bush(leaf, extra) { const d = doc();
   d.add(d.part(blob(X, X, 96, 12, 0.1, 8), leaf));
