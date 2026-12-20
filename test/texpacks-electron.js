@@ -100,6 +100,10 @@ app.whenReady().then(async () => {
     const top = await px(`U2({ type: 0, scale: 100, y: 7200 })`, 105, 3);
     ok(sz === Math.round(100 * 2.1 + 5.5) && mid === '255,0,0,255' && (w === h ? top === '255,0,0,255' : top.endsWith(',0')), `${w}x${h} tree picture fits the game's sprite (${sz}px, not cut off${w === h ? '' : ', not stretched'})`);
   }
+  // a big picture shrunk a lot (a 256 picture for a small item icon) stays sharp, not a blurred blob
+  await js(`(async () => { window.postMessage({ __mmc: 'tex', files: { 'world/tree.png': await mk(256, 256, (g) => { g.fillStyle = '#0000ff'; g.fillRect(0, 0, 128, 256); g.fillStyle = '#ffff00'; g.fillRect(128, 0, 128, 256); }) } }, '*'); return 1; })()`);
+  await wait(300);
+  ok(await px(`U2({ type: 0, scale: 20, y: 7200 })`, 6, 23) === '0,0,255,255' && await px(`U2({ type: 0, scale: 20, y: 7200 })`, 41, 23) === '255,255,0,255', 'a 256 picture shrunk to a small sprite keeps its detail (no blur)');
   await js(`(async () => { window.postMessage({ __mmc: 'tex', files: { 'world/tree.png': F['world/tree.png'] } }, '*'); return 1; })()`);
   await wait(300);
   await js(`window.postMessage({ __mmc: 'tex', files: {}, all: true }, '*'); 1`);

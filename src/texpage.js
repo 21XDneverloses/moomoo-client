@@ -47,7 +47,8 @@ module.exports = function texPage(init) {
     const s = Math.min(size / w0, size / h0);
     let src = img, sw = w0, sh = h0;
     // a big shrink in one go looks rough: halve it step by step first
-    while (sw * s < sw / 2 && sw > 2 && sh > 2) {
+    const tw = w0 * s, th = h0 * s;
+    while (sw / 2 >= tw && sh / 2 >= th && sw > 2 && sh > 2) {
       const h = document.createElement('canvas');
       h.width = Math.max(1, Math.round(sw / 2)); h.height = Math.max(1, Math.round(sh / 2));
       const hg = h.getContext('2d'); hg.imageSmoothingQuality = 'high';
