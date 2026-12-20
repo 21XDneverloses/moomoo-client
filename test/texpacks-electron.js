@@ -69,6 +69,13 @@ app.whenReady().then(async () => {
   ok(await px(`U2({ type: 0, scale: 100, y: 100 })`, 105, 105) === '255,0,0,255', 'snow tree falls back to tree.png');
   ok(await px(`U2({ type: 1, scale: 80, y: 14000 })`, 10, 10) === '0,255,0,255', 'cactus (not in the pack) = the game\'s');
   ok(await px(`i0(N.list[0], false)`, 66, 66) === '128,128,128,255', 'wood wall not replaced yet = the game\'s');
+  // a pack that drew the bush, then one that leaves it to the game (1.0.50 -> 1.0.51): the game's own bush, nothing of the old one kept
+  await js(`(async () => { window.postMessage({ __mmc: 'tex', files: { 'world/bush.png': await mk(8, 8, (g) => { g.fillStyle = '#0000ff'; g.fillRect(0, 0, 8, 8); }) } }, '*'); return 1; })()`);
+  await wait(300);
+  ok(await px(`U2({ type: 1, scale: 80, y: 7200 })`, 85, 85) === '0,0,255,255', 'bush drawn from the pack');
+  await js(`window.postMessage({ __mmc: 'tex', files: { 'world/bush.png': null } }, '*'); 1`);
+  await wait(300);
+  ok(await px(`U2({ type: 1, scale: 80, y: 7200 })`, 85, 85) === '0,255,0,255' && await px(`U2({ type: 1, scale: 80, y: 100 })`, 85, 85) === '0,255,0,255', 'bush taken out of the pack: the game draws its own again (grass and snow)');
   const resets0 = await js('resetCalls'), bars0 = await js('barRuns');
   await js(`window.postMessage({ __mmc: 'tex', files: { 'items/wood_wall.png': F['items/wood_wall.png'] } }, '*'); 1`);
   await wait(400);
