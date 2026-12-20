@@ -26,10 +26,10 @@ A[8] = () => { const d = doc(); const b = circ(X, Y, 80); d.add(cape(d, tint('wo
 A[11] = () => { const d = doc(); // Monkey Tail: straight to the right, a curl at the lower left (like the game's)
   const p = 'M172 90 L120 90 C80 90 50 112 50 146 C50 172 72 186 94 184 C114 182 124 166 120 150 C116 136 100 132 92 142';
   d.add(d.line(p, OUT, 26), d.line(p, '#8a6440', 15), d.line(p, sh('#8a6440', 0.22), 4, 0.7)); return d.svg(); };
-A[17] = () => { const d = doc(); // Apple Basket
-  const b = rrect(8, 8, 184, 184, 34); d.add(d.part(b, tint('straw', '#b98a4e'), SW));
+A[17] = () => { const d = doc(); // Apple Basket: a round basket, flat side toward the player (like the game's)
+  const b = 'M168 8 L168 192 L100 192 C46 192 8 152 8 100 C8 48 46 8 100 8 Z'; d.add(d.part(b, tint('straw', '#b98a4e'), SW));
   d.add(clip(d, b, d.line('M8 58 L192 58 M8 100 L192 100 M8 142 L192 142', sh('#b98a4e', -0.25), 5)), d.line(b, OUT, 8));
-  for (const [x, y] of [[66, 66], [134, 70], [100, 108], [62, 140], [138, 138]]) d.add(d.part(circ(x, y, 24), tint('skin', '#e0353f'), { sw: 6 }), d.part(ell(x + 6, y - 22, 8, 4), 'leaf', { sw: 4 }));
+  for (const [x, y] of [[70, 64], [124, 60], [100, 104], [58, 128], [132, 140], [92, 154]]) d.add(d.part(circ(x, y, 24), tint('skin', '#e0353f'), { sw: 6 }), d.part(ell(x + 6, y - 22, 8, 4), 'leaf', { sw: 4 }));
   return d.svg(); };
 A[6] = () => { const d = doc(); d.add(cape(d, tint('cloth', '#3f6fa8'))); // Winter Cape: snowflake
   for (let i = 0; i < 3; i++) d.add(G(`rotate(${i * 60} 100 100)`, d.line('M100 42 L100 158 M88 54 L100 66 L112 54 M88 146 L100 134 L112 146', '#f4f8fc', 9)));
@@ -58,12 +58,14 @@ A[15] = () => { const d = doc(); // Blockades: wooden barricade pointing right, 
   for (const [x, y] of [[26, 24], [26, 176], [16, 100]]) d.add(spike(d, [[x + 12, y - 11], [x - 12, y], [x + 12, y + 11]], T.gold, 5));
   return d.svg(); };
 A[20] = () => { const d = doc(); // Devils Tail: from the right, dips, then up to a sharp arrow at the top left
-  const p = 'M194 108 C160 104 130 118 112 136 C98 150 84 148 78 130 C72 112 64 84 54 62';
-  d.add(d.line(p, OUT, 24), d.line(p, '#c8394a', 13), spike(d, [[30, 72], [40, 32], [74, 58]], tint('cloth', '#c8394a'), 7)); return d.svg(); };
+  const p = 'M194 100 C150 96 122 120 102 140 C86 156 64 150 62 128 C60 106 64 84 70 62';
+  d.add(d.line(p, OUT, 30), d.line(p, '#c8394a', 18), spike(d, [[30, 76], [88, 24], [12, 42]], tint('cloth', '#c8394a'), 7)); return d.svg(); };
 A[16] = () => { const d = doc(); // Sawblade
   const pts = []; for (let i = 0; i < 32; i++) { const a = i * Math.PI / 16, r = i % 2 ? 70 : 86; pts.push([X + r * Math.cos(a), Y + r * Math.sin(a)]); }
   d.add(d.part(polyD(pts), 'steel', { sharp: true, sw: 7 }), d.part(circ(X, Y, 56), T.shell, { sw: 7 }), ringS(34, GOLD, 6), d.part(circ(X, Y, 12), T.black, { sw: 5 })); return d.svg(); };
 // wings: flat side to the left, feathers fanning right, one up and one down (the game's layout)
+// the game's angel and shadow wings have the straight side toward the player
+const mir = (svg) => svg.replace(/(<svg[^>]*>)([\s\S]*)(<\/svg>)/, (m, a, b, c) => `${a}<g transform="translate(200 0) scale(-1 1)">${b}</g>${c}`);
 function wings(f1, f2, x0, x1, sharp) { const d = doc(), w = x1 - x0;
   const top = sharp
     ? `M${x0} 96 L${x0} 8 C${x0 + w * 0.7} 20 ${x1} 50 ${x1} 74 L${x0 + w * 0.72} 70 L${x1 - 2} 90 Z`
@@ -71,9 +73,20 @@ function wings(f1, f2, x0, x1, sharp) { const d = doc(), w = x1 - x0;
   let s = d.part(top, f1, { sharp, sw: 7 });
   for (let i = 1; i < 4; i++) s += d.line(sharp ? `M${x0 + 6} ${8 + i * 18} L${x1 - 10} ${40 + i * 12}` : `M${x0 + w * 0.45} ${20 + i * 18} C${x0 + w * 0.7} ${30 + i * 16} ${x1 - 10} ${50 + i * 10} ${x1 - 6} ${56 + i * 8}`, sh(K.c0(f2), -0.15), 4);
   d.add(s, flipY(s)); return d.svg(); }
-A[13] = () => wings(tint('wool', '#f6f4ef'), tint('wool', '#d9d4c6'), 57, 143, false); // Angel Wings
-A[19] = () => wings(tint('fur', '#2f3238'), tint('fur', '#4a4f57'), 56, 143, false); // Shadow Wings
+A[13] = () => mir(wings(tint('wool', '#f6f4ef'), tint('wool', '#d9d4c6'), 57, 143, false)); // Angel Wings
+A[19] = () => mir(wings(tint('fur', '#2f3238'), tint('fur', '#4a4f57'), 56, 143, false)); // Shadow Wings
 A[18] = () => wings(tint('cloth', '#a8242f'), tint('cloth', '#e2a0a6'), 68, 130, false); // Blood Wings
 A[21] = () => wings(T.shell, T.gold, 72, 128, true); // Corrupt X Wings
 
+
+// soft feathered wings like the game's: each wing runs straight out to the side
+// (up and down in the picture), feathers scalloped on the back edge
+function featherWings(f1, f2, x0, x1) { const d = doc(), w = x1 - x0, X0 = (t) => (x0 + w * t).toFixed(1);
+  const top = `M${X0(0.62)} 98 C${X0(0.35)} 80 ${X0(0.05)} 46 ${X0(0)} 16 C${X0(0)} 6 ${X0(0.2)} 4 ${X0(0.35)} 8 C${X0(0.55)} 2 ${X0(0.8)} 4 ${X0(0.92)} 14 C${X0(1.04)} 22 ${X0(1.04)} 34 ${X0(0.94)} 40 C${X0(1.04)} 48 ${X0(1.02)} 62 ${X0(0.9)} 66 C${X0(0.98)} 76 ${X0(0.92)} 90 ${X0(0.8)} 92 C${X0(0.74)} 98 ${X0(0.68)} 100 ${X0(0.62)} 98 Z`;
+  let s = d.part(top, f1, { sw: 7 });
+  for (const [a, b] of [[0.3, 20], [0.45, 44], [0.58, 68]]) s += d.line(`M${X0(a)} ${b} C${X0(a + 0.15)} ${b - 2} ${X0(0.75)} ${b - 4} ${X0(0.88)} ${b - 2}`, sh(K.c0(f2), -0.15), 4);
+  d.add(s, flipY(s)); return d.svg(); }
+A[13] = () => featherWings(tint('wool', '#f6f4ef'), tint('wool', '#d9d4c6'), 57, 143); // Angel Wings
+A[19] = () => featherWings(tint('fur', '#2f3238'), tint('fur', '#4a4f57'), 56, 143); // Shadow Wings
+A[18] = () => featherWings(tint('cloth', '#a8242f'), tint('cloth', '#e2a0a6'), 68, 130); // Blood Wings
 module.exports = function accessories() { const out = {}; for (let i = 1; i <= 21; i++) out['accessories/access_' + i + '.png'] = A[i](); return out; };

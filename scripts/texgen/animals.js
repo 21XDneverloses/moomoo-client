@@ -160,6 +160,25 @@ A.crab_1 = () => { const d = new Doc(640, 640), C = 160;
   d.body = `<g transform="scale(2)">${d.body}</g>`;
   return d.svg(); };
 
+
+// Wolves, softened: round furry body, tail up, head at the bottom seen from
+// above, so you see the snout and the nose at its tip, not the mouth.
+function wolf(W, o) { const d = new Doc(W, 300), C = W / 2, sw = { sw: 9 };
+  const ear = (s) => d.part(`M${C + s * 18} 178 C${C + s * 30} 150 ${C + s * 52} 140 ${C + s * 60} 146 C${C + s * 66} 162 ${C + s * 62} 184 ${C + s * 50} 200 Z`, o.dark, sw)
+    + d.flat(`M${C + s * 30} 180 C${C + s * 38} 162 ${C + s * 50} 156 ${C + s * 54} 160 C${C + s * 56} 172 ${C + s * 52} 184 ${C + s * 46} 192 Z`, o.inner || '#7a5560');
+  d.add(d.part(`M${C - 20} 70 C${C - 26} 40 ${C - 14} 14 ${C} 12 C${C + 14} 14 ${C + 26} 40 ${C + 20} 70 Z`, o.dark, sw));
+  if (o.mane) { let m = ''; for (let i = 0; i < 18; i++) { const a = i * Math.PI / 9; m += circ(C + 76 * Math.cos(a), 132 + 76 * Math.sin(a), 22); } m += circ(C, 132, 66); d.add(`<path d="${m}" fill="${OUT}" stroke="${OUT}" stroke-width="18" stroke-linejoin="round"/><path d="${m}" fill="${o.maneC}"/>`); }
+  d.add(d.part(blob(C, 120, o.rx || 74, 16, 0.05, 5), o.fur), d.flat(ell(C, 110, 24, 44), sh(K.c0(o.fur), -0.18), 0.6));
+  d.add(ear(-1), ear(1));
+  d.add(d.part(`M${C} 168 C${C + 46} 168 ${C + 62} 192 ${C + 58} 214 C${C + 54} 232 ${C + 34} 240 ${C + 26} 250 C${C + 22} 270 ${C + 14} 282 ${C} 284 C${C - 14} 282 ${C - 22} 270 ${C - 26} 250 C${C - 34} 240 ${C - 54} 232 ${C - 58} 214 C${C - 62} 192 ${C - 46} 168 ${C} 168 Z`, o.face));
+  d.add(d.flat(`M${C} 222 C${C + 18} 222 ${C + 22} 240 ${C + 20} 256 C${C + 16} 272 ${C + 8} 280 ${C} 280 C${C - 8} 280 ${C - 16} 272 ${C - 20} 256 C${C - 22} 240 ${C - 18} 222 ${C} 222 Z`, o.muzzle));
+  d.add(d.part(`M${C - 13} 266 C${C - 13} 258 ${C + 13} 258 ${C + 13} 266 C${C + 13} 276 ${C + 4} 282 ${C} 282 C${C - 4} 282 ${C - 13} 276 ${C - 13} 266 Z`, T.black, { sw: 5 }), d.flat(ell(C - 4, 264, 4, 2.5), '#ffffff', 0.5));
+  for (const s of [-1, 1]) d.add(angryEye(d, C, 210, s, 28, o.eyes));
+  if (o.gem) d.add(d.part(polyD([[C, 180], [C + 8, 190], [C, 200], [C - 8, 190]]), T.gold, { sharp: true, sw: 5, shade: 2 }));
+  return d.svg(); }
+A.wolf_1 = () => wolf(300, { fur: tint('fur', '#5a5f68'), dark: tint('fur', '#3e434a'), face: tint('fur', '#5f646d'), muzzle: '#8d939c', eyes: GOLD });
+A.wolf_2 = () => wolf(263, { fur: tint('fur', '#2f3a36'), dark: tint('fur', '#26302d'), face: tint('fur', '#3f5a50'), muzzle: '#6f8f84', mane: 1, maneC: '#6b5236', eyes: '#e5343f', gem: true });
+
 module.exports = function animals() {
   const keys = ['cow_1', 'pig_1', 'sheep_1', 'bull_1', 'bull_2', 'wolf_1', 'wolf_2', 'chicken_1', 'duck_1', 'fish_1', 'crab_1', 'boar_1', 'yeti_1', 'enemy', 'sid', 'vince', 'crate_1'];
   const out = {}; for (const k of keys) out['animals/' + k + '.png'] = A[k](); return out; };
