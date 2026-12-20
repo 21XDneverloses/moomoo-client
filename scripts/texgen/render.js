@@ -9,6 +9,7 @@ app.disableHardwareAcceleration();
 const args = process.argv.slice(2).filter((a) => !a.startsWith('-') && !/render\.js$/.test(a) && a !== '.');
 const outDir = path.resolve(args[0] || 'texgen-out');
 const want = args.slice(1);
+const KNOWN = new Set(require('../../src/launcher/texcatalog').ALL);
 const ALL = ['weapons', 'hats', 'accessories', 'animals', 'icons', 'resources', 'world', 'items'];
 
 app.whenReady().then(async () => {
@@ -18,6 +19,7 @@ app.whenReady().then(async () => {
   for (const cat of (want.length ? want : ALL)) {
     const set = require('./' + cat)();
     for (const [key, svg] of Object.entries(set)) {
+      if (!KNOWN.has(key)) continue; // not in the game (see texcatalog.js): not part of the pack
       const m = /width="(\d+)" height="(\d+)"/.exec(svg);
       const b64 = Buffer.from(svg).toString('base64');
       const png = await win.webContents.executeJavaScript(`new Promise((ok,no)=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=${m[1]};c.height=${m[2]};c.getContext('2d').drawImage(i,0,0);ok(c.toDataURL('image/png').split(',')[1])};i.onerror=()=>no('bad svg ${key}');i.src='data:image/svg+xml;base64,${b64}'})`);
