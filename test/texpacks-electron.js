@@ -202,14 +202,14 @@ app.whenReady().then(async () => {
   ok(s.packs[0] && s.packs[0].name === 'MooMoo Client' && s.packs[0].builtin, 'MooMoo Client pack is in the list');
   s = await lj(`mmc.tex('enable', true)`);
   s = await lj(`mmc.tex('select', 'MooMoo Client')`);
-  ok(s.active === 'MooMoo Client' && s.replaced.length === require("../src/launcher/texcatalog").ALL.length, 'MooMoo Client pack picked: every texture');
+  ok(s.active === 'MooMoo Client' && s.replaced.length === require("../src/launcher/texcatalog").ALL.filter((k) => !k.startsWith("world/")).length, 'MooMoo Client pack picked: every texture but the world');
   await wait(400);
   ok(await lj(`document.querySelector('#texMgr .tx-bar button.red').disabled`), 'Delete is off for the built-in pack');
   await shot('launcher-client-pack');
   s = await lj(`mmc.tex('remove', 'MooMoo Client').catch((e) => ({ error: e.message }))`);
   ok(s.error && /comes with the client/.test(s.error), 'built-in pack can\'t be deleted');
   s = await lj(`mmc.tex('set', 'items/apple.png', new Uint8Array(${JSON.stringify([...require('fs').readFileSync(path.join(__dirname, '../src/packs/MooMoo Client/items/spikes.png'))])}))`);
-  ok(/^My Pack/.test(s.active) && s.replaced.length === require("../src/launcher/texcatalog").ALL.length, 'editing it makes an editable copy (' + s.active + ')');
+  ok(/^My Pack/.test(s.active) && s.replaced.length === require("../src/launcher/texcatalog").ALL.filter((k) => !k.startsWith("world/")).length, 'editing it makes an editable copy (' + s.active + ')');
 
   console.log(fails ? fails + ' FAILED' : 'all passed');
   app.exit(fails ? 1 : 0);

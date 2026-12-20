@@ -149,8 +149,9 @@ for (const b of bundles) {
   const r2 = fs.mkdtempSync(path.join(os.tmpdir(), 'mmc-texb-'));
   const b = store(r2, { 'MooMoo Client': bdir });
   const l = b.list();
-  ok(l[0] && l[0].name === 'MooMoo Client' && l[0].builtin && l[0].count === require('../src/launcher/texcatalog').ALL.length, 'built-in pack listed first, every texture redrawn ' + JSON.stringify(l));
+  ok(l[0] && l[0].name === 'MooMoo Client' && l[0].builtin && l[0].count === require('../src/launcher/texcatalog').ALL.filter((k) => !k.startsWith('world/')).length, 'built-in pack listed first, every texture but the world (the game draws its own trees, rocks, gold) ' + JSON.stringify(l));
   const m = b.read('MooMoo Client');
+  ok(![...m.keys()].some((k) => k.startsWith('world/')), 'built-in pack leaves trees, bushes, rocks, cactus and gold to the game');
   ok(['items/spikes.png', 'items/greater_spikes.png', 'items/poison_spikes.png', 'items/spinning_spikes.png'].every((k) => m.has(k) && imageType(m.get(k)) === 'image/png'), 'built-in pack: PNGs with game keys');
   let threw = 0;
   for (const f of [() => b.put('MooMoo Client', 'items/apple.png', PNG), () => b.remove('MooMoo Client', 'items/spikes.png'), () => b.rename('MooMoo Client', 'x'), () => b.del('MooMoo Client'), () => b.create('moomoo client')]) { try { f(); } catch { threw++; } }
