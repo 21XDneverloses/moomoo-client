@@ -152,6 +152,20 @@ for (const b of bundles) {
   ok(l[0] && l[0].name === 'MooMoo Client' && l[0].builtin && l[0].count === require('../src/launcher/texcatalog').ALL.filter((k) => !k.startsWith('world/')).length, 'built-in pack listed first, every texture but the world (the game draws its own trees, rocks, gold) ' + JSON.stringify(l));
   const m = b.read('MooMoo Client');
   ok(![...m.keys()].some((k) => k.startsWith('world/')), 'built-in pack leaves trees, bushes, rocks, cactus and gold to the game');
+  // a pack copied from the 1.0.50 built-in one: its untouched pictures become today's (1.0.50's boost pad
+  // pointed a quarter off; its trees are now the game's), the ones the user changed stay
+  {
+    const { execSync } = require('child_process');
+    const old50 = (f) => { try { return execSync('git show a96b7ba:"src/packs/MooMoo Client/' + f + '"', { cwd: path.join(__dirname, '..'), maxBuffer: 1e8 }); } catch (e) { return null; } };
+    const pad50 = old50('items/boost_pad.png'), tree50 = old50('world/tree.png');
+    if (pad50 && tree50) {
+      const mine = Buffer.from('my own apple');
+      const copy = new Map([['items/boost_pad.png', pad50], ['world/tree.png', tree50], ['items/apple.png', mine]]);
+      const up = require('../src/texpacks').upgradeOldBuiltin(copy, () => m, require('../src/packs/old-builtin.json'));
+      ok(up.get('items/boost_pad.png').equals(m.get('items/boost_pad.png')) && !up.has('world/tree.png') && up.get('items/apple.png') === mine,
+        'a copy of the 1.0.50 built-in pack: untouched pictures become today\'s (boost pad faces like the game\'s, trees are the game\'s), your own stay');
+    } else console.log('skip old-pack upgrade check (no git history)');
+  }
   ok(['items/spikes.png', 'items/greater_spikes.png', 'items/poison_spikes.png', 'items/spinning_spikes.png'].every((k) => m.has(k) && imageType(m.get(k)) === 'image/png'), 'built-in pack: PNGs with game keys');
   let threw = 0;
   for (const f of [() => b.put('MooMoo Client', 'items/apple.png', PNG), () => b.remove('MooMoo Client', 'items/spikes.png'), () => b.rename('MooMoo Client', 'x'), () => b.del('MooMoo Client'), () => b.create('moomoo client')]) { try { f(); } catch { threw++; } }

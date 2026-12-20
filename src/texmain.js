@@ -14,7 +14,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { store: makeStore, dataUrl, imageType, cleanName } = require('./texpacks');
+const { store: makeStore, dataUrl, imageType, cleanName, upgradeOldBuiltin } = require('./texpacks');
 const cat = require('./launcher/texcatalog');
 
 module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameWin, launcherWin, log, refetch }) {
@@ -25,7 +25,17 @@ module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameW
   const on = () => !!cfg().texturePacks && !cfg().plainMode;
   const activeName = () => (store.exists(cfg().texturePack) ? cfg().texturePack : '');
 
-  function load() { active = on() && activeName() ? store.read(activeName()) : new Map(); }
+  // A pack copied from an older built-in one (editing the built-in pack makes "My Pack") keeps
+  // that version's pictures, e.g. 1.0.50's boost pad that pointed a quarter off. A picture that is
+  // still exactly an old built-in one is shown as today's built-in one (or the game's, if the
+  // built-in pack no longer has it); anything the user drew or changed stays as it is.
+  let oldBuiltin = null, builtinFiles = null;
+  function upgradeOld(name, files) {
+    if (name === BUILTIN) return files;
+    if (!oldBuiltin) { try { oldBuiltin = require('./packs/old-builtin.json'); } catch (e) { oldBuiltin = {}; } }
+    return upgradeOldBuiltin(files, () => builtinFiles || (builtinFiles = store.read(BUILTIN)), oldBuiltin);
+  }
+  function load() { active = on() && activeName() ? upgradeOld(activeName(), store.read(activeName())) : new Map(); }
   load();
 
   function state(extra) {

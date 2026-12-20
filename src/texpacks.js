@@ -276,4 +276,18 @@ function store(root, builtins) {
 
 const dataUrl = (buf) => 'data:' + (imageType(buf) || 'image/png') + ';base64,' + buf.toString('base64');
 
-module.exports = { store, readZip, writeZip, crc32, imageType, cleanName, dataUrl, MAX_FILE, README };
+// A picture that is still exactly one of an older built-in pack's (oldMap: key -> [sha1]) is
+// swapped for today's built-in one, or dropped when the built-in pack no longer has that key
+// (the game draws its own). Pictures the user drew or changed are kept.
+function upgradeOldBuiltin(files, builtin, oldMap) {
+  const sha1 = (b) => require('crypto').createHash('sha1').update(b).digest('hex');
+  for (const [k, b] of [...files]) {
+    const olds = oldMap[k];
+    if (!olds || !olds.includes(sha1(b))) continue;
+    const cur = builtin();
+    if (cur.has(k)) files.set(k, cur.get(k)); else files.delete(k);
+  }
+  return files;
+}
+
+module.exports = { upgradeOldBuiltin, store, readZip, writeZip, crc32, imageType, cleanName, dataUrl, MAX_FILE, README };
