@@ -24,12 +24,12 @@
   const WEAPON_NAMES = { hammer_1: 'Tool Hammer', axe_1: 'Hand Axe', great_axe_1: 'Great Axe', sword_1: 'Short Sword', samurai_1: 'Katana',
     spear_1: 'Polearm', bat_1: 'Bat', dagger_1: 'Daggers', stick_1: 'Stick', bow_1: 'Hunting Bow', great_hammer_1: 'Great Hammer',
     shield_1: 'Wooden Shield', crossbow_1: 'Crossbow', crossbow_2: 'Repeater Crossbow', grab_1: 'McGrabby', musket_1: 'Musket',
-    morningstar_1: 'Morning Star', shield_2: 'Shield 2', shotgun_1: 'Shotgun', arrow_1: 'Arrow', arrow_2: 'Arrow 2', arrow_3: 'Arrow 3',
-    bullet_1: 'Bullet' };
+    arrow_1: 'Arrow', bullet_1: 'Bullet' };
   const SKINS = { _g: 'Gold', _d: 'Diamond', _r: 'Ruby', _e: 'Emerald' };
-  const hatIds = [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, '11_p', '11_top', 12, 13, 14, '14_p', '14_top', 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-    26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, '53_p', '53_top',
-    54, 55, 56, 57, 58, 59, 60, 61];
+  // only hats the game has (files on the server with no hat in the game are left out)
+  const hatIds = [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, '11_p', '11_top', 12, 13, 14, '14_p', '14_top', 15, 18, 20, 21, 22, 23,
+    26, 27, 28, 29, 30, 31, 32, 35, 36, 37, 38, 40, 42, 43, 44, 45, 46, 48, 49, 50, 51, 52, 53, '53_p', '53_top',
+    55, 56, 57, 58, 59, 60, 61];
   const shopOrder = [45, 51, 50, 28, 29, 30, 36, 37, 38, 44, 35, 42, 43, 49, 57, 8, 2, 15, 5, 4, 18, 31, 1, 10, 48, 6, 59, 23, 13, 9, 32, 7,
     22, 12, 26, 60, 61, 21, 46, 14, 11, 53, 20, 58, 27, 40, 52, 55, 56]; // the shop's order (object keys would sort by number)
   const hatRank = (h) => { const i = shopOrder.indexOf(parseInt(h, 10)); return i < 0 ? 1000 + parseInt(h, 10) : i; };
@@ -43,10 +43,12 @@
     'musket_1', 'samurai_1', 'shield_1', 'spear_1', 'stick_1', 'sword_1'];
   const weapons = [];
   for (const w of skinned) for (const s of ['', '_g', '_d', '_r', '_e']) weapons.push('weapons/' + w + s + '.png');
-  for (const w of ['morningstar_1', 'shield_2', 'shotgun_1', 'arrow_1', 'arrow_2', 'arrow_3', 'bullet_1']) weapons.push('weapons/' + w + '.png');
-  const animals = ['cow_1', 'pig_1', 'sheep_1', 'bull_1', 'bull_2', 'wolf_1', 'wolf_2', 'chicken_1', 'duck_1', 'fish_1', 'crab_1', 'boar_1',
-    'yeti_1', 'enemy', 'sid', 'vince', 'crate_1'].map((a) => 'animals/' + a + '.png');
-  const icons = ['crown', 'crown_gold', 'crown_silver', 'crown_bronze', 'skull', 'skull_crown_gold', 'skull_crown_silver', 'skull_crown_bronze', 'sword']
+  for (const w of ['arrow_1', 'bullet_1']) weapons.push('weapons/' + w + '.png');
+  // the game's own names (its kill list); files it has no name for are left out
+  const ANIMAL_NAMES = { cow_1: 'Cow', pig_1: 'Pig', sheep_1: 'Sheep', bull_2: 'Bull', bull_1: 'Bully', wolf_1: 'Wolf', wolf_2: 'MOOFIE',
+    duck_1: 'Duck', boar_1: 'Boar', yeti_1: 'Yeti', crab_1: 'Crab King', enemy: 'MOOSTAFA', crate_1: 'Treasure' };
+  const animals = Object.keys(ANIMAL_NAMES).map((a) => 'animals/' + a + '.png');
+  const icons = ['crown', 'crown_gold', 'crown_silver', 'crown_bronze', 'skull', 'skull_crown_gold', 'skull_crown_silver', 'skull_crown_bronze']
     .map((a) => 'icons/' + a + '.png');
   const hud = ['food_ico', 'wood_ico', 'stone_ico', 'gold_ico'].map((a) => 'resources/' + a + '.png');
   // drawn by the game: resources by biome (snow = top of the map, desert = bottom)
@@ -110,9 +112,18 @@
       const sk = /(_[gdre])$/.exec(f), base = sk ? f.slice(0, -2) : f;
       if (WEAPON_NAMES[base]) return WEAPON_NAMES[base] + (sk ? ' (' + SKINS[sk[1]] + ')' : '');
     }
-    return plain(k);
+    if (k.startsWith('animals/') && ANIMAL_NAMES[f]) return ANIMAL_NAMES[f];
+    if (OTHER_NAMES[k]) return OTHER_NAMES[k];
+    const t = plain(k);
+    return t.charAt(0).toUpperCase() + t.slice(1);
   };
 
+  const OTHER_NAMES = { 'world/tree_snow.png': 'Tree (snow)', 'world/tree_desert.png': 'Tree (desert)', 'world/bush_snow.png': 'Bush (snow)',
+    'world/rock_snow.png': 'Rock (snow)', 'world/rock_desert.png': 'Rock (desert)', 'icons/crown.png': 'Crown',
+    'icons/crown_gold.png': 'Crown (First)', 'icons/crown_silver.png': 'Crown (Second)', 'icons/crown_bronze.png': 'Crown (Third)',
+    'icons/skull_crown_gold.png': 'Skull Crown (First)', 'icons/skull_crown_silver.png': 'Skull Crown (Second)',
+    'icons/skull_crown_bronze.png': 'Skull Crown (Third)', 'resources/food_ico.png': 'Food', 'resources/wood_ico.png': 'Wood',
+    'resources/stone_ico.png': 'Stone', 'resources/gold_ico.png': 'Gold' };
   const LABELS = {};
   for (const k of ALL) LABELS[k] = label(k);
   const api = { CATEGORIES, ALL, ITEM_NAMES, LABELS, keyFor, validKey, drawn, label, EXT };

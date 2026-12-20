@@ -22,7 +22,7 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(20)]);
 
 // ---- catalog / names ----
-ok(cat.ALL.length > 230, 'catalog has every texture (' + cat.ALL.length + ')');
+ok(cat.ALL.length === 216 && cat.ALL.every((k) => /^[A-Z]/.test(cat.LABELS[k])), 'catalog has every texture the game uses, each with a name (' + cat.ALL.length + ')');
 ok(new Set(cat.ALL).size === cat.ALL.length, 'no texture listed twice');
 ok(cat.keyFor('hats/hat_7.png') === 'hats/hat_7.png', 'folder + name');
 ok(cat.keyFor('My Pack/img/hats/Hat_7.PNG') === 'hats/hat_7.png', 'nested folders, any case (like the dev manager)');
