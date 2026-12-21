@@ -487,10 +487,19 @@ function pageTweaks(cfg, napSync) {
   let yieldCb = null, lastYield = 0;
   // How long a turn takes to come back (fast up, slow down), so a turn is
   // only taken when it will be back before the next game frame is due.
+  // Capped at HOP_MAX and fading while no turn is taken: one slow turn (a
+  // stall, the page loading) used to leave the estimate so high that no turn
+  // was ever taken again, so the estimate never came down either. In a log
+  // from a 144 Hz PC, 95% of match seconds had no turns at all, and server
+  // messages waited 100-500 ms behind the empty frames (2026-12-21).
+  const HOP_MAX = 3;
+  // The longest the frame loop may go without giving waiting tasks a turn,
+  // whatever the estimate and the frame timing say.
+  const HOLD_MAX = 12;
   let hopAt = 0, hopEst = 1;
   yieldPort.port1.onmessage = () => {
     const took = performance.now() - hopAt;
-    hopEst = took > hopEst ? took : hopEst * 0.95 + took * 0.05;
+    hopEst = Math.min(HOP_MAX, took > hopEst ? took : hopEst * 0.95 + took * 0.05);
     const cb = yieldCb; yieldCb = null; if (cb) nativeRAF(cb);
   };
   const sched = navigator.scheduling;
@@ -562,10 +571,17 @@ function pageTweaks(cfg, napSync) {
   // is taken only where it can't delay a game frame (slack > 1 ms), except
   // after a real stall (level 2+), when network and input go first, but never
   // while the game is already at or below the screen's refresh rate.
+  const roomyFor = (slack) => slack > Math.max(1, hopEst * 1.5 + 0.5);
+  function takeTurn(tick, now) {
+    sliceDue = false; lastYield = now; hopAt = now; yieldCb = tick;
+    yieldPort.port2.postMessage(0); diag.yields++;
+  }
   function nextFrame(tick, slack) {
     if (yieldCb) { nativeRAF(tick); return; }
     const now = performance.now(), lvl = yieldLevel();
-    const roomy = slack > Math.max(1, hopEst * 1.5 + 0.5);
+    if (now - lastYield >= HOLD_MAX) { takeTurn(tick, now); return; }
+    const roomy = roomyFor(slack);
+    if (!roomy) hopEst *= 0.98;
     const strict = lvl >= 2 && !(STATS.fps && STATS.fps < REFRESH * 1.1);
     // Above 2x refresh there is never 1 ms to spare between frames, so the
     // turns above stopped entirely at 700+ FPS. At high rates network
@@ -575,7 +591,7 @@ function pageTweaks(cfg, napSync) {
     if (sliceDue && (roomy || strict)) why = 1;
     else if (now - lastYield >= (fast ? Math.min(4, YIELD_MS[lvl]) : YIELD_MS[lvl]) && (roomy || strict || fast)) why = 2;
     else if (roomy && sched && sched.isInputPending && sched.isInputPending(ipOpts)) { why = 3; diag.ipYields++; }
-    if (why) { sliceDue = false; lastYield = now; hopAt = now; yieldCb = tick; yieldPort.port2.postMessage(0); diag.yields++; }
+    if (why) takeTurn(tick, now);
     else nativeRAF(tick);
   }
 
@@ -646,11 +662,17 @@ function pageTweaks(cfg, napSync) {
       } else {
         // CPU Saver: rest here (no CPU) until the next game frame is close.
         let slack = wait;
-        if (wait >= NAP_MARGIN + 1 && napOn()) { nap(wait); slack = lastFrame + interval - performance.now(); }
+        // Waiting tasks (server messages) get their turn before the rest, not
+        // after it: a rest always ends too close to the next frame for one.
+        if (!(sliceDue && roomyFor(wait)) && wait >= NAP_MARGIN + 1 && napOn()) { nap(wait); slack = lastFrame + interval - performance.now(); }
         keepClockRunning();
         nextFrame(tick, slack);
       }
     };
+    // When every engine frame is a game frame (the computer can't reach the
+    // cap) the empty-frame loop above never runs, so the turn is given here.
+    const now = performance.now();
+    if (!yieldCb && now - lastYield >= HOLD_MAX) { takeTurn(tick, now); return 0; }
     return nativeRAF(tick);
   }
 
