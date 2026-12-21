@@ -225,6 +225,8 @@ const DEFAULTS = {
   aimColor: '#000000', aimLength: 12, aimWidth: 2, aimOpacity: 100, aimToMouse: false, aimDot: true,
   autohitOnColor: '#ff0000', autohitOffColor: '#000000', autohitSize: 16, autohitHideOff: false,
   ownWidth: 100, hbWidth: 100,
+  // 1.0.59: ownership dots / outline, Placement Check while holding a structure
+  ownStyle: 'ring', ownDotSize: 10, ownOutline: true, hbPlace: true, hbOkColor: '#4cd964', hbNoColor: '#ff3b30',
   hbarColors: false, hbarSelfColor: '#8ecc51', hbarTeamColor: '#5a9fd4', hbarEnemyColor: '#cc5151', hbarAnimalColor: '#cc5151', hbarLow: false, hbarLowPct: 30, hbarLowColor: '#ffb84a',
   // KEYSTROKES overlay: master switch (live), then each part
   keystrokes: true,
@@ -420,11 +422,15 @@ function loadConfig() {
     // 1.0.31: Motion Blur is the MoomooVisuals per-sprite blur; the old
     // frame-trail strength (0.1-1) has no meaning there.
     delete saved.motionBlurStrength;
-    // 1.0.55: 4-Hat Pages is gone; No Cut-Off Hats fits the list to whole
-    // rows at any Scroll Speed. Someone who used pages keeps the same feel:
-    // 4 hats shown, 4 rows per wheel step.
-    if (saved.shopPages === true) { saved.shopRows = '4'; saved.shopScrollLines = 4; saved.shopNoCut = true; logLine('shopPages -> shopRows 4 + shopScrollLines 4'); }
-    saved.shopPages = false;
+    // 1.0.59: 4-Hat Pages is back. 1.0.55-1.0.58 turned it into Hats Shown 4
+    // + Scroll Speed 4; whoever has exactly that gets the pages back, once.
+    if (!saved.shopPagesBack) {
+      if (saved.shopRows === '4' && Number(saved.shopScrollLines) === 4 && saved.shopPages !== true) {
+        saved.shopPages = true; saved.shopRows = '0';
+        logLine('shopRows 4 + shopScrollLines 4 -> shopPages');
+      }
+      saved.shopPagesBack = true;
+    }
     saved.configVersion = DEFAULTS.configVersion;
     config = { ...DEFAULTS, ...saved };
     if (movedBackend) saveConfig();
@@ -1200,6 +1206,12 @@ const PANEL_KEYS = {
   autohitSize: { type: 'number', min: 10, max: 40, int: true },
   autohitHideOff: { type: 'boolean' },
   ownWidth: { type: 'number', min: 30, max: 400, int: true },
+  ownStyle: { type: 'string', values: ['ring', 'dot', 'both'] },
+  ownDotSize: { type: 'number', min: 3, max: 30, int: true },
+  ownOutline: { type: 'boolean' },
+  hbPlace: { type: 'boolean' },
+  hbOkColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  hbNoColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   hbWidth: { type: 'number', min: 30, max: 400, int: true },
   hbarColors: { type: 'boolean' },
   hbarSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
@@ -1474,7 +1486,7 @@ const PRESETS = {
   Default: { label: 'Client Defaults', desc: 'Every setting back to how the client starts.', values: () => Object.fromEntries(PROFILE_KEYS().map((k) => [k, DEFAULTS[k]])) },
   PvP: { label: 'PvP', desc: 'Exact HP numbers, reload dots, damage numbers, aim line, keystrokes, the fast shop tweaks and smoothing.',
     values: () => ({ hpMode: 'numbers', reloadDots: true, damageNumbers: true, aimLine: true, autohitLabel: true, keystrokes: true, netHud: true,
-      shopMods: true, shopClickThrough: true, shopMiddleUnequip: true, shopRightThrough: true, shopNoCut: true, shopRows: '4', shopScrollLines: 4, smoothNet: true }) },
+      shopMods: true, shopClickThrough: true, shopMiddleUnequip: true, shopRightThrough: true, shopNoCut: true, shopPages: true, shopRows: '0', shopScrollLines: 4, smoothNet: true }) },
   Performance: { label: 'Performance', desc: 'Lighter menus, no reflections or vignette, fewer overlays, ads blocked.',
     values: () => ({ lightUI: true, blockAds: true, riverReflections: false, vignette: 0, motionBlur: false, keystrokes: false, statsBox: false, hatNames: false, customMenu: false }) },
   Clean: { label: 'Clean', desc: 'Only the game and HP %: no stats, ping, keystrokes, aim line or labels.',

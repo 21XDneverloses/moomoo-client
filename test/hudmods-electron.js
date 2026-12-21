@@ -139,6 +139,7 @@ app.whenReady().then(async () => {
     const M = c.getContext('2d');
     const me = { sid: 5, x: 7000, y: 3000, scale: 35, visible: true, health: 100, team: 'ABC', skinIndex: 53 };
     const en = { sid: 9, x: 6780, y: 2900, scale: 35, visible: true, health: 100, team: null, skinIndex: 0 };
+    window.__sceneMe = me;
     const o = (sid, x, y, scale, id, colDiv, owner, type) => ({ sid, active: true, x, y, xWiggle: 0, yWiggle: 0, scale, id, isItem: id != null, colDiv: colDiv || 1, type, owner: owner != null ? { sid: owner } : null });
     const layers = { '-1': [o(200, 7060, 3090, 50, 15, 0.2, 5), o(201, 6900, 3100, 45, 16, 0.7, 5)], 0: [o(100, 7100, 2850, 50, 4, 1, 5), o(101, 6900, 2850, 49, 6, 1, 5), o(106, 6750, 3250, 150, undefined, 1, null, 0), o(107, 7400, 3200, 90, undefined, 1, null, 2)], 1: [o(103, 6880, 3160, 43, 17, 1, 5)] };
     const draw = () => {
@@ -158,6 +159,22 @@ app.whenReady().then(async () => {
   const gpx = await js(`(() => { const d = document.getElementById('gameCanvas').getContext('2d').getImageData(640 + 60 + 45 - 1, 360 + 90 - 2, 3, 4).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] > 100 && d[i + 1] < 180) n++; return n; })()`);
   check('in-canvas: the trap\'s trigger circle (radius 45) is drawn in the game canvas', gpx > 0, gpx);
   if (out) fs.writeFileSync(path.join(out, '4-in-canvas.png'), (await win.webContents.capturePage()).toPNG());
+  // 1.0.59: ownership Ring + Dot, Placement Check with held spikes (aim up):
+  // free spot = green circle of the spikes' size 49 at 35 + 49 - 5 = 79 in front
+  await js(`for (const [k, v] of [['ownStyle', 'both'], ['ownDotSize', 9], ['hbHeld', true], ['hbPlace', true]]) window.postMessage({ __mmc: 'cfg', key: k, value: v }, '*');
+    Object.assign(window.__sceneMe, { buildIndex: 6, dir: -Math.PI / 2, x2: 7000, y2: 3000 }); 1`);
+  await new Promise((r) => setTimeout(r, 300));
+  const px = (x, y) => js(`(() => { const d = document.getElementById('gameCanvas').getContext('2d').getImageData(${x} - 2, ${y} - 2, 5, 5).data; let g = 0, r = 0; for (let i = 0; i < d.length; i += 4) { if (d[i + 1] > 150 && d[i] < 140 && d[i + 2] < 140) g++; if (d[i] > 200 && d[i + 1] < 110) r++; } return { g, r }; })()`);
+  let c = await px(640, 360 - 79 - 49);
+  check('Placement Check: free spot in front = green circle (spikes size 49, 79 ahead)', c.g > 0 && c.r === 0, c);
+  if (out) fs.writeFileSync(path.join(out, '6-place-ok-own-dots.png'), (await win.webContents.capturePage()).toPNG());
+  // up against my stone wall (7100, 2850): the spot is 60 from it (< 49 + 50) = red
+  await js(`Object.assign(window.__sceneMe, { x: 7100, y: 3010, x2: 7100, y2: 3010 }); 1`);
+  await new Promise((r) => setTimeout(r, 300));
+  c = await px(640, 360 - 79 - 49);
+  check('Placement Check: blocked by the wall = red circle', c.r > 0 && c.g === 0, c);
+  if (out) fs.writeFileSync(path.join(out, '7-place-blocked.png'), (await win.webContents.capturePage()).toPNG());
+  await js(`Object.assign(window.__sceneMe, { x: 7000, y: 3000, x2: 7000, y2: 3000, buildIndex: -1 }); 1`);
   await js(`document.getElementById('gameCanvas').remove(); 1`);
   // everything off: nothing drawn
   for (const k of ['ownRings', 'hitboxes', 'turretHatBar', 'turretDots', 'mapDetail', 'weaponXp', 'buildCounts']) await js(`window.postMessage({ __mmc: 'cfg', key: '${k}', value: false }, '*'); 1`);

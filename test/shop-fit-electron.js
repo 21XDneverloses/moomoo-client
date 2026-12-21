@@ -65,7 +65,7 @@ async function page(cfg) {
   await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(HTML));
   w.focus(); w.webContents.focus();
   await w.webContents.executeJavaScript(ITEMS);
-  const src = fs.readFileSync(path.join(__dirname, '../src/shop.js'), 'utf8').replace(/^'use strict';/, '').replace('module.exports = function shopModules', 'window.__shop = function shopModules');
+  const src = fs.readFileSync(process.env.SHOP_SRC || path.join(__dirname, '../src/shop.js'), 'utf8').replace(/^'use strict';/, '').replace('module.exports = function shopModules', 'window.__shop = function shopModules');
   await w.webContents.executeJavaScript(src + ';window.__shop(' + JSON.stringify(cfg) + ');1');
   await wait(120);
   return w;
@@ -158,6 +158,85 @@ app.whenReady().then(async () => {
     const w = await page(Object.assign({}, base, { shopMods: false }));
     const s = await state(w);
     ok(s.cut > 0 && s.bar > 0, 'Shop card off: the game\'s own shop');
+    w.destroy();
+  }
+  // 4) 1.0.59: the game rebuilding the list (and its pictures arriving a
+  // moment later, so rows change height), the window going fullscreen and
+  // back: every PAINTED frame (recorded after paint) has the same list
+  // height, no cut hat and the same scroll spot.
+  const REC = `(() => {
+    const h = document.getElementById('storeHolder'); window.__rec = [];
+    const mc = new MessageChannel();
+    mc.port1.onmessage = () => {
+      const r = h.getBoundingClientRect(), k = r.height / h.offsetHeight, top = r.top + h.clientTop * k, bottom = top + h.clientHeight * k;
+      let cut = 0;
+      for (const it of h.querySelectorAll('.storeItem')) {
+        if (it.classList.contains('mm-cut') || getComputedStyle(it).opacity === '0') continue;
+        const b = it.getBoundingClientRect();
+        if (b.bottom <= top + 1 || b.top >= bottom - 1) continue;
+        if (b.top < top - 1 || b.bottom > bottom + 1) cut++;
+      }
+      window.__rec.push([Math.round(h.offsetHeight), cut, Math.round(h.scrollTop)]);
+    };
+    const f = () => { mc.port2.postMessage(0); if (!window.__stopRec) requestAnimationFrame(f); };
+    requestAnimationFrame(f);
+  })()`;
+  // the game's store rebuild: list emptied and filled again, pictures 20 px
+  // tall until they "load" 40 ms later (then 45 px)
+  const REBUILD = `(() => {
+    const h = document.getElementById('storeHolder');
+    h.innerHTML = '';
+    for (let i = 0; i < 24; i++) {
+      const d = document.createElement('div'); d.className = 'storeItem';
+      d.innerHTML = '<span class="hatPreview" style="height:20px"></span><span> Hat ' + i + '</span><div class="itemPrice joinAlBtn">' + (i === 2 ? 'Unequip' : i < 5 ? 'Equip' : 'Buy') + '</div>';
+      h.appendChild(d);
+    }
+    setTimeout(() => { for (const p of h.querySelectorAll('.hatPreview')) p.style.height = ''; }, 40);
+  })()`;
+  const summary = (rec) => {
+    const hs = new Set(rec.map((r) => r[0])), tops = new Set(rec.map((r) => r[2]));
+    return { frames: rec.length, heights: [...hs], cut: rec.filter((r) => r[1] > 0).length, tops: [...tops] };
+  };
+  for (const [name, extra] of [['Auto', {}], ['Hats Shown 4', { shopRows: '4' }], ['4-Hat Pages', { shopPages: true }]]) {
+    const w = await page(Object.assign({}, base, extra));
+    await wheel(w, 100); await wheel(w, 100);
+    await w.webContents.executeJavaScript(REC);
+    for (let i = 0; i < 8; i++) { await w.webContents.executeJavaScript(REBUILD + ';1'); await wait(180); }
+    await w.webContents.executeJavaScript('window.__stopRec = true; 1');
+    await wait(50);
+    const r = summary(await w.webContents.executeJavaScript('window.__rec'));
+    ok(r.frames > 20 && r.heights.length === 1 && r.cut === 0 && r.tops.length === 1, name + ': game rebuilds the list 8 times: one height, no cut hat, stays where it was in every painted frame (' + JSON.stringify(r) + ')');
+    // fullscreen and back
+    await w.webContents.executeJavaScript('window.__stopRec = false; 1');
+    await w.webContents.executeJavaScript(REC);
+    const s0 = await state(w);
+    w.setSize(1920, 1080); await wait(400);
+    const s1 = await state(w);
+    w.setSize(900, 900); await wait(400);
+    const s2 = await state(w);
+    w.setSize(1280, 640); await wait(400);
+    const s3 = await state(w);
+    await w.webContents.executeJavaScript('window.__stopRec = true; 1');
+    await wait(50);
+    const f = summary(await w.webContents.executeJavaScript('window.__rec'));
+    ok(f.cut === 0 && s1.cut + s2.cut + s3.cut === 0, name + ': window resized (fullscreen-sized and back): no cut hat in any painted frame (' + JSON.stringify(f) + ')');
+    ok(s2.whole === s0.whole && s2.top === s0.top, name + ': back to the first size = the same list as before (' + s0.whole + '/' + s2.whole + ' hats, top ' + s0.top + '/' + s2.top + ')');
+    w.destroy();
+  }
+  // 5) 4-Hat Pages: exactly 4 hats, one page per wheel step, no scroll bar,
+  // hats of other pages hidden
+  {
+    const w = await page(Object.assign({}, base, { shopPages: true, shopScrollLines: 2, shopRows: '6' }));
+    let s = await state(w);
+    ok(s.whole === 4 && s.cut === 0 && s.bar === 0, '4-Hat Pages: 4 whole hats, no scroll bar (' + s.whole + ', bar ' + s.bar + ')');
+    const pageTop = async () => w.webContents.executeJavaScript(`(() => { const h = document.getElementById('storeHolder'); const vis = [...h.querySelectorAll('.storeItem')].map((it, i) => [i, getComputedStyle(it).opacity]).filter((x) => x[1] !== '0').map((x) => x[0]); return vis; })()`);
+    const seen = [];
+    seen.push((await pageTop()).join(','));
+    for (let i = 0; i < 8; i++) { await wheel(w, 100); s = await state(w); seen.push((await pageTop()).join(',')); if (s.cut) break; }
+    ok(seen[0] === '0,1,2,3' && seen[1] === '4,5,6,7' && seen[2] === '8,9,10,11' && seen[5] === '20,21,22,23' && seen[6] === '20,21,22,23', '4-Hat Pages: each wheel step turns one page of 4 (Scroll Speed ignored), only that page shows, stops at the last (' + seen.join(' | ') + ')');
+    for (let i = 0; i < 3; i++) await wheel(w, -100);
+    ok((await pageTop()).join(',') === '8,9,10,11', '4-Hat Pages: back up a page at a time');
+    await shot(w, 'four-hat-pages');
     w.destroy();
   }
   console.log(fails ? fails + ' FAILED' : 'shop fit: all passed');

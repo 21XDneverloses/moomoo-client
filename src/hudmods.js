@@ -316,14 +316,31 @@ module.exports = function hudModsPage(initial) {
     // Q (lock direction) freezes the aim, so the preview freezes too
     if (!p.lockDir || heldDir == null) heldDir = aimDir != null ? aimDir : (p.dir || 0);
     const d = (p.scale || PLAYER_R) + ITEM_SIZE[id] + (ITEM_PLACE[id] != null ? ITEM_PLACE[id] : -5);
-    return { id, x: p.x + d * Math.cos(heldDir), y: p.y + d * Math.sin(heldDir), r: ITEM_SIZE[id] * (COLDIV[id] || 1) };
+    // from where the server has you (x2 / y2, the newest update), not the
+    // smoothed spot you are drawn at: that is where the server places it
+    const ox = Number.isFinite(p.x2) ? p.x2 : p.x, oy = Number.isFinite(p.y2) ? p.y2 : p.y;
+    return { id, x: ox + d * Math.cos(heldDir), y: oy + d * Math.sin(heldDir), r: ITEM_SIZE[id] * (COLDIV[id] || 1), s: ITEM_SIZE[id] };
   }
+  // Placement (1.0.59), the game's own check (checkItemLocation): a held item
+  // of size s can't go where any active object's centre is closer than
+  // s + that object's placement size: its blocker radius if it has one
+  // (blocker 300), else items, rocks and gold their size, trees, bushes and
+  // cacti 0.36 x their size (getScale(0.6, isItem)). Nothing but platforms
+  // goes in the river. So two placement circles that overlap = can't place.
+  const BLOCKER = { 21: 300 };
+  const objPlace = (o) => o.blocker || (objItem(o) && BLOCKER[o.id]) ||
+    o.scale * (objItem(o) || o.type === 2 || o.type === 3 || o.type === 4 ? 1 : 0.36);
+  const inRiver = (y) => {
+    const c = window.config || {}, m = Number(c.mapScale) || 14400, w = Number(c.riverWidth) || 724;
+    return y >= m / 2 - w / 2 && y <= m / 2 + w / 2;
+  };
   const objOwner = (o) => (o.owner && typeof o.owner === 'object' ? o.owner.sid : o.owner);
   const objItem = (o) => o.id != null && o.id >= 0;
   const objColDiv = (o) => (objItem(o) ? (o.colDiv || COLDIV[o.id] || 1) : 1);
   const objBody = (o) => o.scale * (objItem(o) || o.type === 2 || o.type === 3 ? 1 : 0.6) * objColDiv(o);
   // the paths of one frame, one per colour
-  const PATHS = ['self', 'tribe', 'enemy', 'hbSelf', 'hbTribe', 'hbEnemy', 'hbBuild', 'hbPad', 'hbRes', 'hbAi'];
+  const PATHS = ['self', 'tribe', 'enemy', 'hbSelf', 'hbTribe', 'hbEnemy', 'hbBuild', 'hbPad', 'hbRes', 'hbAi', 'hbBlock', 'hbOk', 'hbNo'];
+  const dots = [];   // filled circles (ownership dots, the held spot's centre): [x, y, r, colour, alpha] in drawing px
   const path = {};
   const used = {};
   const circ = {};   // the same circles as flat [x, y, r, ...] lists, for the game's own renderer
@@ -333,8 +350,8 @@ module.exports = function hudModsPage(initial) {
   function arcTo(k, wx, wy, wr) {
     if (!(wr > 0)) return;
     const x = wx * K + AX, y = wy * K + AY, r = wr * K;
-    if (GL) circ[k].push(x, y, r);
-    else { const p = path[k]; p.moveTo(x + r, y); p.arc(x, y, r, 0, Math.PI * 2); }
+    circ[k].push(x, y, r);
+    if (!GL) { const p = path[k]; p.moveTo(x + r, y); p.arc(x, y, r, 0, Math.PI * 2); }
     used[k] = true;
   }
   // The game draws its world with WebGL behind a small 2D-like API (save,
@@ -402,12 +419,30 @@ module.exports = function hudModsPage(initial) {
     if (!me) return false;
     const rings = !!cfg.ownRings, hb = !!cfg.hitboxes, tDots = !!cfg.turretDots;
     GL = isGameRenderer(ctx);
-    for (const k of PATHS) { if (GL) circ[k].length = 0; else path[k] = new Path2D(); used[k] = false; }
+    for (const k of PATHS) { circ[k].length = 0; if (!GL) path[k] = new Path2D(); used[k] = false; }
     const filter = cfg.ownFilter || 'all';
     const hbBuild = hb && cfg.hbBuild, hbRes = hb && cfg.hbRes;
     const turretArcs = [];
+    dots.length = 0;
     let drawn = false;
-    if (rings || hbBuild || hbRes || tDots) {
+    // ownership: ring, dot in the middle, or both (1.0.59)
+    const ownStyle = cfg.ownStyle || 'ring', ringOn = ownStyle !== 'dot', dotOn = ownStyle !== 'ring';
+    const dotR = Math.max(2, Math.min(40, Number(cfg.ownDotSize) || 10));
+    const ownCol = { self: cfg.ownSelfColor || '#8bc34a', tribe: cfg.ownTribeColor || '#5a9fd4', enemy: cfg.ownEnemyColor || '#eb4d3d' };
+    // the structure you hold: where it would go, and (Placement Check) whether it can
+    let held = null;
+    if (hb && cfg.hbHeld && cfg.hbBuild) {
+      for (const p of src.players) {
+        if (p.sid !== me.sid || !p.visible || !(p.health > 0)) continue;
+        if (!src.live) G.sample(p, now);
+        held = heldSpot(p);
+        break;
+      }
+    }
+    const placing = !!(held && cfg.hbPlace !== false);
+    let blocked = placing && held.id !== 18 && inRiver(held.y);
+    const blocks = (o, ps) => { const dx = o.x - held.x, dy = o.y - held.y, r = held.s + ps; return dx * dx + dy * dy < r * r; };
+    if (rings || hbBuild || hbRes || tDots || placing) {
       for (const o of src.objects) {
         if (src.live && !o.active) continue;
         if (!src.live && src.out(o.x, o.y)) continue;
@@ -416,9 +451,19 @@ module.exports = function hudModsPage(initial) {
           if (rings && owner != null && owner >= 0) {
             const cat = owner === me.sid ? 'self' : isTribe(G, owner) ? 'tribe' : 'enemy';
             // rings follow the picture (it wobbles when hit), hitboxes don't
-            if (filter === 'all' || filter === cat) arcTo(cat, o.x + (o.xWiggle || 0), o.y + (o.yWiggle || 0), o.scale * 0.95);
+            if (filter === 'all' || filter === cat) {
+              const wx = o.x + (o.xWiggle || 0), wy = o.y + (o.yWiggle || 0);
+              if (ringOn) arcTo(cat, wx, wy, o.scale * 0.95);
+              if (dotOn) dots.push(wx * K + AX, wy * K + AY, dotR * K, ownCol[cat], 'own');
+            }
           }
-          if (hbBuild && !NO_BODY[o.id]) {
+          if (placing) {
+            // while you hold a structure: every building at its placement size,
+            // the ones in the way of the held one in red
+            const ps = objPlace(o);
+            if (blocks(o, ps)) { blocked = true; arcTo('hbBlock', o.x, o.y, ps); }
+            else if (hbBuild) arcTo('hbBuild', o.x, o.y, ps);
+          } else if (hbBuild && !NO_BODY[o.id]) {
             if (TRIGGER[o.id]) arcTo('hbPad', o.x, o.y, objBody(o) + PLAYER_R);
             else arcTo('hbBuild', o.x, o.y, objBody(o));
           }
@@ -426,8 +471,20 @@ module.exports = function hudModsPage(initial) {
             const d = src.live ? G.objects.get(o.sid) : o;
             if (d && d.shotAt && now - d.shotAt < TURRET_RATE) turretArcs.push(o.x, o.y, (now - d.shotAt) / TURRET_RATE, o.scale);
           }
+        } else if (placing) {
+          const ps = objPlace(o);
+          if (blocks(o, ps)) { blocked = true; arcTo('hbBlock', o.x, o.y, ps); }
+          else if (hbRes) arcTo('hbRes', o.x, o.y, ps);
         } else if (hbRes) arcTo('hbRes', o.x, o.y, objBody(o));
       }
+    }
+    if (held && placing) {
+      // green = it can go here, red = something is in the way (or the river)
+      arcTo(blocked ? 'hbNo' : 'hbOk', held.x, held.y, held.s);
+      dots.push(held.x * K + AX, held.y * K + AY, 4 * K, blocked ? (cfg.hbNoColor || '#ff3b30') : (cfg.hbOkColor || '#4cd964'), 'held');
+    } else if (held && !NO_BODY[held.id]) {
+      if (TRIGGER[held.id]) arcTo('hbPad', held.x, held.y, held.r + PLAYER_R);
+      else arcTo('hbBuild', held.x, held.y, held.r);
     }
     if (hb && (cfg.hbSelf || cfg.hbTribe || cfg.hbEnemy || (cfg.hbHeld && cfg.hbBuild))) {
       for (const p of src.players) {
@@ -437,13 +494,6 @@ module.exports = function hudModsPage(initial) {
         // players under the invisibility hat are not drawn (the game hides them too)
         if (!mine && !mate && p.skinIndex === 10) continue;
         if (!src.live) { G.sample(p, now); if (src.out(p.x, p.y)) continue; }
-        if (mine && cfg.hbHeld && cfg.hbBuild) {
-          const h = heldSpot(p);
-          if (h && !NO_BODY[h.id]) {
-            if (TRIGGER[h.id]) arcTo('hbPad', h.x, h.y, h.r + PLAYER_R);
-            else arcTo('hbBuild', h.x, h.y, h.r);
-          }
-        }
         const k = mine ? 'hbSelf' : mate ? 'hbTribe' : 'hbEnemy';
         if (cfg[k]) arcTo(k, p.x, p.y, p.scale || PLAYER_R);
       }
@@ -504,7 +554,10 @@ module.exports = function hudModsPage(initial) {
     const ringA = pct(cfg.ownOpacity, 60), plA = pct(cfg.hbPlayerOpacity, 70), bA = pct(cfg.hbBuildOpacity, 55), rA = pct(cfg.hbResOpacity, 45);
     // 1.0.58: line thickness for the rings and for the hitboxes (100% = as before)
     const rW = Math.max(0.3, Math.min(4, (Number(cfg.ownWidth) || 100) / 100)), hW = Math.max(0.3, Math.min(4, (Number(cfg.hbWidth) || 100) / 100));
+    const noCol = cfg.hbNoColor || '#ff3b30', okCol = cfg.hbOkColor || '#4cd964';
+    const ownOutline = cfg.ownOutline !== false;
     const strokes = [
+      ['hbBlock', noCol, Math.max(bA, 0.85), 2.5 * hW], ['hbOk', okCol, 0.95, 3 * hW], ['hbNo', noCol, 0.95, 3 * hW],
       ['self', cfg.ownSelfColor || '#8bc34a', ringA, 3 * rW], ['tribe', cfg.ownTribeColor || '#5a9fd4', ringA, 3 * rW], ['enemy', cfg.ownEnemyColor || '#eb4d3d', ringA, 3 * rW],
       ['hbSelf', cfg.hbSelfColor || '#8bc34a', plA, 2 * hW], ['hbTribe', cfg.hbTribeColor || '#5a9fd4', plA, 2 * hW], ['hbEnemy', cfg.hbEnemyColor || '#eb4d3d', plA, 2 * hW],
       ['hbBuild', cfg.hbBuildColor || '#f0932b', bA, 2 * hW], ['hbPad', cfg.hbBuildColor || '#f0932b', bA, 2 * hW],
@@ -512,8 +565,21 @@ module.exports = function hudModsPage(initial) {
     ];
     for (const [k, color, alpha, lw] of strokes) {
       if (!used[k]) continue;
+      const w = Math.max(1, lw * K);
+      // a thin dark rim just outside the ownership rings and the placement
+      // circles, so they read on grass, snow and sand alike
+      const edge = ((k === 'self' || k === 'tribe' || k === 'enemy') && ownOutline) || k === 'hbOk' || k === 'hbNo' || k === 'hbBlock';
+      if (edge) {
+        ctx.strokeStyle = 'rgba(0,0,0,' + (alpha * 0.6).toFixed(3) + ')';
+        ctx.lineWidth = Math.max(1, 1.5 * K);
+        const c = circ[k], out = w / 2 + Math.max(0.5, 0.75 * K);
+        for (let i = 0; i < c.length; i += 3) {
+          if (GL) ctx.circle(c[i], c[i + 1], Math.round(c[i + 2] + out), false, true);
+          else { ctx.beginPath(); ctx.arc(c[i], c[i + 1], c[i + 2] + out, 0, Math.PI * 2); ctx.stroke(); }
+        }
+      }
       ctx.strokeStyle = hexA(color, alpha);
-      ctx.lineWidth = Math.max(1, lw * K);
+      ctx.lineWidth = w;
       if (GL) {
         const c = circ[k];
         for (let i = 0; i < c.length; i += 3) {
@@ -525,6 +591,16 @@ module.exports = function hudModsPage(initial) {
         ctx.stroke(path[k]);
         if (k === 'hbPad') ctx.setLineDash([]);
       }
+      drawn = true;
+    }
+    // filled dots: ownership dots (with a dark edge) and the held spot's centre
+    for (let i = 0; i < dots.length; i += 5) {
+      const x = dots[i], y = dots[i + 1], r = Math.max(2, dots[i + 2]), own = dots[i + 4] === 'own';
+      ctx.fillStyle = hexA(dots[i + 3], own ? Math.max(ringA, 0.35) : 1);
+      ctx.strokeStyle = 'rgba(0,0,0,' + (own ? (ownOutline ? 0.6 * Math.max(ringA, 0.35) : 0) : 0.6).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(1, 2 * K);
+      if (GL) ctx.circle(x, y, Math.max(2, Math.round(r)), true, !own || ownOutline);
+      else { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); if (!own || ownOutline) ctx.stroke(); }
       drawn = true;
     }
     const tColor = /^#[0-9a-f]{6}$/i.test(cfg.turretColor || '') ? cfg.turretColor : '#f0932b';

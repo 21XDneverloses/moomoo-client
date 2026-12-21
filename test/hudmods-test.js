@@ -414,8 +414,48 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   const heldGl = () => { gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], {}); return gl.calls.filter((c) => c[0] === 'circle'); };
   let hc = heldGl();
   ok(hc.some((c) => Math.abs(c[1] - 500) < 0.01 && Math.abs(c[2] - (200 + 35 + 49 - 5)) < 0.01 && c[3] === 49), 'held spikes: hitbox 79 below you (35 + 49 - 5), size 49');
+  send('hbPlace', false);
   gMe.buildIndex = 15; hc = heldGl();
-  ok(gl.calls.filter((c) => c[0] === 'line').length >= 8, 'held trap: dashed trigger circle');
+  ok(gl.calls.filter((c) => c[0] === 'line').length >= 8, 'held trap (Placement Check off): dashed trigger circle');
+  send('hbPlace', true); hc = heldGl();
+  ok(hc.some((c) => Math.abs(c[2] - (200 + 35 + 50 - 5)) < 0.01 && c[3] === 50 && /^rgba\(76,217,100/.test(c[6])), 'held trap (Placement Check): green circle at its placement size 50, not the dashed trigger');
+  // Placement Check: the game's checkItemLocation (distance < held size + the other's placement size = blocked)
+  {
+    gMe.buildIndex = 6;   // spikes, size 49, spot (1500, 1779) in the world = (500, 279) on screen
+    const spotY = 1700 + 35 + 49 - 5;
+    const placeGl = (objs) => { gl.calls = []; window.__mmcWorldDraw(gl, 1000, 1500, [gMe], [], { 0: objs }); return gl.calls.filter((c) => c[0] === 'circle'); };
+    const red = (c) => /^rgba\(255,59,48/.test(c[6]), green = (c) => /^rgba\(76,217,100/.test(c[6]);
+    const w1 = { sid: 950, active: true, x: 1500, y: spotY + 100, scale: 50, id: 3, isItem: true, colDiv: 1, owner: { sid: OTHER } };
+    let pc = placeGl([w1]);
+    ok(pc.some((c) => c[3] === 49 && green(c)) && !pc.some(red), 'wall 100 away (49 + 50 = 99): can place, green');
+    ok(pc.some((c) => c[3] === 50 && Math.abs(c[2] - (spotY + 100 - 1500)) < 0.01), 'while holding: the wall is drawn at its placement size 50');
+    w1.y = spotY + 98; pc = placeGl([w1]);
+    ok(pc.some((c) => c[3] === 49 && red(c)) && pc.some((c) => c[3] === 50 && red(c)), 'wall 98 away: blocked, the held circle and the wall both red');
+    const tree = { sid: 951, active: true, x: 1500 + 90, y: spotY, scale: 120, type: 0, id: -1 };
+    pc = placeGl([tree]);
+    ok(pc.some((c) => c[3] === 49 && red(c)), 'tree 90 away: blocked (49 + 0.36 x 120 = 92.2)');
+    tree.x = 1500 + 93; pc = placeGl([tree]);
+    ok(pc.some((c) => c[3] === 49 && green(c)), 'tree 93 away: can place (trees block at 0.36 of their size)');
+    const blk = { sid: 952, active: true, x: 1500 + 320, y: spotY, scale: 45, id: 21, isItem: true, colDiv: 0.7, blocker: 300, owner: { sid: OTHER } };
+    pc = placeGl([blk]);
+    ok(pc.some((c) => c[3] === 49 && red(c)) && pc.some((c) => c[3] === 300 && red(c)), 'blocker 320 away: blocked by its 300 radius');
+    const riverMe = { ...gMe, y: 7200 - 100 };
+    gl.calls = []; window.__mmcWorldDraw(gl, 1000, 7000, [riverMe], [], {});
+    ok(gl.calls.some((c) => c[0] === 'circle' && c[3] === 49 && red(c)), 'in the river: blocked');
+    ok(gl.calls.some((c) => c[0] === 'circle' && c[4] === true), 'held spot: a filled centre dot');
+    ok(gl.stack === 0, 'placement: save / restore balanced');
+    // Ownership: dot in the middle (Style), dark outline
+    send('ownRings', true); send('ownFilter', 'all'); send('ownStyle', 'dot'); send('ownDotSize', 10);
+    gMe.buildIndex = -1; pc = placeGl([w1]);
+    ok(pc.some((c) => c[3] === 10 && c[4] === true && Math.abs(c[2] - (w1.y - 1500)) < 0.01), 'ownership Dot: a filled dot of size 10 in the middle');
+    ok(!pc.some((c) => c[3] === Math.round(50 * 0.95)), 'ownership Dot: no ring');
+    send('ownStyle', 'both'); pc = placeGl([w1]);
+    const rim = (list) => list.filter((c) => c[3] > 48 && c[3] <= 51 && /^rgba\(0,0,0/.test(c[6])).length;
+    ok(pc.some((c) => c[3] === 10 && c[4] === true) && pc.some((c) => c[3] === Math.round(50 * 0.95)) && rim(pc) === 1, 'ownership Both: dot + ring, with a thin dark rim just outside the ring');
+    send('ownOutline', false); pc = placeGl([w1]);
+    ok(pc.some((c) => c[3] === Math.round(50 * 0.95)) && rim(pc) === 0, 'Dark Outline off: no rim');
+    send('ownRings', false); send('ownStyle', 'ring'); send('ownOutline', true);
+  }
   gMe.buildIndex = 10; gMe.lockDir = true;
   move(1920, 540);   // aim right, but Q-locked
   hc = heldGl();
