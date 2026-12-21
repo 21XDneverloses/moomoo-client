@@ -43,7 +43,10 @@
     // live settings from the console: __mmcSet('reloadStyle','bars')
     "\nwindow.__mmcSet=function(k,v){window.__mmcCfg[k]=v;window.postMessage({__mmc:'cfg',key:k,value:v},'*');};";
   const pageUrl = URL.createObjectURL(new Blob([page], { type: 'text/javascript' }));
-  const gameUrl = URL.createObjectURL(new Blob([r.text], { type: 'text/javascript' }));
+  // a blob: script can't resolve the game's relative imports (./vendor-*.js): make them absolute
+  const dir = origin + '/' + m[1].replace(/[^/]+$/, '');
+  const text = r.text.replace(/((?:from|import)\s*\(?\s*)(["'])\.\/([\w.-]+\.js)\2/g, (all, a, q, f) => a + q + dir + f + q);
+  const gameUrl = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
   html = html.replace('<head>', '<head><base href="' + origin + '/"><script>window.__mmcCfg=' + JSON.stringify(cfg) + ';window.__mmcApplied=' + JSON.stringify(applied) + ';</script><script src="' + pageUrl + '"></script>')
     .replace(m[0], '<script type="module" src="' + gameUrl + '"></script>');
   document.open(); document.write(html); document.close();
