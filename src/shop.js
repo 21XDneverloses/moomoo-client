@@ -465,9 +465,18 @@ module.exports = function shopModules(initial) {
     const mine = e.type === 'contextmenu' ? swallow === 2 : e.button === swallow;
     if (mine) { e.preventDefault(); e.stopImmediatePropagation(); }
   };
+  // A press on the client's own menu (open on top of the shop) is never a
+  // press on a hat under it: the hats are found by position.
+  const overOther = (e) => {
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+    if (path.some((n) => n && n.id === 'mmc-settings-host')) return true;
+    const t = e.target;
+    return !!(t && t.closest && t.closest('#mmc-settings-host'));
+  };
   window.addEventListener('mousedown', (e) => {
     if (!e.isTrusted || cfg.shopMods === false) return;
     swallow = -1;
+    if (overOther(e)) return;
     const x = e.clientX, y = e.clientY;
     // a press on the scroll bar is the bar's: the browser drags / steps it
     if (e.button === 0 && inBar(x, y)) { barDrag = true; setBarHot(true); return; }
@@ -503,7 +512,7 @@ module.exports = function shopModules(initial) {
   let hovered = null;
   window.addEventListener('mousemove', (e) => {
     if (!e.isTrusted) return;
-    const hit = rightOnly() ? cardAt(e.clientX, e.clientY, cardOnly) : null;
+    const hit = rightOnly() && !overOther(e) ? cardAt(e.clientX, e.clientY, cardOnly) : null;
     const card = hit ? hit.item : null;
     if (card === hovered) return;
     try { if (hovered && hovered.isConnected && typeof hovered.onmouseout === 'function') hovered.onmouseout(e); } catch (err) { /* ignore */ }

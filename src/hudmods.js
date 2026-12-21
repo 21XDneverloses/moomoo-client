@@ -441,7 +441,9 @@ module.exports = function hudModsPage(initial) {
     }
     const placing = !!(held && cfg.hbPlace !== false);
     let blocked = placing && held.id !== 18 && inRiver(held.y);
-    const blocks = (o, ps) => { const dx = o.x - held.x, dy = o.y - held.y, r = held.s + ps; return dx * dx + dy * dy < r * r; };
+    // 1 px safety: the game rounds your aim and position before the server
+    // checks, so a spot with under 1 px to spare can go either way: red
+    const blocks = (o, ps) => { const dx = o.x - held.x, dy = o.y - held.y, r = held.s + ps + 1; return dx * dx + dy * dy < r * r; };
     if (rings || hbBuild || hbRes || tDots || placing) {
       for (const o of src.objects) {
         if (src.live && !o.active) continue;

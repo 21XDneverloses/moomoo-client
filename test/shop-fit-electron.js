@@ -223,6 +223,29 @@ app.whenReady().then(async () => {
     ok(s2.whole === s0.whole && s2.top === s0.top, name + ': back to the first size = the same list as before (' + s0.whole + '/' + s2.whole + ' hats, top ' + s0.top + '/' + s2.top + ')');
     w.destroy();
   }
+  // 6) the client menu open on top of the shop: a click on it never presses the hat under it
+  {
+    const w = await page(Object.assign({}, base, { shopRightThrough: true }));
+    await w.webContents.executeJavaScript(`(() => {
+      window.__eq = 0;
+      for (const b of document.querySelectorAll('.joinAlBtn')) b.onclick = () => window.__eq++;
+      const host = document.createElement('div'); host.id = 'mmc-settings-host';
+      host.style.cssText = 'position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.3)';
+      host.attachShadow({ mode: 'open' }).innerHTML = '<div style="position:absolute;inset:0"></div>';
+      document.body.appendChild(host);
+    })(); 1`);
+    const b = await w.webContents.executeJavaScript(`(() => { const r = [...document.querySelectorAll('.joinAlBtn')].find((x) => x.getBoundingClientRect().top > document.getElementById('storeHolder').getBoundingClientRect().top).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    w.webContents.sendInputEvent({ type: 'mouseDown', x: b.x, y: b.y, button: 'left', clickCount: 1 });
+    w.webContents.sendInputEvent({ type: 'mouseUp', x: b.x, y: b.y, button: 'left', clickCount: 1 });
+    await wait(100);
+    ok((await w.webContents.executeJavaScript('window.__eq')) === 0, 'client menu over the shop: clicking it presses no hat button under it');
+    await w.webContents.executeJavaScript(`document.getElementById('mmc-settings-host').remove(); 1`);
+    w.webContents.sendInputEvent({ type: 'mouseDown', x: b.x, y: b.y, button: 'left', clickCount: 1 });
+    w.webContents.sendInputEvent({ type: 'mouseUp', x: b.x, y: b.y, button: 'left', clickCount: 1 });
+    await wait(100);
+    ok((await w.webContents.executeJavaScript('window.__eq')) === 1, 'menu closed: the same click presses the hat button (Right-Click Through)');
+    w.destroy();
+  }
   // 5) 4-Hat Pages: exactly 4 hats, one page per wheel step, no scroll bar,
   // hats of other pages hidden
   {
