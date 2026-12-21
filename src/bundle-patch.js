@@ -127,7 +127,9 @@ function preamble(o, applied) {
     s += 'window.__mmcFxHooked=true;window.__mmcRel=' + (o.reloadDots ? 'true' : 'false') + ';window.__mmcDmg=' + (o.damageNumbers ? 'true' : 'false') + ';' +
       "addEventListener('message',function(e){var d=e.data;if(e.source!==window||!d||d.__mmc!=='cfg')return;if(d.key==='reloadDots')window.__mmcRel=!!d.value;else if(d.key==='damageNumbers')window.__mmcDmg=!!d.value;});" +
       // reload dots beside your own bar: dark while that weapon reloads
-      'window.__mmcDotsDraw=function(A,ue,p,x,y){var s=window.__mmcSelf;if(!s||!s.alive||p.sid!==s.sid)return;' +
+      // Reload Bars (1.0.58, hudmods.js): bars / clocks, other players' reload,
+      // colours, position: when it draws, it has done the whole job for this unit
+      'window.__mmcDotsDraw=function(A,ue,p,x,y){if(window.__mmcReloadDraw&&window.__mmcReloadDraw(A,ue,p,x,y))return;var s=window.__mmcSelf;if(!s||!s.alive||p.sid!==s.sid||!p.isPlayer)return;' +
       'var n=performance.now();if(window.__mmcRel&&s.weapons)for(var i=0;i<2;i++){var w=s.weapons[i];if(w==null)continue;' +
       'var left=(s.reloads[w]||0)-((w===s.weaponIndex&&s.buildIndex<0)?Math.max(0,n-s.reloadAt):0);' +
       "A.strokeStyle='#3d3f42';A.lineWidth=2;A.fillStyle=left>0?'#3d3f42':(i===0?'#3399ff':'#ff69b4');ue(x+(i===0?-12:12),y-10,5);}" +
@@ -143,8 +145,12 @@ function preamble(o, applied) {
       // card's settings, through gamedata.js; its font has no bold, so bold
       // draws the number twice, 1.5 px apart)
       'window.__mmcMute={text:function(){}};window.__mmcFloatDraw=function(r,c,l){if(!window.__mmcDmg)return;var f=window.__mmcFloating,ds=window.__mmcDmgStyle;if(!f||!f.length||!ds)return;var n=performance.now();' +
-      'for(var i=0;i<f.length;i++){var t=f[i],s=ds(t,n);if(!s)continue;var x=t.x-c,y=t.y-s.rise-l,o=s.outline?{color:s.color,outline:\'#3d3f42\',outlineWidth:10}:{color:s.color};' +
-      'if(s.bold){r.text(t.value,x-.75,y,s.size,o);r.text(t.value,x+.75,y,s.size,{color:s.color});}else r.text(t.value,x,y,s.size,o);}};';
+      // (1.0.58: Effect / Fade / Spread / +- signs: dmgStyle also gives a
+      // sideways offset, an alpha, a turn and the text to draw)
+      'for(var i=0;i<f.length;i++){var t=f[i],s=ds(t,n);if(!s||s.alpha<=0)continue;var x=t.x+(s.dx||0)-c,y=t.y-s.rise-l,v=s.text!=null&&s.text!==""?s.text:t.value,o=s.outline?{color:s.color,outline:\'#3d3f42\',outlineWidth:10}:{color:s.color};' +
+      'var ga=r.globalAlpha,a=s.alpha==null?1:s.alpha,rt=s.rot&&r.save&&r.rotate;if(a<1)r.globalAlpha=ga*a;if(rt){r.save();r.translate(x,y);r.rotate(s.rot);x=0;y=0;}' +
+      'if(s.bold){r.text(v,x-.75,y,s.size,o);r.text(v,x+.75,y,s.size,{color:s.color});}else r.text(v,x,y,s.size,o);' +
+      'if(rt)r.restore();if(a<1)r.globalAlpha=ga;}};';
   }
   if (applied.skip) {
     // live switch (Skip Redraws When Idle): off = the game draws every frame as usual

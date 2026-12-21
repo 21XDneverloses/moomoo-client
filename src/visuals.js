@@ -20,6 +20,7 @@ module.exports = function visualsPage(initial) {
   window.addEventListener('message', (e) => {
     if (e.source === window && e.data && e.data.__mmc === 'cfg') {
       cfg[e.data.key] = e.data.value;
+      window.__mmcVisRev = (window.__mmcVisRev || 0) + 1;
       for (const fn of listeners) { try { fn(e.data.key); } catch (err) { /* ignore */ } }
     }
   });
@@ -482,7 +483,8 @@ module.exports = function visualsPage(initial) {
       const w = innerWidth, h = innerHeight, dpr = devicePixelRatio || 1;
       // your health bar can be thicker (Health Bar Size, hudmods.js): the label moves down with it
       const drop = cfg.autohitLabel && typeof window.__mmcBarDrop === 'function' ? (+window.__mmcBarDrop() || 0) : 0;
-      const key = (cfg.aimLine ? Math.round(Math.atan2(py - h / 2, px - w / 2) * 100) : '') + '|' + (cfg.autohitLabel ? +autoHit : '') + '|' + w + 'x' + h + '|' + drop;
+      const toMouse = cfg.aimLine && cfg.aimToMouse;
+      const key = (cfg.aimLine ? Math.round(Math.atan2(py - h / 2, px - w / 2) * 100) + (toMouse ? ',' + Math.round(px) + ',' + Math.round(py) : '') : '') + '|' + (cfg.autohitLabel ? +autoHit : '') + '|' + w + 'x' + h + '|' + drop + '|' + (window.__mmcVisRev || 0);
       if (key === lastKey) return;
       lastKey = key;
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -492,17 +494,24 @@ module.exports = function visualsPage(initial) {
       ctx.clearRect(0, 0, w, h);
       const scale = Math.max(w / 1920, h / (1080 * 1.15), Math.sqrt(w * h / (1920 * 1080)));
       const cx = w / 2, cy = h / 2;
+      const hex = (c, d) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : d);
+      const numv = (v, d, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
       if (cfg.aimLine) {
+        // 1.0.58: colour, length, thickness, opacity, all the way to the mouse, end dot
         const angle = Math.atan2(py - cy, px - cx);
-        const ex = cx + Math.cos(angle) * 12 * scale, ey = cy + Math.sin(angle) * 12 * scale;
-        ctx.strokeStyle = '#000'; ctx.lineWidth = 2 * scale;
+        const len = toMouse ? Math.hypot(px - cx, py - cy) : numv(cfg.aimLength, 12, 4, 400) * scale;
+        const ex = cx + Math.cos(angle) * len, ey = cy + Math.sin(angle) * len;
+        ctx.globalAlpha = numv(cfg.aimOpacity, 100, 5, 100) / 100;
+        ctx.strokeStyle = hex(cfg.aimColor, '#000000'); ctx.lineWidth = numv(cfg.aimWidth, 2, 1, 10) * scale; ctx.lineCap = 'round';
         ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(ex, ey); ctx.stroke();
-        ctx.beginPath(); ctx.arc(ex, ey, 2 * scale, 0, Math.PI * 2); ctx.stroke();
+        if (cfg.aimDot !== false) { ctx.beginPath(); ctx.arc(ex, ey, Math.max(2, numv(cfg.aimWidth, 2, 1, 10)) * scale, 0, Math.PI * 2); ctx.stroke(); }
+        ctx.globalAlpha = 1;
       }
-      if (cfg.autohitLabel) {
-        ctx.font = (16 * scale) + "px 'Hammersmith One', sans-serif";
+      if (cfg.autohitLabel && (autoHit || !cfg.autohitHideOff)) {
+        // 1.0.58: on / off colours, size, hide while off
+        ctx.font = (numv(cfg.autohitSize, 16, 10, 40) * scale) + "px 'Hammersmith One', sans-serif";
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = autoHit ? '#ff0000' : '#000';
+        ctx.fillStyle = autoHit ? hex(cfg.autohitOnColor, '#ff0000') : hex(cfg.autohitOffColor, '#000000');
         ctx.fillText('Autohit', cx, cy + (100 + drop) * scale);
       }
     };

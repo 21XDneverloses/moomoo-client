@@ -97,6 +97,25 @@ app.whenReady().then(async () => {
   check('expanded map open on M (toggle)', (await js(`getComputedStyle(document.getElementById('mmc-bigmap')).display`)) === 'block');
   check('expanded map is pointer-events:none', (await js(`getComputedStyle(document.getElementById('mmc-bigmap')).pointerEvents`)) === 'none');
   if (out) fs.writeFileSync(path.join(out, '2-expanded-map.png'), (await win.webContents.capturePage()).toPNG());
+  // 1.0.58: real building pictures (the game's sprite function, stood in for
+  // here), zoom around you, tribe / enemy buildings, legend, grid labels, minimap buildings
+  await js(`(() => {
+    const COL = ['#a0784a','#a0784a','#a0784a','#c9a26b','#9aa0a6','#6b5a4a','#eb4d3d','#eb4d3d','#eb4d3d','#eb4d3d','#f0932b','#f0932b','#f0932b','#9aa0a6','#6cc24a','#8d6e63','#5a9fd4','#b0bec5'];
+    const list = COL.map((c, id) => ({ id, name: 'item' + id, scale: 50 }));
+    const cache = {};
+    window.__mmcTexFns = () => ({ list, item: (it, icon) => { if (cache[it.id]) return cache[it.id]; const c = document.createElement('canvas'); c.width = c.height = 135; const g = c.getContext('2d');
+      g.translate(67.5, 67.5); g.fillStyle = COL[it.id]; g.strokeStyle = '#3d3f42'; g.lineWidth = 6; g.beginPath();
+      for (let i = 0; i < 10; i++) { const r = i % 2 ? 30 : 55, a = i * Math.PI / 5; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.fill(); g.stroke(); return (cache[it.id] = c); } });
+  })(); 1`);
+  for (const [k, v] of [['mapZoom', '4'], ['mapBuildTribe', true], ['mapBuildEnemy', true], ['mapLegend', true], ['mapGridLabels', true], ['mapViewBox', true], ['miniBuild', true]])
+    await js(`window.postMessage({ __mmc: 'cfg', key: '${k}', value: ${JSON.stringify(v)} }, '*'); 1`);
+  await new Promise((r) => setTimeout(r, 400));
+  const bigPx = await js(`(() => { const c = document.getElementById('mmc-bigmap'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let red = 0, blue = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] > 200 && d[i+1] < 100 && d[i+2] < 90) red++; if (d[i] < 120 && d[i+1] > 140 && d[i+2] > 190) blue++; } return { red, blue }; })()`);
+  check('zoomed map: building pictures drawn (spikes red) with tribe / enemy rings', bigPx.red > 50 && bigPx.blue > 5, bigPx);
+  if (out) fs.writeFileSync(path.join(out, '2b-expanded-map-zoom4.png'), (await win.webContents.capturePage()).toPNG());
+  await js(`window.postMessage({ __mmc: 'cfg', key: 'mapZoom', value: '1' }, '*'); 1`);
+  await new Promise((r) => setTimeout(r, 300));
+  if (out) fs.writeFileSync(path.join(out, '2c-expanded-map-whole.png'), (await win.webContents.capturePage()).toPNG());
   await js(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM', key: 'm' })); 1`);
   // Edit HUD Layout: both cards are modules
   await js(`window.postMessage({ __mmc: 'hud-edit', on: true }, '*'); 1`);

@@ -122,25 +122,50 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 12px; }
     .empty { padding: 40px 10px; text-align: center; color: #a9b79a; font-size: 15px; }
 
-    .card { display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; background: rgba(255,255,255,.06);
-      box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), 0 4px 0 rgba(0,0,0,.28); }
-    .card:hover { background: rgba(255,255,255,.09); }
-    .art { min-height: 136px; flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 10px 10px 8px; text-align: center; }
+    /* cards (1.0.58 look): icon tile, accent strip + glow while on, one footer row
+       with Options and an on / off switch */
+    .card { position: relative; display: flex; flex-direction: column; border-radius: 14px; overflow: hidden;
+      background: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.035));
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), 0 4px 0 rgba(0,0,0,.28); transition: transform .12s ease, box-shadow .12s ease, background .12s ease; }
+    .card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: transparent; }
+    .card.on::before { background: linear-gradient(90deg, #7ee559, #5fd0a8); }
+    .card.on { box-shadow: inset 0 0 0 1px rgba(126,229,89,.38), 0 4px 0 rgba(0,0,0,.28), 0 10px 24px rgba(126,229,89,.08); }
+    .card:hover { transform: translateY(-2px); background: linear-gradient(180deg, rgba(255,255,255,.11), rgba(255,255,255,.05)); }
+    .art { min-height: 136px; flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 14px 10px 8px; text-align: center; }
     .ico { width: 40px; height: 40px; color: #fff; filter: drop-shadow(0 3px 0 rgba(0,0,0,.3)); }
     .ico svg { width: 100%; height: 100%; display: block; }
-    .card.off .ico { color: #b9c4ad; }
+    .art .ico { width: 50px; height: 50px; padding: 11px; border-radius: 14px; background: rgba(255,255,255,.07); filter: none;
+      box-shadow: inset 0 -3px 0 rgba(0,0,0,.22); color: #e9f0e1; }
+    .card.on .art .ico { background: rgba(126,229,89,.17); color: #a7f28c; box-shadow: inset 0 -3px 0 rgba(0,0,0,.2), 0 0 0 1px rgba(126,229,89,.25); }
+    .card.off .art .ico { color: #b9c4ad; }
     .card .name { font-size: 17px; color: #fff; line-height: 1.1; }
     .card .desc { font-size: 11.5px; color: #a9b79a; line-height: 1.25; max-width: 100%; display: -webkit-box; -webkit-line-clamp: 4; min-height: 2.5em; -webkit-box-orient: vertical; overflow: hidden; }
+    .cfoot { display: flex; gap: 6px; padding: 2px 8px 8px; }
+    .cfoot > .opt, .cfoot > .bar, .cfoot > .slotbar { flex: 1 1 0; min-width: 0; }
     .opts { display: flex; height: 30px; box-shadow: inset 0 1px 0 rgba(255,255,255,.07); }
     .opt { flex: 1; border: 0; background: rgba(0,0,0,.18); color: #e4ebda; font-size: 12px; letter-spacing: .16em; cursor: pointer; }
     .opt:hover { background: rgba(255,255,255,.1); color: #fff; }
+    .cfoot .opt { height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11px; letter-spacing: .12em;
+      background: rgba(0,0,0,.24); box-shadow: inset 0 -3px 0 rgba(0,0,0,.22); }
+    .cfoot .opt svg { width: 14px; height: 14px; flex: 0 0 auto; }
+    .cfoot .opt .ico { width: 14px; height: 14px; filter: none; color: inherit; }
     .opt.gear { flex: 0 0 34px; display: flex; align-items: center; justify-content: center; box-shadow: inset 1px 0 0 rgba(255,255,255,.07); }
     .opt.gear svg { width: 15px; height: 15px; }
     .bar { height: 34px; border: 0; color: #fff; font-size: 13px; letter-spacing: .18em; cursor: pointer; text-shadow: 0 2px 0 rgba(0,0,0,.15);
-      background: #7ee559; box-shadow: inset 0 -4px 0 #5fbd44; }
-    .bar.off { background: #d36060; box-shadow: inset 0 -4px 0 #b04848; }
+      background: #7ee559; box-shadow: inset 0 -4px 0 #5fbd44; display: flex; align-items: center; justify-content: center; gap: 8px; }
+    .bar.off { background: rgba(255,255,255,.08); color: #f0a3a3; box-shadow: inset 0 -4px 0 rgba(0,0,0,.25); text-shadow: none; }
     .bar.val { background: #58a6e2; box-shadow: inset 0 -4px 0 #3f87c2; }
     .bar:hover { filter: brightness(1.07); }
+    .cfoot .bar { height: 32px; border-radius: 9px; font-size: 12px; letter-spacing: .14em; box-shadow: inset 0 -3px 0 #5fbd44; }
+    .cfoot .bar.off { box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+    .cfoot .bar.val { box-shadow: inset 0 -3px 0 #3f87c2; letter-spacing: .06em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; padding: 0 6px; }
+    /* the switch inside an on / off bar */
+    .bar .sw { position: relative; width: 26px; height: 15px; border-radius: 8px; background: rgba(0,0,0,.28); flex: 0 0 auto; }
+    .bar .sw::after { content: ""; position: absolute; top: 2px; left: 13px; width: 11px; height: 11px; border-radius: 50%; background: #fff;
+      box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: left .14s ease; }
+    .bar.off .sw { background: rgba(0,0,0,.35); }
+    .bar.off .sw::after { left: 2px; background: #d36060; }
+    .cfoot .slotbar ::slotted(*) { height: 32px !important; border-radius: 9px; }
     .slotbar { display: block; }
     .prow .name { display: flex; align-items: center; gap: 8px; }
     .prow.active { box-shadow: inset 3px 0 0 #7ee559; background: rgba(126,229,89,.1); }
@@ -156,7 +181,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     /* options page of one module */
     .ohead { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; padding: 14px 16px 12px; }
     .back { height: 34px; padding: 0 12px; border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: #fff; font-size: 13px;
-      letter-spacing: .12em; cursor: pointer; box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+      letter-spacing: .12em; cursor: pointer; box-shadow: inset 0 -3px 0 rgba(0,0,0,.25);
+      display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; flex: 0 0 auto; }
     .back:hover { background: rgba(255,255,255,.14); }
     .ohead .ico { width: 34px; height: 34px; flex: 0 0 auto; }
     .ohead .t { min-width: 0; }
@@ -664,7 +690,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   const GAME_CSS = '#mmc-settings-host > .mmc-gbar, #mmc-settings-host > a.settingsLink[slot]{display:flex!important;align-items:center;justify-content:center;width:100%;height:34px;margin:0!important;padding:0!important;border:0!important;' +
     'color:#fff!important;font:13px "Hammersmith One",sans-serif!important;letter-spacing:.18em;cursor:pointer;text-shadow:0 2px 0 rgba(0,0,0,.15);user-select:none;' +
     'background:#7ee559;box-shadow:inset 0 -4px 0 #5fbd44;text-decoration:none!important}' +
-    '#mmc-settings-host > .mmc-gbar.off{background:#d36060;box-shadow:inset 0 -4px 0 #b04848}' +
+    '#mmc-settings-host > .mmc-gbar, #mmc-settings-host > a.settingsLink[slot]{border-radius:9px;font-size:12px!important;letter-spacing:.14em}' +
+    '#mmc-settings-host > .mmc-gbar.off{background:rgba(255,255,255,.08);color:#f0a3a3!important;box-shadow:inset 0 -4px 0 rgba(0,0,0,.25);text-shadow:none}' +
     '#mmc-settings-host > a.settingsLink[slot]{background:#58a6e2;box-shadow:inset 0 -4px 0 #3f87c2}' +
     '#mmc-settings-host > a.settingsLink[slot] > *{display:none!important}' +
     '#mmc-settings-host > a.settingsLink[slot]::after{content:"OPEN"}' +
@@ -754,7 +781,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Trees', 'Trees you have come near (green dots). Also on the Expanded Map.', toggle('mapTrees')),
         row('Rocks', 'Stone you have come near (grey dots). Also on the Expanded Map.', toggle('mapRocks')),
         row('Bushes', 'Berry bushes you have come near (light green dots). Also on the Expanded Map.', toggle('mapBushes')),
-        row('Cacti', 'Desert cacti you have come near (olive dots). Also on the Expanded Map.', toggle('mapCacti'))] },
+        row('Cacti', 'Desert cacti you have come near (olive dots). Also on the Expanded Map.', toggle('mapCacti')),
+        row('Your Buildings', 'A small dot in each building type\'s colour for everything you have placed.', toggle('miniBuild'))] },
     { id: 'bigmap', name: 'Expanded Map', icon: 'move', cats: ['hud'], desc: 'A big map on a key: your buildings, gold ore and bosses.',
       key: 'mapExpand',
       options: () => [
@@ -762,8 +790,18 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Map Key', 'Click, then press a key (Escape cancels).', keyPick('mapKey', 'KeyM')),
         row('Key Mode', 'Hold = open while the key is held. Toggle = each press opens / closes it.', choice('mapKeyMode', [['hold', 'Hold'], ['toggle', 'Toggle']])),
         row('Size', 'Share of the window.', slider('mapSize', 30, 95, 5, (v) => v + '%')),
-        row('Your Buildings', 'A marker for each building you have placed, anywhere on the map.', toggle('mapBuild')),
-        row('Building Types', 'Lit = shown on the map.', groupChips('mapBuildHide'))] },
+        row('Zoom', 'Whole Map, or a closer window that follows you (buildings show at their real size).', choice('mapZoom', [['1', 'Whole Map'], ['2', '2x'], ['4', '4x'], ['8', '8x']])),
+        row('Your Buildings', 'Every building you have placed, anywhere on the map.', toggle('mapBuild')),
+        row('Building Look', 'Pictures = the game\'s own picture of each building (your texture pack too), turned the way it was placed. Squares = a coloured square per building.',
+          choice('mapBuildLook', [['pics', 'Pictures'], ['squares', 'Squares']])),
+        row('Smallest Icon', 'Buildings are never drawn smaller than this, so they stay visible on the whole map.', slider('mapIconSize', 3, 30, 1, (v) => v + ' px')),
+        row('Tribe Buildings', 'Your tribe\'s buildings you have seen, with a ring in the Ownership Rings tribe colour.', toggle('mapBuildTribe')),
+        row('Enemy Buildings', 'Enemy buildings you have seen (only where you have been), with a ring in the enemy colour.', toggle('mapBuildEnemy')),
+        row('Building Types', 'Lit = shown on the map.', groupChips('mapBuildHide')),
+        row('View Box', 'A frame around the part of the map on your screen.', toggle('mapViewBox')),
+        row('Grid Labels', 'A-H and 1-8 on the map\'s squares, for calling out places to your tribe.', toggle('mapGridLabels')),
+        row('Legend', 'How many of each building you have, in the corner.', toggle('mapLegend')),
+        row('Background', 'How dark the map\'s background is.', slider('mapOpacity', 0, 90, 5, (v) => v + '%'))] },
     { id: 'leaderboard', name: 'Leaderboard', icon: 'board', cats: ['hud'], desc: 'The game\'s leaderboard, top right.',
       on: () => !state.hideLeaderboard, flip: () => set('hideLeaderboard', !state.hideLeaderboard) },
 
@@ -784,9 +822,19 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Upright', 'Stands the bar up beside the player; the HP label goes under it.', toggle('hbarVertical')),
         row('Side', 'For the upright bar.', choice('hbarSide', [['right', 'Right'], ['left', 'Left']])),
         row('Bars', 'Which health bars change.', choice('hbarWho', [['all', 'Everyone'], ['players', 'Players'], ['self', 'Only Mine']]))] },
-    { id: 'reload', name: 'Reload Dots', icon: 'dots', cats: ['combat'], desc: 'Two dots above your bar, dark while that weapon reloads.',
+    { id: 'reload', name: 'Reload Bars', icon: 'dots', cats: ['combat'], desc: 'Your weapons\' reload as dots, bars or filling clocks, and enemies\' reload too.',
       key: 'reloadDots',
-      options: () => [el('div', { class: 'info' }, 'Melee weapons start their reload from the swing the server sends; bows, crossbows and the musket from the shot itself (they send no swing). Samurai Armor\'s faster attacks are counted. Like the game, a weapon only reloads while you hold it.')] },
+      options: () => [el('div', { class: 'info' }, 'Melee weapons start their reload from the swing the server sends; bows, crossbows and the musket from the shot itself (they send no swing). Samurai Armor\'s faster attacks are counted. Like the game, a weapon only reloads while you hold it. Enemies\' weapons are known once they hold, swing or shoot them.'),
+        row('Style', 'Dots = dark while reloading (the classic look). Bars = fill up as the weapon reloads. Clocks = dots that fill from the middle.',
+          choice('reloadStyle', [['dots', 'Dots'], ['bars', 'Bars'], ['clock', 'Clocks']])),
+        row('Show For', 'Me + Enemies adds a reload over every enemy on screen, so you can see when they can hit again. Tribe members are left out unless Everyone.',
+          choice('reloadWho', [['self', 'Me'], ['enemies', 'Me + Enemies'], ['all', 'Everyone']])),
+        row('Position', 'Above = between the player and the health bar (where the game draws them). Below = under the health bar.', choice('reloadPos', [['above', 'Above Bar'], ['below', 'Below Bar']])),
+        row('Size', '', slider('reloadSize', 50, 250, 10, (v) => v + '%')),
+        row('Primary Colour', 'Your first weapon (swords, axes, polearm...).', colorPick('reloadPrimary', '#3399ff')),
+        row('Secondary Colour', 'Your second weapon (bows, hammer, shield, musket...).', colorPick('reloadSecondary', '#ff69b4')),
+        row('Only While Reloading', 'Hide a weapon\'s dot / bar once it is ready.', toggle('reloadHideReady')),
+        row('Only Held Weapon', 'Show just the weapon in hand.', toggle('reloadOnlyHeld'))] },
     { id: 'turret', name: 'Turret Reload', icon: 'aim', cats: ['combat'], desc: 'Turret Gear reload (a bar under Autohit or a circle by your reload dots), and a reload arc on placed turrets.',
       on: () => !!(state.turretHatBar || state.turretDots),
       flip: () => { const v = !(state.turretHatBar || state.turretDots); set('turretHatBar', v); set('turretDots', v); },
@@ -825,14 +873,35 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Damage I Take', 'A number over you when your health drops. The game only sends numbers for hits you deal, so other players\' hits on others never show.', toggle('dmgTaken')),
         row('Damage Taken Colour', '', colorPick('dmgTakenColor')),
         row('Outline', 'Dark outline around each number.', toggle('dmgOutline')),
-        row('Bold', 'Thicker numbers.', toggle('dmgBold'))] },
+        row('Bold', 'Thicker numbers.', toggle('dmgBold')),
+        row('Effect', 'How each number moves. Float = the game\'s own rise. Pop = jumps in big. Bounce = hops to the side and bounces. Fall = drops like it has weight. Shake = shakes in place. Slam = lands from huge. Spin = turns once. Zoom = grows and fades. Wave = weaves as it rises. Still = no movement.',
+          choice('dmgEffect', [['float', 'Float'], ['pop', 'Pop'], ['bounce', 'Bounce'], ['fall', 'Fall'], ['shake', 'Shake'], ['slam', 'Slam'], ['spin', 'Spin'], ['zoom', 'Zoom'], ['wave', 'Wave'], ['still', 'Still']])),
+        row('Fade Out', 'Numbers fade away at the end instead of vanishing.', toggle('dmgFade')),
+        row('Spread', 'Each number starts a little to the side, so quick hits don\'t cover each other.', slider('dmgSpread', 0, 80, 5, (v) => (v ? v + ' px' : 'Off'))),
+        row('Signs', '-25 for damage and +10 for heals.', choice('dmgPrefix', [['none', '25'], ['sign', '-25 / +10']])),
+        row('Big Hits From', 'Hits at least this big are drawn bigger (and in Big Hit Colour). 0 = off.', slider('dmgCrit', 0, 100, 5, (v) => (v ? v + '+' : 'Off'))),
+        row('Big Hit Size', '', slider('dmgCritSize', 100, 300, 10, (v) => v + '%')),
+        row('Big Hit Colour', '', colorPick('dmgCritColor', '#ff4a4a')),
+        row('Big Hit "!"', 'Adds ! after big hits.', toggle('dmgCritMark'))] },
     { id: 'shots', name: 'Shots While Unfocused', icon: 'aim', cats: ['combat'], desc: 'Arrows, bullets and turret shots still show after you click another window.',
       key: 'keepShots',
       options: () => [el('div', { class: 'info' }, 'The game throws away new projectiles while its window is not focused, so shots fired then never appear. This lets them through. It only changes what you see.')] },
     { id: 'aim', name: 'Aim Line', icon: 'aim', cats: ['combat', 'visual'], desc: 'Short line from your player towards the mouse.',
-      key: 'aimLine' },
+      key: 'aimLine',
+      options: () => [
+        row('Colour', '', colorPick('aimColor', '#000000')),
+        row('Length', '', slider('aimLength', 4, 400, 4, (v) => v + ' px')),
+        row('All The Way To The Mouse', 'The line reaches your pointer (Length is ignored).', toggle('aimToMouse')),
+        row('Thickness', '', slider('aimWidth', 1, 10, 1, (v) => v + ' px')),
+        row('Opacity', '', slider('aimOpacity', 5, 100, 5, (v) => v + '%')),
+        row('End Circle', 'The small circle at the end of the line.', toggle('aimDot'))] },
     { id: 'autohit', name: 'Autohit Label', icon: 'sword', cats: ['combat'], desc: '"Autohit" under you, red while auto-gather (E) is on.',
-      key: 'autohitLabel' },
+      key: 'autohitLabel',
+      options: () => [
+        row('On Colour', 'While auto-gather is on.', colorPick('autohitOnColor', '#ff0000')),
+        row('Off Colour', '', colorPick('autohitOffColor', '#000000')),
+        row('Size', '', slider('autohitSize', 10, 40, 1, (v) => v + ' px')),
+        row('Only While On', 'Hide the label while auto-gather is off.', toggle('autohitHideOff'))] },
     { id: 'resources', name: 'Start Resources', icon: 'apple', cats: ['combat'], desc: 'Spawn with 100 wood, food, stone and gold.',
       key: 'startRes',
       options: () => [el('div', { class: 'info' }, 'Sets the game\'s own follow-unlock flag (the one its "follow us" link sets); the game reports it when you spawn. Off removes it (fully after a reload).')] },
@@ -870,7 +939,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Your Colour', '', colorPick('ownSelfColor', '#8bc34a')),
         row('Tribe Colour', '', colorPick('ownTribeColor', '#5a9fd4')),
         row('Enemy Colour', '', colorPick('ownEnemyColor', '#eb4d3d')),
-        row('Opacity', '', slider('ownOpacity', 5, 100, 5, (v) => v + '%'))] },
+        row('Opacity', '', slider('ownOpacity', 5, 100, 5, (v) => v + '%')),
+        row('Thickness', '100% = the normal ring.', slider('ownWidth', 30, 400, 10, (v) => v + '%'))] },
     { id: 'hitboxes', name: 'Hitboxes', icon: 'aim', cats: ['visual', 'combat'], desc: 'Collision circles for players, buildings, resources and animals.',
       key: 'hitboxes',
       options: () => [
@@ -884,7 +954,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Buildings Opacity', '', slider('hbBuildOpacity', 5, 100, 5, (v) => v + '%')),
         row('Resources', 'Trees, bushes, cacti, stone and gold.', toggle('hbRes')), row('Resource Colour', '', colorPick('hbResColor', '#ffffff')),
         row('Animals & Bosses', '', toggle('hbAi')), row('Animal Colour', '', colorPick('hbAiColor', '#ffd84a')),
-        row('Resources & Animals Opacity', '', slider('hbResOpacity', 5, 100, 5, (v) => v + '%'))] },
+        row('Resources & Animals Opacity', '', slider('hbResOpacity', 5, 100, 5, (v) => v + '%')),
+        row('Line Thickness', '100% = the normal lines.', slider('hbWidth', 30, 400, 10, (v) => v + '%'))] },
     { id: 'hitrange', name: 'Weapon Hit Range', icon: 'sword', cats: ['combat', 'visual'], desc: 'The swing arc of the melee weapon you hold: what it can reach.',
       key: 'hitRange',
       options: () => [
@@ -1054,13 +1125,14 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   function paintBar(bar, m) {
     if (m.gameInput) {
       const l = gameBar(m);
-      if (l) { const on = isOn(m); l.textContent = on ? 'ENABLED' : 'DISABLED'; l.classList.toggle('off', !on); }
+      if (l) { const on = isOn(m); l.textContent = on ? 'ON' : 'OFF'; l.classList.toggle('off', !on); }
       return;
     }
     if (m.gameLink) return;
     if (isToggle(m)) {
       const on = isOn(m);
-      bar.textContent = on ? 'ENABLED' : 'DISABLED';
+      bar.replaceChildren(el('span', { class: 'sw' }), el('span', { class: 'lbl' }, on ? 'ON' : 'OFF'));
+      bar.title = on ? 'On: click to switch off' : 'Off: click to switch on';
       bar.className = 'bar' + (on ? '' : ' off');
     } else {
       bar.textContent = m.value();
@@ -1073,6 +1145,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     for (const c of cards) {
       paintBar(c.bar, c.m);
       c.node.classList.toggle('off', isToggle(c.m) && !isOn(c.m));
+      c.node.classList.toggle('on', isToggle(c.m) && isOn(c.m));
     }
     if (openMod && ui.optBar) paintBar(ui.optBar, openMod);
     applyFilter();
@@ -1108,13 +1181,12 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     const hasOpts = !!(m.options || m.open);
     const node = el('div', { class: 'card' },
       el('div', { class: 'art', title: m.name + ': ' + m.desc }, icon(m.icon), el('div', { class: 'name' }, m.name), el('div', { class: 'desc' }, m.desc)),
-      el('div', { class: 'opts' },
-        el('button', { class: 'opt', onclick: () => (m.open ? m.open() : openOptions(m)), title: hasOpts ? 'Options' : 'No options' }, 'OPTIONS'),
-        (() => { const g = el('button', { class: 'opt gear', title: 'Options', onclick: () => (m.open ? m.open() : openOptions(m)) }); g.append(icon('gear', '')); return g; })()),
-      bar);
+      el('div', { class: 'cfoot' },
+        (() => { const g = el('button', { class: 'opt', title: hasOpts ? 'Options' : 'Toggle key', onclick: () => (m.open ? m.open() : openOptions(m)) }); g.append(icon('gear', 'ico'), el('span', {}, 'OPTIONS')); return g; })(),
+        bar));
     cards.push({ m, node, bar });
     paintBar(bar, m);
-    if (isToggle(m) && !isOn(m)) node.classList.add('off');
+    if (isToggle(m)) node.classList.add(isOn(m) ? 'on' : 'off');
     return node;
   }
 

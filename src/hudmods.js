@@ -502,11 +502,13 @@ module.exports = function hudModsPage(initial) {
     ctx.globalAlpha = 1;
     if (!GL) { ctx.lineJoin = 'round'; ctx.setLineDash([]); }
     const ringA = pct(cfg.ownOpacity, 60), plA = pct(cfg.hbPlayerOpacity, 70), bA = pct(cfg.hbBuildOpacity, 55), rA = pct(cfg.hbResOpacity, 45);
+    // 1.0.58: line thickness for the rings and for the hitboxes (100% = as before)
+    const rW = Math.max(0.3, Math.min(4, (Number(cfg.ownWidth) || 100) / 100)), hW = Math.max(0.3, Math.min(4, (Number(cfg.hbWidth) || 100) / 100));
     const strokes = [
-      ['self', cfg.ownSelfColor || '#8bc34a', ringA, 3], ['tribe', cfg.ownTribeColor || '#5a9fd4', ringA, 3], ['enemy', cfg.ownEnemyColor || '#eb4d3d', ringA, 3],
-      ['hbSelf', cfg.hbSelfColor || '#8bc34a', plA, 2], ['hbTribe', cfg.hbTribeColor || '#5a9fd4', plA, 2], ['hbEnemy', cfg.hbEnemyColor || '#eb4d3d', plA, 2],
-      ['hbBuild', cfg.hbBuildColor || '#f0932b', bA, 2], ['hbPad', cfg.hbBuildColor || '#f0932b', bA, 2],
-      ['hbRes', cfg.hbResColor || '#ffffff', rA, 1.5], ['hbAi', cfg.hbAiColor || '#ffd84a', rA, 2],
+      ['self', cfg.ownSelfColor || '#8bc34a', ringA, 3 * rW], ['tribe', cfg.ownTribeColor || '#5a9fd4', ringA, 3 * rW], ['enemy', cfg.ownEnemyColor || '#eb4d3d', ringA, 3 * rW],
+      ['hbSelf', cfg.hbSelfColor || '#8bc34a', plA, 2 * hW], ['hbTribe', cfg.hbTribeColor || '#5a9fd4', plA, 2 * hW], ['hbEnemy', cfg.hbEnemyColor || '#eb4d3d', plA, 2 * hW],
+      ['hbBuild', cfg.hbBuildColor || '#f0932b', bA, 2 * hW], ['hbPad', cfg.hbBuildColor || '#f0932b', bA, 2 * hW],
+      ['hbRes', cfg.hbResColor || '#ffffff', rA, 1.5 * hW], ['hbAi', cfg.hbAiColor || '#ffd84a', rA, 2 * hW],
     ];
     for (const [k, color, alpha, lw] of strokes) {
       if (!used[k]) continue;
@@ -614,6 +616,88 @@ module.exports = function hudModsPage(initial) {
       const t = turretState(gd(), performance.now());
       return t ? { f: t.f, worn: t.worn, color: turretColor() } : null;
     } catch (e) { return null; }
+  };
+  // ---- Reload Bars (1.0.58): the Reload card's Style / Show / Position / colours ----
+  // Called by the game for every health bar it draws (bundle-patch.js 'fx',
+  // window.__mmcDotsDraw), with its own canvas, circle helper and the bar's
+  // spot (x = centre, y = top of the dark box). Returns true when it drew
+  // this unit's reload itself; false = the classic dots (or nothing) as before.
+  // Only the game's own renderer calls are used (fillRoundRect, its circle).
+  const RL_DARK = '#3d3f42';
+  const colOr = (c, d) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : d);
+  const reloadClassic = () => (cfg.reloadStyle || 'dots') === 'dots' && (cfg.reloadWho || 'self') === 'self' && (cfg.reloadPos || 'above') === 'above' &&
+    !cfg.reloadHideReady && !cfg.reloadOnlyHeld && (Number(cfg.reloadSize) || 100) === 100 &&
+    colOr(cfg.reloadPrimary, '#3399ff').toLowerCase() === '#3399ff' && colOr(cfg.reloadSecondary, '#ff69b4').toLowerCase() === '#ff69b4';
+  window.__mmcReloadDraw = function (A, ue, p, x, y) {
+    try {
+      if (!cfg.reloadDots || !p || !p.isPlayer || !A || !visualsShown() || reloadClassic()) return false;
+      const G = gd(), me = G && G.self;
+      if (!G || !me) return false;
+      const mine = p.sid === me.sid;
+      const who = cfg.reloadWho || 'self';
+      if (!mine) {
+        if (who === 'self') return false;
+        if (who === 'enemies' && isTribe(G, p.sid)) return true;
+      }
+      const e = mine ? me : G.players.get(p.sid);
+      if (!e || e.alive === false) return true;
+      const now = performance.now();
+      const k = Math.max(0.5, Math.min(2.5, (Number(cfg.reloadSize) || 100) / 100));
+      const style = cfg.reloadStyle || 'dots';
+      const below = cfg.reloadPos === 'below';
+      const cols = [colOr(cfg.reloadPrimary, '#3399ff'), colOr(cfg.reloadSecondary, '#ff69b4')];
+      const held = e.buildIndex < 0 ? e.weaponIndex : null;
+      const ga = A.globalAlpha;
+      const parts = [];
+      for (let i = 0; i < 2; i++) {
+        const w = e.weapons && e.weapons[i];
+        if (w == null) continue;
+        if (cfg.reloadOnlyHeld && w !== held) continue;
+        const f = G.reloadFrac ? G.reloadFrac(e, w, now) : (G.reloadLeft(e, w, now) > 0 ? 0 : 1);
+        if (cfg.reloadHideReady && f >= 1) continue;
+        parts.push({ i, f });
+      }
+      const t = mine && window.__mmcTurretDot ? window.__mmcTurretDot() : null;
+      if (!parts.length && !t) return true;
+      if (style === 'bars') {
+        const W = 100 * k, h = Math.max(3, 6 * k), gap = 4 * k;
+        const yy = below ? y + 17 + 3 : y - h - 4;
+        const n = parts.length, bw = n === 2 ? (W - gap) / 2 : W * 0.6;
+        parts.forEach((q, j) => {
+          const bx = n === 2 ? x - W / 2 + j * (bw + gap) : x - bw / 2;
+          A.fillStyle = RL_DARK; A.fillRoundRect(bx, yy, bw, h, h / 2);
+          const fw = Math.max(0, (bw - 2) * q.f);
+          if (fw > 0.5) { A.fillStyle = q.f >= 1 ? cols[q.i] : cols[q.i]; A.globalAlpha = ga * (q.f >= 1 ? 1 : 0.75); A.fillRoundRect(bx + 1, yy + 1, fw, h - 2, (h - 2) / 2); A.globalAlpha = ga; }
+        });
+        if (t) {
+          const tw = 22 * k, tx = x + W / 2 + 6 * k;
+          A.globalAlpha = ga * (t.worn ? 1 : 0.45);
+          A.fillStyle = RL_DARK; A.fillRoundRect(tx, yy, tw, h, h / 2);
+          if (t.f > 0) { A.fillStyle = t.f >= 1 ? t.color : t.color; A.fillRoundRect(tx + 1, yy + 1, Math.max(1, (tw - 2) * t.f), h - 2, (h - 2) / 2); }
+          A.globalAlpha = ga;
+        }
+        return true;
+      }
+      // dots / clock: circles, 12 px each side of the centre (like the game's spacing)
+      const r = 5 * k, yy = below ? y + 17 + 4 + r : y - 10 * k;
+      const spot = (i) => x + (i === 0 ? -12 : 12) * k;
+      for (const q of parts) {
+        A.strokeStyle = RL_DARK; A.lineWidth = 2;
+        if (style === 'clock') {
+          A.fillStyle = q.f >= 1 ? cols[q.i] : RL_DARK; ue(spot(q.i), yy, r);
+          if (q.f < 1 && q.f > 0) { A.fillStyle = cols[q.i]; ue(spot(q.i), yy, Math.max(1, (r - 1) * q.f), void 0, true); }
+        } else {
+          A.fillStyle = q.f >= 1 ? cols[q.i] : RL_DARK; ue(spot(q.i), yy, r);
+        }
+      }
+      if (t) {
+        A.globalAlpha = ga * (t.worn ? 1 : 0.45);
+        A.strokeStyle = RL_DARK; A.lineWidth = 2; A.fillStyle = t.f >= 1 ? t.color : RL_DARK; ue(x + 36 * k, yy, r);
+        if (t.f < 1 && t.f > 0) { A.fillStyle = t.color; ue(x + 36 * k, yy, Math.max(1, (r - 1) * t.f), void 0, true); }
+        A.globalAlpha = ga;
+      }
+      return true;
+    } catch (err) { return false; }
   };
   const tBarEl = div('', 'mmc-turretbar');
   tBarEl.style.cssText = 'position:fixed;left:50%;pointer-events:none;z-index:101;display:none;background:#3d3f42;box-sizing:border-box;transform:translateX(-50%)';
@@ -844,7 +928,7 @@ module.exports = function hudModsPage(initial) {
     mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     mctx.clearRect(0, 0, r.w, r.h);
     mctx.save();
-    drawMarkers(mctx, G, r.w, r.h, now, { gold: !!cfg.mapGold, bosses: !!cfg.mapBosses, builds: false, dot: 2, res: resKinds() });
+    drawMarkers(mctx, G, r.w, r.h, now, { gold: !!cfg.mapGold, bosses: !!cfg.mapBosses, builds: !!cfg.miniBuild, pics: false, dot: 1.4, res: resKinds() });
     mctx.restore();
   }
 
@@ -855,42 +939,81 @@ module.exports = function hudModsPage(initial) {
     return { tree: !!cfg.mapTrees, rock: !!cfg.mapRocks, bush: !!cfg.mapBushes, cactus: !!cfg.mapCacti };
   }
   const resPaths = { tree: null, rock: null, bush: null, cactus: null };
-  function drawResources(ctx, G, k, dot, kinds) {
+  // o.k = pixels per world unit, o.ox / o.oy = world point at the map's top
+  // left (the whole map: k = w / MAP and 0, 0; zoomed: a window around you)
+  function drawResources(ctx, G, o, dot, kinds) {
+    const k = o.k, ox = o.ox, oy = o.oy, W = o.w, H = o.h;
     for (const n in resPaths) resPaths[n] = kinds[n] ? new Path2D() : null;
     for (const ob of G.objects.values()) {
       if (ob.id >= 0 || ob.type > 2) continue;
       const n = ob.type === 0 ? 'tree' : ob.type === 2 ? 'rock' : ob.y >= DESERT ? 'cactus' : 'bush';
       const p = resPaths[n];
       if (!p) continue;
-      const x = ob.x * k, y = ob.y * k, r = Math.max(dot * 0.6, ob.scale * k * (ob.type === 2 ? 0.8 : 0.5));
+      const x = (ob.x - ox) * k, y = (ob.y - oy) * k, r = Math.max(dot * 0.6, ob.scale * k * (ob.type === 2 ? 0.8 : 0.5));
+      if (x < -r || y < -r || x > W + r || y > H + r) continue;
       p.moveTo(x + r, y); p.arc(x, y, r, 0, Math.PI * 2);
     }
     for (const n in resPaths) if (resPaths[n]) { ctx.fillStyle = RES_COLORS[n]; ctx.fill(resPaths[n]); }
   }
+  // The game's own picture of a building (its world sprite, texture packs
+  // included), from the game's sprite function (texpatch.js exposes it).
+  // null = not available (the game was updated): coloured squares instead.
+  function buildSprite(id) {
+    try {
+      const f = window.__mmcTexFns && window.__mmcTexFns();
+      if (!f || !f.item || !f.list || !f.list[id]) return null;
+      const c = f.item(f.list[id], false);
+      return c && c.width ? c : null;
+    } catch (e) { return null; }
+  }
+  const OWNER_RING = { self: null, tribe: '#5a9fd4', enemy: '#eb4d3d' };
 
   // shared by the minimap and the expanded map: resources, gold ore, bosses, buildings
   function drawMarkers(ctx, G, w, h, now, o) {
     if (!G) return;
-    const k = w / MAP;
-    if (o.res) drawResources(ctx, G, k, o.dot, o.res);
+    if (o.k == null) { o.k = w / MAP; o.ox = 0; o.oy = 0; }
+    o.w = w; o.h = h;
+    const k = o.k, ox = o.ox, oy = o.oy;
+    const vis = (x, y, r) => x >= -r && y >= -r && x <= w + r && y <= h + r;
+    if (o.res) drawResources(ctx, G, o, o.dot, o.res);
     if (o.gold) {
       ctx.fillStyle = '#f0c23b';
       ctx.beginPath();
       for (const ob of G.objects.values()) {
         if (ob.id >= 0 || ob.type !== 3) continue;
-        const x = ob.x * k, y = ob.y * k, r = Math.max(o.dot, ob.scale * k * 0.8);
+        const x = (ob.x - ox) * k, y = (ob.y - oy) * k, r = Math.max(o.dot, ob.scale * k * 0.8);
+        if (!vis(x, y, r)) continue;
         ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2);
       }
       ctx.fill();
     }
     if (o.builds && G.self) {
       const mine = G.self.sid;
-      const byGroup = {};
+      const want = { self: true, tribe: !!o.tribe, enemy: !!o.enemy };
+      const pics = o.pics !== false;
+      const byGroup = {}, rings = [], spr = {};
+      const minPx = Math.max(3, o.minIcon || 8);
       for (const ob of G.objects.values()) {
-        if (ob.id < 0 || ob.owner !== mine) continue;
+        if (ob.id < 0) continue;
+        const who = ob.owner === mine ? 'self' : ob.owner >= 0 && isTribe(G, ob.owner) ? 'tribe' : 'enemy';
+        if (!want[who]) continue;
         const g = GROUP_BY_ID[ITEM_GROUP[ob.id]];
         if (!g || hidden(cfg.mapBuildHide, g[1])) continue;
-        (byGroup[g[0]] || (byGroup[g[0]] = [])).push(ob.x * k, ob.y * k);
+        const x = (ob.x - ox) * k, y = (ob.y - oy) * k;
+        const sp = pics ? (ob.id in spr ? spr[ob.id] : (spr[ob.id] = buildSprite(ob.id))) : null;
+        if (sp) {
+          // true size on the map, but never smaller than the icon size
+          const z = Math.max(minPx, sp.width * k);
+          if (!vis(x, y, z)) continue;
+          ctx.save(); ctx.translate(x, y); if (ob.dir) ctx.rotate(ob.dir);
+          ctx.drawImage(sp, -z / 2, -z / 2, z, z);
+          ctx.restore();
+          if (OWNER_RING[who]) rings.push(x, y, z * 0.42, who);
+        } else {
+          if (!vis(x, y, 6)) continue;
+          (byGroup[g[0]] || (byGroup[g[0]] = [])).push(x, y);
+          if (OWNER_RING[who]) rings.push(x, y, Math.max(2, o.dot * 1.2) + 1.5, who);
+        }
       }
       const s = Math.max(2, o.dot * 1.2);
       ctx.lineWidth = 1;
@@ -902,6 +1025,12 @@ module.exports = function hudModsPage(initial) {
         for (let i = 0; i < a.length; i += 2) ctx.rect(a[i] - s, a[i + 1] - s, s * 2, s * 2);
         ctx.fill(); ctx.stroke();
       }
+      // tribe / enemy buildings get a ring in the Ownership Rings colours
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < rings.length; i += 4) {
+        ctx.strokeStyle = rings[i + 3] === 'tribe' ? colOr(cfg.ownTribeColor, OWNER_RING.tribe) : colOr(cfg.ownEnemyColor, OWNER_RING.enemy);
+        ctx.beginPath(); ctx.arc(rings[i], rings[i + 1], rings[i + 2], 0, Math.PI * 2); ctx.stroke();
+      }
     }
     if (o.bosses) {
       ctx.textAlign = 'center';
@@ -909,7 +1038,8 @@ module.exports = function hudModsPage(initial) {
       ctx.lineJoin = 'round'; ctx.miterLimit = 2;
       ctx.font = Math.max(9, Math.round(o.dot * 4.5)) + 'px ' + FONT;
       for (const b of G.bosses.values()) {
-        const x = b.x * k, y = b.y * k, r = Math.max(3, o.dot * 2.2);
+        const x = (b.x - ox) * k, y = (b.y - oy) * k, r = Math.max(3, o.dot * 2.2);
+        if (!vis(x, y, 40)) continue;
         ctx.fillStyle = b.dead ? 'rgba(120,120,120,0.9)' : /treasure/i.test(b.name) ? '#f0c23b' : '#eb4d3d';
         ctx.strokeStyle = '#2f2f2f'; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -984,39 +1114,91 @@ module.exports = function hudModsPage(initial) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, s, s);
     ctx.save();
+    const me = G && G.self;
+    if (me && me.alive) G.sample(me, now);
+    // Zoom (1.0.58): the whole map, or a window around you (2x / 4x / 8x)
+    const zoom = Math.max(1, Math.min(8, Number(cfg.mapZoom) || 1));
+    const span = MAP / zoom;
+    let ox = 0, oy = 0;
+    if (zoom > 1) {
+      const cx = me ? me.x : MAP / 2, cy = me ? me.y : MAP / 2;
+      ox = Math.max(0, Math.min(MAP - span, cx - span / 2));
+      oy = Math.max(0, Math.min(MAP - span, cy - span / 2));
+    }
+    const k = s / span;
+    const X = (wx) => (wx - ox) * k, Y = (wy) => (wy - oy) * k;
     // background + biomes
-    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, 0, s, s);
-    const k = s / MAP;
-    ctx.fillStyle = 'rgba(182,219,102,0.22)'; ctx.fillRect(0, SNOW * k, s, (DESERT - SNOW) * k);
-    ctx.fillStyle = 'rgba(255,255,255,0.32)'; ctx.fillRect(0, 0, s, SNOW * k);
-    ctx.fillStyle = 'rgba(219,198,102,0.34)'; ctx.fillRect(0, DESERT * k, s, (MAP - DESERT) * k);
-    ctx.fillStyle = 'rgba(90,159,212,0.55)'; ctx.fillRect(0, (RIVER - RIVER_HALF) * k, s, RIVER_HALF * 2 * k);
-    // grid every 1/8 of the map
+    ctx.fillStyle = 'rgba(0,0,0,' + (pct(cfg.mapOpacity, 50)).toFixed(2) + ')'; ctx.fillRect(0, 0, s, s);
+    const band = (y0, y1, col) => { const a = Math.max(0, Y(y0)), b = Math.min(s, Y(y1)); if (b > a) { ctx.fillStyle = col; ctx.fillRect(0, a, s, b - a); } };
+    band(SNOW, DESERT, 'rgba(182,219,102,0.22)');
+    band(0, SNOW, 'rgba(255,255,255,0.32)');
+    band(DESERT, MAP, 'rgba(219,198,102,0.34)');
+    band(RIVER - RIVER_HALF, RIVER + RIVER_HALF, 'rgba(90,159,212,0.55)');
+    // grid every 1/8 of the map, with A-H / 1-8 labels (Grid Labels)
     ctx.strokeStyle = 'rgba(255,255,255,0.07)'; ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let i = 1; i < 8; i++) { const p = Math.round(i * s / 8) + 0.5; ctx.moveTo(p, 0); ctx.lineTo(p, s); ctx.moveTo(0, p); ctx.lineTo(s, p); }
+    for (let i = 1; i < 8; i++) {
+      const px = Math.round(X(i * MAP / 8)) + 0.5, py = Math.round(Y(i * MAP / 8)) + 0.5;
+      if (px > 0 && px < s) { ctx.moveTo(px, 0); ctx.lineTo(px, s); }
+      if (py > 0 && py < s) { ctx.moveTo(0, py); ctx.lineTo(s, py); }
+    }
     ctx.stroke();
-    const dot = Math.max(2, s / 260);
-    drawMarkers(ctx, G, s, s, now, { gold: !!cfg.mapGold, bosses: !!cfg.mapBosses, builds: cfg.mapBuild !== false, dot, labels: true, res: resKinds() });
+    const dot = Math.max(2, s / 260) * Math.min(2, Math.sqrt(zoom));
+    const mo = { gold: !!cfg.mapGold, bosses: !!cfg.mapBosses, builds: cfg.mapBuild !== false, dot, labels: true, res: resKinds(),
+      k, ox, oy, pics: (cfg.mapBuildLook || 'pics') === 'pics', minIcon: Number(cfg.mapIconSize) || 8, tribe: !!cfg.mapBuildTribe, enemy: !!cfg.mapBuildEnemy };
+    drawMarkers(ctx, G, s, s, now, mo);
     // tribe members (the positions the game's own minimap shows) and you
     if (G && G.mates) {
       ctx.fillStyle = 'rgba(255,255,255,0.55)';
       ctx.beginPath();
-      for (let i = 0; i + 1 < G.mates.length; i += 2) { const x = G.mates[i] * k, y = G.mates[i + 1] * k; ctx.moveTo(x + dot * 2, y); ctx.arc(x, y, dot * 2, 0, Math.PI * 2); }
+      for (let i = 0; i + 1 < G.mates.length; i += 2) { const x = X(G.mates[i]), y = Y(G.mates[i + 1]); ctx.moveTo(x + dot * 2, y); ctx.arc(x, y, dot * 2, 0, Math.PI * 2); }
       ctx.fill();
     }
-    const me = G && G.self;
     if (me && me.alive) {
-      G.sample(me, now);
+      // View Box: the part of the world on your screen
+      const vp = G.viewport, cam = G.camera;
+      if (cfg.mapViewBox && vp && cam && vp.scale > 0) {
+        const hw = vp.width / 2 / vp.scale, hh = vp.height / 2 / vp.scale;
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 1.5;
+        ctx.strokeRect(X(cam.x - hw), Y(cam.y - hh), hw * 2 * k, hh * 2 * k);
+      }
       ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2f2f2f'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(me.x * k, me.y * k, dot * 2.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(X(me.x), Y(me.y), dot * 2.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
-    // title
     ctx.font = Math.round(Math.max(12, s / 34)) + 'px ' + FONT;
-    ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round'; ctx.miterLimit = 2;
+    ctx.lineJoin = 'round'; ctx.miterLimit = 2;
+    // grid labels: columns A-H along the top, rows 1-8 down the left (whole-map squares)
+    if (cfg.mapGridLabels) {
+      ctx.font = Math.round(Math.max(10, s / 48)) + 'px ' + FONT;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.strokeStyle = '#2f2f2f'; ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      for (let i = 0; i < 8; i++) {
+        const cx = X((i + 0.5) * MAP / 8), cy = Y((i + 0.5) * MAP / 8);
+        if (cx > 8 && cx < s - 8) { const t = 'ABCDEFGH'[i]; ctx.strokeText(t, cx, s - 12); ctx.fillText(t, cx, s - 12); }
+        if (cy > 28 && cy < s - 8) { const t = String(i + 1); ctx.strokeText(t, s - 12, cy); ctx.fillText(t, s - 12, cy); }
+      }
+      ctx.font = Math.round(Math.max(12, s / 34)) + 'px ' + FONT;
+    }
+    // title (+ zoom)
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.lineWidth = 3; ctx.strokeStyle = '#2f2f2f';
-    const title = 'MAP';
+    const title = 'MAP' + (zoom > 1 ? ' · ' + zoom + 'x' : '');
     ctx.strokeText(title, 10, 8); ctx.fillStyle = '#fff'; ctx.fillText(title, 10, 8);
+    // Legend: how many of each building of yours (the server's own counts)
+    if (cfg.mapLegend && G && G.itemCounts) {
+      const rows = [];
+      for (const g of GROUPS) { const n = G.itemCounts[g[0]] || 0; if (n > 0 && !hidden(cfg.mapBuildHide, g[1])) rows.push([g[2], n, g[4]]); }
+      if (rows.length) {
+        const fs = Math.round(Math.max(10, s / 52)), lh = fs + 5, pw = fs * 9, ph = rows.length * lh + 8;
+        ctx.font = fs + 'px ' + FONT;
+        ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(8, s - ph - 8, pw, ph);
+        rows.forEach(([name, n, col], i) => {
+          const y = s - ph - 4 + i * lh;
+          ctx.fillStyle = col; ctx.fillRect(14, y + 3, fs - 4, fs - 4);
+          ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(name, 14 + fs, y);
+          ctx.textAlign = 'right'; ctx.fillText(String(n), 8 + pw - 6, y);
+        });
+      }
+    }
     ctx.restore();
   }
 

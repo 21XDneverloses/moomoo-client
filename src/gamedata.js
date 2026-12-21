@@ -44,7 +44,42 @@ module.exports = function gameDataPage(initial) {
     // dmgStyle() how a number looks now, so the settings apply the same way.
     const dmgDur = () => { const d = Number(cfg.dmgDuration); return (Number.isFinite(d) ? Math.max(0.3, Math.min(2, d)) : 0.5) * 1000; };
     const DMG_TIERS = [[70, '#ff4a4a'], [40, '#ff9a3c'], [20, '#ffd84a']];
-    const dmgStyleOut = { size: 0, rise: 0, color: '', outline: true, bold: false };
+    const dmgStyleOut = { size: 0, rise: 0, color: '', outline: true, bold: false, dx: 0, alpha: 1, rot: 0, text: '' };
+    const num = (v, d, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+    const lerp = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
+    const easeOut = (t) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
+    // Effect (1.0.58): how a number moves over its life (p = 0 new .. 1 gone).
+    // Each returns a size factor (1 = the normal curve), sideways / vertical
+    // offsets in world units (y down), a turn and an alpha; t.seed (0..1, set
+    // when the number is made) gives each number its own side and spread.
+    function dmgEffect(name, t, p, age) {
+      const side = t.seed < 0.5 ? -1 : 1, e = { k: 1, dx: 0, dy: 0, rot: 0, a: 1, rise: true };
+      switch (name) {
+        case 'pop':      // jumps in big, settles, then floats up
+          e.k = p < 0.12 ? lerp(0.35, 1.55, p / 0.12) : p < 0.26 ? lerp(1.55, 1, (p - 0.12) / 0.14) : 1; break;
+        case 'bounce': { // hops to one side and bounces twice on landing
+          e.rise = false; e.dx = side * (30 + 40 * t.seed2) * easeOut(p);
+          const h = 70, q = p < 0.55 ? p / 0.55 : p < 0.8 ? (p - 0.55) / 0.25 : (p - 0.8) / 0.2, hh = p < 0.55 ? h : p < 0.8 ? h * 0.35 : h * 0.12;
+          e.dy = -4 * hh * q * (1 - q); break;
+        }
+        case 'fall':     // a small hop, then drops with gravity
+          e.rise = false; e.dx = side * 25 * t.seed2 * p; e.dy = -55 * p + 190 * p * p; e.rot = side * 0.5 * p; break;
+        case 'shake':    // stays put and shakes, calming down
+          e.rise = false; e.dx = Math.sin(age * 0.09 + t.seed * 6) * 9 * (1 - p); e.dy = Math.cos(age * 0.11) * 3 * (1 - p); break;
+        case 'slam':     // starts huge, slams down to size, small rise
+          e.k = p < 0.14 ? lerp(2.4, 0.95, easeOut(p / 0.14)) : p < 0.22 ? lerp(0.95, 1.05, (p - 0.14) / 0.08) : 1.05; e.a = p < 0.14 ? lerp(0.35, 1, p / 0.14) : 1; break;
+        case 'spin':     // spins once while it rises
+          e.rot = side * (1 - easeOut(Math.min(1, p * 2))) * Math.PI * 2; break;
+        case 'zoom':     // grows and fades away
+          e.k = lerp(0.6, 1.7, easeOut(p)); e.a = 1 - p * p; e.rise = false; e.dy = -20 * p; break;
+        case 'wave':     // weaves left and right while rising
+          e.dx = Math.sin(p * Math.PI * 3 + t.seed * 6) * 16; break;
+        case 'still':    // no movement at all
+          e.rise = false; break;
+        default: break;  // 'float': the game's own rise
+      }
+      return e;
+    }
     function dmgStyle(t, now) {
       const dur = dmgDur(), age = now - t.at;
       if (age < 0 || age > dur) return null;
@@ -52,15 +87,25 @@ module.exports = function gameDataPage(initial) {
       if (t.taken && !cfg.dmgTaken) return null;
       const k = Math.max(0.5, Math.min(2, (Number(cfg.dmgSize) || 100) / 100));
       const rise = Number.isFinite(Number(cfg.dmgRise)) ? Number(cfg.dmgRise) : 1;
-      const o = dmgStyleOut;
-      o.size = (age < 25 / 0.7 ? 50 + 0.7 * age : Math.max(50, 100 - 0.7 * age)) * k;
-      o.rise = 0.18 * age * (500 / dur) * rise;   // the same total height whatever the duration
+      const o = dmgStyleOut, p = age / dur;
+      if (t.seed == null) { t.seed = Math.random(); t.seed2 = Math.random(); }
+      const fx = dmgEffect(cfg.dmgEffect || 'float', t, p, age);
+      // Big Hits: hits at or over the threshold are drawn bigger
+      const crit = !t.heal && num(cfg.dmgCrit, 0, 0, 500) > 0 && t.value >= num(cfg.dmgCrit, 0, 0, 500) ? num(cfg.dmgCritSize, 140, 100, 300) / 100 : 1;
+      o.size = (age < 25 / 0.7 ? 50 + 0.7 * age : Math.max(50, 100 - 0.7 * age)) * k * fx.k * crit;
+      o.rise = (fx.rise ? 0.18 * age * (500 / dur) * rise : 0) - fx.dy * Math.max(rise, 0.25);   // the same total height whatever the duration
+      const spread = num(cfg.dmgSpread, 0, 0, 80);
+      o.dx = fx.dx + (spread ? (t.seed2 * 2 - 1) * spread : 0);
+      o.rot = fx.rot;
+      o.alpha = fx.a * (cfg.dmgFade ? (p < 0.55 ? 1 : Math.max(0, 1 - (p - 0.55) / 0.45)) : 1);
       if (t.taken) o.color = cfg.dmgTakenColor || '#ff5252';
       else if (t.heal) o.color = cfg.dmgHealColor || '#8ecc51';
+      else if (crit > 1 && /^#[0-9a-f]{6}$/i.test(cfg.dmgCritColor || '')) o.color = cfg.dmgCritColor;
       else if (cfg.dmgColorMode === 'size') { o.color = cfg.dmgColor || '#ffffff'; for (const [min, c] of DMG_TIERS) if (t.value >= min) { o.color = c; break; } }
       else o.color = cfg.dmgColor || '#ffffff';
       o.outline = cfg.dmgOutline !== false;
       o.bold = !!cfg.dmgBold;
+      o.text = (cfg.dmgPrefix === 'sign' ? (t.heal ? '+' : '-') : '') + t.value + (crit > 1 && cfg.dmgCritMark ? '!' : '');
       return o;
     }
     window.__mmcDmgStyle = dmgStyle;
@@ -78,7 +123,7 @@ module.exports = function gameDataPage(initial) {
           return;
         }
       }
-      floating.push({ x, y, value, heal, taken, at: now });
+      floating.push({ x, y, value, heal, taken, at: now, seed: Math.random(), seed2: Math.random() });
     }
     const speeds = [300, 400, 400, 300, 300, 700, 300, 100, 400, 600, 400, 700, 700, 230, 700, 1500];
     // ---- 1.0.26: what the HUD modules read (hudmods.js), all from incoming messages ----
@@ -215,6 +260,9 @@ module.exports = function gameDataPage(initial) {
           // quick swap show the dot as reloaded).
           Object.assign(entity, { buildIndex: b[i + 1], weaponIndex: b[i + 2], weaponVariant: b[i + 3], team: b[i + 4], skinIndex: b[i + 6] });
           if (entity === player) { selfTeam = entity.team; anchorXp(entity.weaponIndex, entity.weaponVariant); }
+          // others' weapons are only known from what they hold (and shots / swings):
+          // the one in hand goes in its slot (primary < 9, secondary 9+), for enemy reload bars
+          else if (entity.buildIndex < 0 && Number.isInteger(entity.weaponIndex) && speeds[entity.weaponIndex]) entity.weapons[entity.weaponIndex < 9 ? 0 : 1] = entity.weaponIndex;
         }
         for (const sid of args[2] || []) { const entity = players.get(sid); if (entity) entity.visible = false; }
       } else if (kind === 'health') {
@@ -302,6 +350,7 @@ module.exports = function gameDataPage(initial) {
       if (now - (entity.setAt[weapon] || -1e9) < 120) return;
       entity.setAt[weapon] = now;
       entity.reloads[weapon] = speeds[weapon] * (entity.skinIndex === 20 ? SAMURAI : 1);
+      (entity.reloadMax || (entity.reloadMax = {}))[weapon] = entity.reloads[weapon];   // full length, for reload bars
       if (!entity.weapons.includes(weapon)) entity.weapons[weapon < 9 ? 0 : 1] = weapon;
     }
     // projectileAdd(x, y, dir, range left, speed, type, layer, sid): the shot
@@ -659,8 +708,12 @@ module.exports = function gameDataPage(initial) {
       labelsEnd();
       if (!fx && cfg.damageNumbers) for (const text of floating) {
         const st = dmgStyle(text, now); if (!st) continue;
-        const pos = project(text.x, text.y - st.rise);
-        drawText(text.value, pos.x, pos.y, st.size * scale, st.color, st.outline ? 10 * scale : 0, st.bold);
+        const pos = project(text.x + st.dx, text.y - st.rise);
+        if (st.alpha <= 0) continue;
+        ctx.save(); ctx.globalAlpha = st.alpha;
+        if (st.rot) { ctx.translate(pos.x, pos.y); ctx.rotate(st.rot); ctx.translate(-pos.x, -pos.y); }
+        drawText(st.text, pos.x, pos.y, st.size * scale, st.color, st.outline ? 10 * scale : 0, st.bold);
+        ctx.restore();
       }
       while (floating.length && now - floating[0].at > dmgDur()) floating.shift();
     }
@@ -688,6 +741,15 @@ module.exports = function gameDataPage(initial) {
         const held = weapon === entity.weaponIndex && entity.buildIndex < 0;
         return Math.max(0, (entity.reloads[weapon] || 0) - (held ? Math.max(0, now - entity.reloadAt) : 0));
       },
+      // 0 = just used, 1 = ready (reload bars)
+      reloadFrac(entity, weapon, now) {
+        if (!entity || weapon == null) return 1;
+        const left = this.reloadLeft(entity, weapon, now);
+        if (left <= 0) return 1;
+        const max = (entity.reloadMax && entity.reloadMax[weapon]) || speeds[weapon] || left;
+        return Math.max(0, Math.min(1, 1 - left / max));
+      },
+      reloadSpeed: (weapon) => speeds[weapon] || 0,
     };
     const controller = {
       get status() { return { installed: !stopped, packets, players: players.size, hasPlayer: !!player, errors }; },
