@@ -705,16 +705,16 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
     w.__mmcRel = false;
     w.__mmcTurretDot = () => ({ f: 1, worn: true, color: '#f0932b' });
     global.performance = performance;
-    w.__mmcDotsDraw(A, (x, y, r) => circles.push([x, y, r, A.fillStyle]), { sid: 1 }, 100, 200);
+    w.__mmcDotsDraw(A, (x, y, r) => circles.push([x, y, r, A.fillStyle]), { sid: 1, isPlayer: true }, 100, 200);
     ok(circles.length === 1 && circles[0][0] === 136 && circles[0][3] === '#f0932b', 'Circle style: a third dot beside the reload dots, coloured when ready (even with Reload Dots off)');
     // and with the game's renderer (no beginPath / arc / fill): only its circle function is used
     const strictA = { globalAlpha: 1, strokeStyle: '', fillStyle: '', lineWidth: 1 };
     w.__mmcTurretDot = () => ({ f: 0.5, worn: true, color: '#f0932b' }); circles.length = 0;
     let dotErr = null;
-    try { w.__mmcDotsDraw(strictA, (x, y, r, c, noStroke) => circles.push([x, y, r, noStroke]), { sid: 1 }, 100, 200); } catch (e) { dotErr = e.message; }
+    try { w.__mmcDotsDraw(strictA, (x, y, r, c, noStroke) => circles.push([x, y, r, noStroke]), { sid: 1, isPlayer: true }, 100, 200); } catch (e) { dotErr = e.message; }
     ok(!dotErr && circles.length === 2 && circles[1][2] === 2 && circles[1][3] === true && strictA.globalAlpha === 1, 'turret circle recharging: dark dot + growing coloured centre, game renderer only (' + dotErr + ')');
     w.__mmcTurretDot = () => null; circles.length = 0;
-    w.__mmcDotsDraw(A, (x, y, r) => circles.push([x, y, r]), { sid: 1 }, 100, 200);
+    w.__mmcDotsDraw(A, (x, y, r) => circles.push([x, y, r]), { sid: 1, isPlayer: true }, 100, 200);
     ok(circles.length === 0, 'no turret circle when the hook says no');
     ok(w.__mmcSpin({ name: 'power mill' }) === 2.5 && w.__mmcSpin({ name: 'spinning spikes' }) === 1, 'windmills 2.5x, spikes switch off -> 1x');
     const reused = { name: 'spinning spikes' }; w.__mmcSpinCfg.spinSpikes = true; w.__mmcSpin(reused); reused.name = 'windmill';
