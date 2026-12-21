@@ -36,6 +36,14 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   let escOpen = false;
   let menuKey = (launchCfg && launchCfg.menuKey) || 'ShiftRight';   // opens / closes the mod menu
   let binding = null;   // the Menu Key button while it waits for a key
+  // Stop waiting for a key (menu closed, card closed, tab changed, a click elsewhere).
+  function stopBinding() {
+    if (!binding) return;
+    const b = binding;
+    binding = null;
+    if (b.paint) b.paint();
+    for (const c of bindChips) c.paint();
+  }
   // Toggle keybinds: any live on / off setting (or a module card) can get a
   // key of its own in its options. None by default. Saved as keybinds
   // { settingKey | 'card.<id>': KeyboardEvent.code }.
@@ -360,14 +368,18 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     ipcRenderer.send('mmc:set', key, value);
   }
 
+  // Did the game's script get the hook for this live switch? (bundle-patch.js;
+  // false only if the game was updated and the code it looks for moved)
+  const hooked = (name) => { try { const a = ipcRenderer.sendSync('mmc:patched'); return !a || !!a[name]; } catch (e) { return true; } };
+
   // ---- "needs a reload / restart" note in the footer ----
   let pending = null;   // 'reload' | 'restart'
   function needs(kind) {
     if (pending === 'restart') return;
     pending = kind;
     if (!ui) return;
-    ui.pendText.textContent = kind === 'restart' ? 'Some changes apply after a restart.' : 'Some changes apply after a reload.';
-    ui.pendBtn.textContent = kind === 'restart' ? 'Restart' : 'Reload';
+    ui.pendText.textContent = kind === 'restart' ? 'A change you made works after the app restarts.' : 'A change you made works after the game reloads' + (inMatch ? ' (you leave this match).' : '.');
+    ui.pendBtn.textContent = kind === 'restart' ? 'Restart Now' : 'Reload Now';
     ui.pend.classList.add('show');
   }
 
@@ -887,9 +899,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Strength', '', slider('reflectionStrength', 0, 1, 0.05, (v) => Math.round(v * 100) + '%')),
         row('Speed', '', slider('reflectionSpeed', 0, 3, 0.1, (v) => v.toFixed(1) + '×'))] },
     { id: 'blur', name: 'Motion Blur', icon: 'blur', cats: ['visual'], desc: 'Moving and spinning things are smeared along their movement (the MoomooVisuals blur).',
-      key: 'motionBlur', apply: 'restart',
+      key: 'motionBlur',
       options: () => [
-        el('div', { class: 'info' }, 'Each moving sprite is blurred by how far it moved since the last frame, inside the game\'s own renderer, so there is no added delay. Switching it on applies after a restart (it rewrites the game\'s script as it loads, like the other in-canvas options); everything below applies live. F1 hides it.'),
+        el('div', { class: 'info' }, 'Each moving sprite is blurred by how far it moved since the last frame, inside the game\'s own renderer, so there is no added delay. Everything here, the switch too, applies right away. F1 hides it.'),
+        hooked('motion') ? '' : el('div', { class: 'info', style: 'color:#ffb74d' }, 'This version of the game could not be hooked for Motion Blur, so it does nothing right now. The rest of the client works as usual.'),
         row('Strength', 'How long the smear is for the same speed. 10 = the MoomooVisuals default.', slider('motionBlurAmount', 1, 30, 1)),
         row('Quality', 'Samples per pixel: Low 3, Balanced 5, High 9. Higher is smoother and costs more GPU time.',
           choice('motionBlurQuality', [['low', 'Low'], ['balanced', 'Balanced'], ['high', 'High']])),
@@ -954,7 +967,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     { id: 'zoom', name: 'Zoom', icon: 'zoom', cats: ['visual'], desc: 'Bigger or smaller menus, chat, shop and overlays.',
       value: () => (state.zoom || 100) + '%',
       options: () => [
-        row('Zoom', 'Like the browser\'s zoom; you still see the same part of the map. Cmd/Ctrl + / − / 0 work too. For the sharpest picture after a change, reload.', zoomControl()),
+        row('Zoom', 'Like the browser\'s zoom; you still see the same part of the map. Cmd/Ctrl + / − / 0 work too. Applies right away.', zoomControl()),
         row('Zoom Hotkeys', 'Zoom in and out with one key, no Cmd/Ctrl. Does nothing while you type in chat.', toggle('zoomKeys')),
         row('Zoom In Key', 'Click, then press a key (Escape cancels).', keyPick('zoomInKey', 'Equal')),
         row('Zoom Out Key', 'Click, then press a key (Escape cancels).', keyPick('zoomOutKey', 'Minus'))] },
@@ -968,7 +981,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Unfocused Cap', 'While another app or window has the focus (you are not playing). Saves CPU and battery. Off = keep the normal cap.', bgCapSelect('bgCap')),
         row('Minimized Cap', 'While the game window is minimized or hidden. Off = keep the normal cap.', bgCapSelect('hiddenCap')),
         row('CPU Saver', 'Rests between frames instead of drawing thousands of empty frames a second: the same FPS with far less CPU. Off = the old behaviour.', toggle('cpuSaver')),
-        row('Direct to Screen', 'Sends the game\'s picture straight to the screen, skipping the browser\'s combining step: less CPU per frame. May cause tearing. Restart to apply.', toggle('directToScreen', 'restart'), true),
+        row('Direct to Screen', 'Sends the game\'s picture straight to the screen, skipping the browser\'s combining step: less CPU per frame. May cause tearing. Applies after a reload (the button at the bottom of this menu).', toggle('directToScreen', 'reload'), true),
         row('FPS Unlock', 'Lifts the browser engine\'s 60 Hz / screen-refresh limit. Off = normal browser frame rate. Restart to apply.', toggle('fpsUnlock', 'restart'), true),
         row('FPS In Title Bar', '', toggle('showFps'))] },
     { id: 'gpu-budget', name: 'GPU Budget', icon: 'gauge', cats: ['performance'], desc: 'How much of your graphics card No Limit may use.',
@@ -1124,6 +1137,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     ui.optPane.classList.add('on');
   }
   function closeOptions() {
+    stopBinding();
     openMod = null;
     if (!ui) return;
     ui.optBar = null;
@@ -1160,6 +1174,18 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     return el('div', { style: 'display:flex;gap:6px;align-items:center;width:100%' }, b, reset);
   }
   const keyBinders = [];
+  // The Menu Key can't be a key the game needs (W would stop you moving up) or a zoom key.
+  function menuKeyRefused(b, code) {
+    const g = gameKeyUse(code);
+    const c = state || launchCfg || {};
+    const zoom = c.zoomKeys !== false && (code === (c.zoomInKey || 'Equal') || code === (c.zoomOutKey || 'Minus'));
+    if (!g && !zoom) return false;
+    b.textContent = 'IN USE';
+    b.title = keyName(code) + ' is ' + (g ? 'the game\'s ' + g + ' key' : 'a Zoom key') + '. Pick another key.';
+    flashBind(b.title, false);
+    setTimeout(() => { b.title = ''; b.paint(); }, 1600);
+    return true;
+  }
   // The same, for another key setting (Expanded Map hotkey).
   function keyPick(key, def) {
     const b = el('button', { class: 'tog keybind' });
@@ -1175,9 +1201,34 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   const curBinds = () => { const k = (state || launchCfg || {}).keybinds; return k && typeof k === 'object' ? k : {}; };
   // Keys the client already uses for something else: the menu key and the
   // zoom keys are checked first, so a toggle bound to them would never fire.
+  // Keys the game itself uses (its key binds, saved by the game in moo_keybinds,
+  // else its defaults; plus Enter = chat and the arrow keys = moving).
+  const GAME_KEYS = { moveUp: [87, 'Move Up'], moveLeft: [65, 'Move Left'], moveDown: [83, 'Move Down'], moveRight: [68, 'Move Right'],
+    attack: [32, 'Attack'], autoGather: [69, 'Auto Attack'], food: [81, 'Quick Food'], lockDir: [88, 'Lock Rotation'], mapPing: [82, 'Ping Minimap'],
+    mapMarker: [67, 'Map Marker'], menu_store: [66, 'Shop'], menu_tribe: [84, 'Tribes'] };
+  for (let i = 0; i < 9; i++) GAME_KEYS['slot' + i] = [49 + i, 'Item ' + (i + 1)];
+  function codeToKeyCode(code) {
+    let m;
+    if ((m = /^Key([A-Z])$/.exec(code))) return m[1].charCodeAt(0);
+    if ((m = /^Digit(\d)$/.exec(code))) return 48 + Number(m[1]);
+    return { Space: 32, Enter: 13, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }[code] || 0;
+  }
+  function gameKeyUse(code) {
+    const kc = codeToKeyCode(code);
+    if (!kc) return '';
+    if (kc === 13) return 'chat';
+    if (kc >= 37 && kc <= 40) return 'moving';
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem('moo_keybinds') || '{}') || {}; } catch (e) { saved = {}; }
+    for (const [id, [def, label]] of Object.entries(GAME_KEYS)) if ((typeof saved[id] === 'number' ? saved[id] : def) === kc) return label;
+    for (const [id, v] of Object.entries(saved)) if (v === kc && !GAME_KEYS[id]) return 'a game key bind';
+    return '';
+  }
   function keyTaken(code) {
     const c = state || launchCfg || {};
     if (code === menuKey) return 'the Menu Key';
+    const g = gameKeyUse(code);
+    if (g) return 'the game\'s ' + g + ' key';
     if (c.zoomKeys !== false && (code === (c.zoomInKey || 'Equal') || code === (c.zoomOutKey || 'Minus'))) return 'a Zoom key';
     return '';
   }
@@ -1202,7 +1253,11 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     b.paint = paint;
     b.onKey = (code) => {
       const taken = keyTaken(code);
-      if (taken) { note = 'IN USE'; b.title = keyName(code) + ' is ' + taken + '.'; paint(); setTimeout(() => { note = ''; paint(); }, 1500); return; }
+      if (taken) {
+        note = 'IN USE'; b.title = keyName(code) + ' is ' + taken + '.'; paint(); setTimeout(() => { note = ''; paint(); }, 1500);
+        flashBind(keyName(code) + ' is ' + taken + ': pick another key', false);
+        return;
+      }
       setBind(id, code);
     };
     b.onClear = () => setBind(id, null);
@@ -1400,7 +1455,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         section('MOD MENU',
           row('Menu Key', 'Opens and closes this menu. Click, then press any key (Escape cancels). Not used while you type in chat or a text box. ' + (isMac ? '⌘,' : 'Ctrl+,') + ' and Escape still work too.', keyBinder())),
         section('DISPLAY',
-          row('Render Scaling', '100 = your screen\'s full resolution. Applies after a reload (the game sets it when the page loads).', slider('renderPct', 25, 100, 5, String, () => needs('reload')), true),
+          row('Render Scaling', '100 = your screen\'s full resolution. Lower = blurrier but lighter for your graphics card. Applies right away.', slider('renderPct', 25, 100, 5, (v) => v + '%', () => { if (!hooked('native')) needs('reload'); })),
           row('Grid', 'The game\'s map grid (the same switch as the Map Grid card). Applies right away.',
             el('div', { class: 'slotbar', style: 'width:100%' }, el('slot', { name: 'gb-' + GRID_ROW.id })))),
         section('THEME',
@@ -1430,8 +1485,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           row('Discord status', 'Shows \'Playing MooMoo Client\' on your Discord profile, and whether you\'re in the menu or a match. Does nothing if Discord isn\'t open.', toggle('discordPresence')),
           updatesRow),
         section('EXPERIMENTAL',
-          row('Skip Redraws When Idle', 'The game\'s loop skips drawing a frame while nothing has changed (no input, no server message for 0.3 s), for at most 0.1 s at a time. Rewrites the game\'s script as it loads. Restart to apply.', toggle('skipIdle', 'restart'), true),
-          row('Smooth Over Server Pauses', 'Other players and mobs glide between server updates over 0.26 s instead of 0.17 s, and keep gliding longer when an update is late. Only covers short pauses. Restart to apply.', toggle('smoothNet', 'restart'), true)),
+          row('Skip Redraws When Idle', 'The game\'s loop skips drawing a frame while nothing has changed (no input, no server message for 0.3 s), for at most 0.1 s at a time. Applies right away.', toggle('skipIdle')),
+          row('Smooth Over Server Pauses', 'Other players and mobs glide between server updates over 0.26 s instead of 0.17 s, and keep gliding longer when an update is late. Only covers short pauses. Applies right away.', toggle('smoothNet'))),
         section('TROUBLESHOOTING',
           el('div', { class: 'info' }, 'Turn these off one at a time to find what causes a problem. Plain Mode overrides all of them.'),
           row('Plain Mode', 'Plays exactly like the browser: no FPS unlock, no frame pacing, no resolution change, no map visuals or mods, no lighter UI, no ad blocker, no network monitor, no in-canvas labels. Escape still opens the client menu, with Switch to Client Mode. Restart to apply.', toggle('plainMode', 'restart'), true),
@@ -1616,6 +1671,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
 
     host = el('div', { id: 'mmc-settings-host' });
     root = host.attachShadow({ mode: 'closed' });
+    // a click anywhere but the key button that is waiting for a key stops the wait
+    root.addEventListener('mousedown', (e) => { if (binding && !e.composedPath().includes(binding)) stopBinding(); }, true);
     const toastText = el('span', {});
     const toastBtn = el('button', { class: 'btn primary', onclick: () => ipcRenderer.send('mmc:update-install') }, 'Restart');
     const toast = el('div', { class: 'toast' }, toastText, toastBtn,
@@ -1655,6 +1712,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     if (zoomCtl) zoomCtl.paint();
     panelOpen = true;
     ui.backdrop.classList.add('open');
+    host.setAttribute('data-open', '');
     showTab(tab || ui.tab || 'mods');
     repaintCards();
     releaseInput();
@@ -1665,15 +1723,22 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     for (const b of ui.esc.querySelectorAll('[data-match]')) b.style.display = inMatch ? '' : 'none';
     escOpen = true;
     ui.escBackdrop.classList.add('open');
+    host.setAttribute('data-open', '');
     releaseInput();
   }
   function closeEsc() {
     escOpen = false;
+    if (host && !panelOpen) host.removeAttribute('data-open');
     if (ui) { ui.escBackdrop.classList.remove('open'); ui.esc.classList.remove('asking'); }
   }
   function closeAll() {
     panelOpen = false;
+    stopBinding();
     if (ui) ui.backdrop.classList.remove('open');
+    // nothing in the closed menu keeps the keyboard (a focused slider or box
+    // there would take the arrow keys, or count as typing)
+    try { const a = root && root.activeElement; if (a && a.blur) a.blur(); } catch (e) { /* ignore */ }
+    if (host) host.removeAttribute('data-open');
     closeEsc();
     unmountGame();
     linksHome();
@@ -1742,10 +1807,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
 
   // Would Escape mean something to the game right now? Then leave it alone.
   function gameWantsEscape(e) {
-    const t = e.target;
-    if (t && t.closest && t.closest('input,textarea,select,[contenteditable="true"]')) return true;
-    const a = document.activeElement;
-    if (a && a.closest && a.closest('input,textarea,select,[contenteditable="true"]')) return true;
+    if (isTextBox(e.target) || isTextBox(document.activeElement)) return true;
     return ['chatHolder', 'storeMenu', 'allianceMenu', 'settingsPopup'].some(isShown);
   }
 
@@ -1776,17 +1838,30 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       ' active=' + (a ? a.tagName + (a.id ? '#' + a.id : '') : '-') + (r ? ' shadow=' + r.tagName : '') +
       ' hidden=' + (document.hidden ? 1 : 0) + ' trusted=' + (e.isTrusted ? 1 : 0));
   }
+  // Typing = a box that takes text, by the game's own rule: a text area, a
+  // drop-down, an editable element, or an input that is not a checkbox,
+  // radio, button, slider, colour or file picker. (Before 1.0.56 any focused
+  // input counted: after clicking a card that is one of the game's own
+  // checkboxes, or a slider, the Menu Key, toggle keys and zoom keys stopped
+  // working until something else was clicked.)
+  const NOT_TEXT = { checkbox: 1, radio: 1, button: 1, submit: 1, reset: 1, range: 1, color: 1, file: 1, image: 1 };
+  function isTextBox(n) {
+    if (!n || !n.tagName) return false;
+    if (n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.isContentEditable) return true;
+    return n.tagName === 'INPUT' && !NOT_TEXT[(n.type || 'text').toLowerCase()];
+  }
   function typingIn(e) {
     const t = (e.composedPath && e.composedPath()[0]) || e.target;
-    if (t && t.closest && t.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]')) return true;
-    const a = document.activeElement;
-    if (a && a.closest && a.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]')) return true;
+    if (isTextBox(t)) return true;
+    if (isTextBox(document.activeElement)) return true;
     // the menu's own text boxes (search, profile names) are inside its closed shadow root
-    const r = root && root.activeElement;
-    return !!(r && r.closest && r.closest('input,textarea'));
+    return isTextBox(root && root.activeElement);
   }
 
   window.addEventListener('keydown', (e) => {
+    // A key button left waiting when the menu closed never takes a key from
+    // the game (it used to grab your next key, even the Menu Key).
+    if (binding && !panelOpen) { const b = binding; binding = null; b.paint(); for (const c of bindChips) c.paint(); }
     // Recording a new Menu Key: the next key press is it (Escape cancels).
     if (binding) {
       e.preventDefault();
@@ -1795,7 +1870,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       const b = binding;
       binding = null;
       if (b.onClear && (e.code === 'Backspace' || e.code === 'Delete')) b.onClear();
-      else if (e.code !== 'Escape' && /^[A-Za-z0-9]{1,24}$/.test(e.code)) { if (b.onKey) b.onKey(e.code); else setMenuKey(e.code); }
+      else if (e.code !== 'Escape' && /^[A-Za-z0-9]{1,24}$/.test(e.code)) { if (b.onKey) b.onKey(e.code); else if (!menuKeyRefused(b, e.code)) setMenuKey(e.code); }
       else b.paint();
       if (b.classList.contains('kb')) for (const c of bindChips) c.paint();
       return;
@@ -1891,6 +1966,27 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     }
     if ((panelOpen && !gs) || escOpen) e.stopImmediatePropagation();
   }, true);
+  // Toggle keys (and a Menu Key) that landed on a key the game needs: before
+  // 1.0.56 a "+ KEY" button left waiting grabbed the next key you pressed, so
+  // W, a number key or Space could end up switching a setting instead of
+  // moving you. Those are cleared once the game's key binds can be read.
+  setTimeout(function cleanBinds() {
+    if (PLAIN) return;
+    const binds = curBinds(), keep = {};
+    let dropped = [];
+    const vital = /^(Move |Attack|Auto Attack|Quick Food|Item \d|chat|moving)/;   // only keys you can't play without
+    for (const [id, code] of Object.entries(binds)) { if (vital.test(gameKeyUse(code))) dropped.push(keyName(code)); else keep[id] = code; }
+    if (dropped.length) {
+      if (!state) state = ipcRenderer.sendSync('mmc:settings');
+      set('keybinds', keep);
+      ipcRenderer.send('mmc:diag', 'keybinds cleared on game keys: ' + dropped.join(' '));
+    }
+    if (vital.test(gameKeyUse(menuKey))) {
+      if (!state) state = ipcRenderer.sendSync('mmc:settings');
+      ipcRenderer.send('mmc:diag', 'menu key ' + menuKey + ' was a game key, back to Right Shift');
+      setMenuKey('ShiftRight');
+    }
+  }, 4000);
   // A click (Shift + click selects text) or leaving the window cancels a Menu Key tap.
   window.addEventListener('mousedown', () => { menuTap = false; }, true);
   window.addEventListener('blur', () => { menuTap = false; menuDown = false; });

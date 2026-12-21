@@ -164,7 +164,8 @@ module.exports = function keystrokesPage(initial) {
 
   const opts = { capture: true, passive: true };
   const editing = () => !!window[Symbol.for('mmc.hudEdit')];
-  const typing = (t) => !!(t && t.closest && t.closest('input,textarea,[contenteditable=true]'));
+  // a box that takes text (the game's rule: not a checkbox, slider, button, colour or file input)
+  const typing = (n) => !!n && !!n.tagName && (n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.isContentEditable || (n.tagName === 'INPUT' && !{ checkbox: 1, radio: 1, button: 1, submit: 1, reset: 1, range: 1, color: 1, file: 1, image: 1 }[(n.type || 'text').toLowerCase()]));
   // The browser can lose a key release (Cmd+key on a Mac never sends the
   // letter's keyup; Alt-Tab, menus and the context menu swallow others), which
   // left keys lit forever. Every event carries the real modifier state, so a

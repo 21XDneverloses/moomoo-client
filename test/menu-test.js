@@ -16,11 +16,15 @@ module.exports = function menuTest(getWin, app) {
   (async () => {
     await wait(Number(process.env.MMC_MENU_WAIT) || 9000);
     const win = getWin(), wc = win.webContents;
+    // page errors (console errors and uncaught exceptions) for the whole run
+    res.pageErrors = [];
+    wc.on('console-message', (e) => { const lvl = e.level; if (lvl === 'error' || lvl === 3) res.pageErrors.push(String(e.message).slice(0, 300)); });
     for (const st of steps) {
       try {
         if (st.wait) await wait(st.wait);
         if (st.js) { const v = await wc.executeJavaScript(st.js); if (st.as) res[st.as] = v; }
         if (st.send) wc.send(st.send, ...(st.args || []));
+        if (st.set) { for (const [k, v] of st.set) { require('electron').ipcMain.emit('mmc:set', { sender: wc }, k, v); await wait(st.gap || 60); } }
         if (st.move) wc.sendInputEvent({ type: 'mouseMove', x: st.move[0], y: st.move[1] });
         if (st.clickSel) {   // click the middle of the first element matching a selector
           const r = await wc.executeJavaScript(`(() => { const n = document.querySelector(${JSON.stringify(st.clickSel)}); if (!n) return null; const b = n.getBoundingClientRect(); return [Math.round(b.left + b.width / 2), Math.round(b.top + b.height / 2)]; })()`);
@@ -39,6 +43,14 @@ module.exports = function menuTest(getWin, app) {
           const k = st.cdpKey; const base = { code: k.code, key: k.key || k.code, windowsVirtualKeyCode: k.vk || 0, location: k.location || 0, modifiers: k.modifiers || 0 };
           await d.sendCommand('Input.dispatchKeyEvent', Object.assign({ type: 'rawKeyDown' }, base)); await wait(30);
           await d.sendCommand('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, base)); await wait(250);
+        }
+        if (st.cdpSeq) {   // raw key events in order: [type, code, key, vk, location, autoRepeat], with 40 ms between
+          const d = wc.debugger; if (!d.isAttached()) d.attach('1.3');
+          for (const [type, code, key, vk, location, rep] of st.cdpSeq) {
+            await d.sendCommand('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: vk || 0, location: location || 0, autoRepeat: !!rep, text: type === 'keyDown' && key.length === 1 ? key : undefined });
+            await wait(40);
+          }
+          await wait(200);
         }
         if (st.win) { for (const a of [].concat(st.win)) { if (a === 'size') win.setSize(800, 600); else if (a === 'big') win.setSize(1280, 900); else win[a](); await wait(600); } }
         if (st.ghost) {   // Right Shift down, a second keydown WITHOUT repeat (the Windows ghost), then up

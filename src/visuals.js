@@ -415,12 +415,14 @@ module.exports = function visualsPage(initial) {
     onCfg((k) => { if (k === 'customMenu') apply(); });
   }
 
+  // a box that takes text (the game's rule: not a checkbox, slider, button, colour or file input)
+  const textBox = (n) => !!n && !!n.tagName && (n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.isContentEditable || (n.tagName === 'INPUT' && !{ checkbox: 1, radio: 1, button: 1, submit: 1, reset: 1, range: 1, color: 1, file: 1, image: 1 }[(n.type || 'text').toLowerCase()]));
   // ---------- F1: show / hide all visual overlays ----------
   const overlays = () => document.querySelectorAll('#mmVignette, #mmReflect, #mmHp, #mmAim, #mmGameData');
   const applyShown = () => { for (const n of overlays()) n.style.visibility = shown ? '' : 'hidden'; };
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'F1' && e.code !== 'F1') return;
-    if (e.target && e.target.closest && e.target.closest('input,textarea,[contenteditable="true"]')) return;
+    if (textBox(e.target)) return;
     e.preventDefault();
     if (!e.repeat) { shown = !shown; window[Symbol.for('mmc.visualsShown')] = shown; applyShown(); }
   });
@@ -446,7 +448,7 @@ module.exports = function visualsPage(initial) {
     const inHud = () => !!(document.body && document.body.classList.contains('hud'));
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.target && e.target.closest && e.target.closest('input,textarea,[contenteditable="true"]')) return;
+      if (textBox(e.target)) return;
       if (inHud() && (e.which || e.keyCode) === autoGatherKey()) autoHit = !autoHit;
     }, true);
     document.addEventListener('click', (e) => {

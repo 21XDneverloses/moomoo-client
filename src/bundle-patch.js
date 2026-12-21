@@ -1,9 +1,16 @@
 'use strict';
 
-// OPT-IN game-script patches (each its own setting, default off, restart to
-// apply). The game's script is rewritten as it loads (main.js hands it to this
-// file); each patch looks for specific code and, if it is not found (the game
-// was updated), changes nothing and the client keeps working normally.
+// Game-script patches. The game's script is rewritten as it loads (main.js
+// hands it to this file); each patch looks for specific code and, if it is not
+// found (the game was updated), changes nothing and the client keeps working
+// normally. Since 1.0.56 every hook is put in whatever the settings are, and
+// each one asks a live switch, so turning a feature on or off never needs a
+// reload or restart (only Direct to Screen, which changes how the game's
+// canvas is made, applies at the next page load).
+//
+//  native  Render Scaling / Zoom live: window.__mmcNative(on) runs the game's
+//          own resolution function again (it re-reads devicePixelRatio).
+//  grid    the grid switch (hideGrid) live, through the game's own flag.
 //
 //  hp      "Labels in the game's canvas": the HP labels (%, or numbers) are
 //          drawn inside the game's own frame with its own text renderer, right
@@ -66,8 +73,8 @@
 //          sprites ask window.__mmcTex* (texpage.js) first, see texpatch.js.
 //          Applied whenever the script is patched (Plain Mode off); does
 //          nothing until a pack replaces something.
-//  motion  Motion Blur (1.0.31, its own setting, default off, restart to
-//          switch on): the MoomooVisuals per-sprite blur in the game's own
+//  motion  Motion Blur (1.0.31, its own setting, default off; live since
+//          1.0.56): the MoomooVisuals per-sprite blur in the game's own
 //          WebGL renderer, see motionblur.js. Only changes how sprites are
 //          drawn. All of the renderer changes or none.
 //
@@ -102,6 +109,10 @@ const UNITS = /for\(var \w+=0;\w+<([\w$]+)\.length\+([\w$]+)\.length;\+\+\w+\)if
 // const layers={};function X(a,b){for(const n in layers)layers[n].length=0;  (the objects in view, by layer)
 const LAYERS = /const ([\w$]+)=\{\};function [\w$]+\([\w$]+,[\w$]+\)\{for\(const [\w$]+ in \1\)\1\[[\w$]+\]\.length=0;/g;
 const SPIN = /this\.turnSpeed&&\(this\.dir\+=this\.turnSpeed\*([\w$]+)\)/g;
+// The game's resolution option: function X(on){flag=on,density=on?Math.min(2,window.devicePixelRatio||1):1,
+const NATIVE = /function ([\w$]+)\(([\w$]+)\)\{([\w$]+)=\2,([\w$]+)=\2\?Math\.min\(2,window\.devicePixelRatio\|\|1\):1,/g;
+// The game's grid option: G=readStorage("show_grid")!="false",box.checked=G
+const GRID = /([\w$]+)=[\w$]+\("show_grid"\)!="false",([\w$]+)\.checked=\1/g;
 
 function preamble(o, applied) {
   let s = '(function(){';
@@ -136,11 +147,14 @@ function preamble(o, applied) {
       'if(s.bold){r.text(t.value,x-.75,y,s.size,o);r.text(t.value,x+.75,y,s.size,{color:s.color});}else r.text(t.value,x,y,s.size,o);}};';
   }
   if (applied.skip) {
+    // live switch (Skip Redraws When Idle): off = the game draws every frame as usual
+    s += 'window.__mmcSkipOn=' + (o.skipOn ? 'true' : 'false') + ';' +
+      "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='cfg'&&d.key==='skipIdle')window.__mmcSkipOn=!!d.value;});";
     // anything the player does, or the server sends, counts as activity
     s += 'var act=performance.now(),st=window.__mmcSkipStats={skipped:0,drawn:0};' +
       "var bump=function(){act=performance.now();};['keydown','keyup','mousedown','mouseup','mousemove','wheel','touchstart','touchmove'].forEach(function(t){addEventListener(t,bump,{capture:true,passive:true});});" +
       "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='net'&&d.count>0)bump();});" +
-      'window.__mmcSkip=function(ve){var n=performance.now();' +
+      'window.__mmcSkip=function(ve){if(!window.__mmcSkipOn)return false;var n=performance.now();' +
       "if(ve>=100||n-act<300||!document.body||!document.body.classList.contains('hud')){st.drawn++;return false;}" +
       'st.skipped++;return true;};';
   }
@@ -168,7 +182,15 @@ function preamble(o, applied) {
   }
   if (applied.motion) s += require('./motionblur').motionPreamble(o);
   if (applied.smooth) {
-    s += 'window.__mmcSelfSid=null;window.__mmcWin=260;window.__mmcExt=1.5;';
+    // live switch (Smooth Over Server Pauses): off = the game's own 170 ms / 1.7x
+    s += 'window.__mmcSelfSid=null;var sm=function(on){window.__mmcWin=on?260:170;window.__mmcExt=on?1.5:1.7;};sm(' + (o.smoothOn ? 'true' : 'false') + ');' +
+      "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='cfg'&&d.key==='smoothNet')sm(!!d.value);});";
+  }
+  if (applied.native) {
+    // Render Scaling / Zoom live: the game reads devicePixelRatio only when it
+    // sets its resolution option (page load, or its own checkbox); the client
+    // calls this after a change so the game redoes that with the new value.
+    s += 'window.__mmcNativeHooked=true;';
   }
   return s + '})();\n';
 }
@@ -203,7 +225,7 @@ function findBox(text, A, fillAt) {
 const DIRECT = /([\w$]+)=([\w$]+)\.getContext\("webgl",\{(?=alpha:!!([\w$]+)\.overlay,)/g;
 
 function patchBundle(text, o) {
-  const applied = { tex: false, direct: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, nameAlpha: false, mapColor: false, shots: false, spin: false, world: false, bars: false, motion: false };
+  const applied = { native: false, grid: false, tex: false, direct: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, nameAlpha: false, mapColor: false, shots: false, spin: false, world: false, bars: false, motion: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -391,6 +413,27 @@ function patchBundle(text, o) {
       }
     }
   }
+  if (o.native) {
+    // Render Scaling / Zoom without a reload: window.__mmcNative(on) runs the
+    // game's own resolution function again (on = the client wants it on; else
+    // the player's own choice), which re-reads devicePixelRatio and resizes.
+    const m = [...text.matchAll(NATIVE)];
+    if (m.length === 1 && /[;}]/.test(text[m[0].index - 1] || '')) {
+      const [, fn, , flag] = m[0];
+      edits.push([m[0].index, 0, 'window.__mmcNative=function(on){' + fn + '(!!on||' + flag + ')};']);
+      applied.native = true;
+    }
+  }
+  if (o.grid) {
+    // the grid switch (hideGrid) live: the game reads it once at load, so the
+    // client's setting is handed to the game's own grid flag and checkbox
+    const m = [...text.matchAll(GRID)];
+    if (m.length === 1) {
+      const [full, G, box] = m[0];
+      edits.push([m[0].index + full.length, 0, ',addEventListener("message",function(e){var d=e.data;e.source===window&&d&&d.__mmc==="cfg"&&d.key==="hideGrid"&&(' + G + '=!d.value,' + box + '.checked=' + G + ')})']);
+      applied.grid = true;
+    }
+  }
   if (o.direct) {
     // all or nothing: exactly one renderer factory
     const m = [...text.matchAll(DIRECT)];
@@ -415,10 +458,12 @@ function patchBundle(text, o) {
   edits.sort((a, b) => b[0] - a[0]);
   let out = text;
   for (const [i, del, ins] of edits) out = out.slice(0, i) + ins + out.slice(i + del);
-  return { text: preamble(o, applied) + out, patched: true, applied };
+  // body = the edited script without the preamble: main.js keeps it and puts a
+  // fresh preamble (today's settings) in front each time the page loads
+  return { text: preamble(o, applied) + out, body: out, patched: true, applied };
 }
 
 // kept for the older name
 const patchHpBundle = (text, mode) => patchBundle(text, { hp: true, mode });
 
-module.exports = { patchBundle, patchHpBundle, findBox };
+module.exports = { patchBundle, patchHpBundle, findBox, preamble };

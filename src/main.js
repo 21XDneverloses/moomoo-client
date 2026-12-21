@@ -510,23 +510,40 @@ const GAME_SCRIPT_PATTERNS = [
   { urlPattern: 'https://moomoo.io/assets/index-*.js*', resourceType: 'Script', requestStage: 'Response' },
   { urlPattern: 'https://sandbox.moomoo.io/assets/index-*.js*', resourceType: 'Script', requestStage: 'Response' },
 ];
+// Everything the patch needs from today's settings. The edits themselves are
+// the same for every setting (each hook asks a live switch), except Direct to
+// Screen (the game's WebGL context is made once), so the edited script is kept
+// per game file and Direct to Screen; the preamble (the starting values of the
+// live switches) is built fresh each time, so a reload never brings back
+// yesterday's values.
+function patchOpts() {
+  const canvasFx = config.visualsOn !== false;
+  const { MOTION_KEYS } = require('./motionblur');
+  return { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers,
+    skip: true, skipOn: !!config.skipIdle, smooth: true, smoothOn: !!config.smoothNet,
+    names: canvasFx, chatColor: canvasFx, nameColor: canvasFx, nameAlpha: canvasFx, mapColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
+    world: canvasFx, bars: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
+    spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed,
+    native: true, grid: true, tex: true, direct: !!config.directToScreen, motion: true, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) };
+}
+let lastApplied = null;   // what the last patched game script got (the menu asks: live or reload?)
 function patchGameScript(url, text) {
-  let hit = patchedBundles.get(url);
+  const o = patchOpts();
+  const id = url + '|' + (o.direct ? 'd' : '');
+  let hit = patchedBundles.get(id);
   if (!hit) {
-    const canvasFx = config.visualsOn !== false;
     const { patchBundle } = require('./bundle-patch');
-    const { MOTION_KEYS } = require('./motionblur');
-    hit = patchBundle(text, { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers, skip: config.skipIdle, smooth: config.smoothNet, names: canvasFx, chatColor: canvasFx, nameColor: canvasFx, nameAlpha: canvasFx, mapColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
-      world: canvasFx, bars: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
-      spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed,
-      tex: true, direct: !!config.directToScreen, motion: !!config.motionBlur, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) });
-    patchedBundles.set(url, hit);
-    directState = !config.directToScreen ? 'off' : hit.applied.direct ? 'applied' : 'not-found(' + (hit.applied.directFound ?? 'no-patch') + ')';
-    if (config.directToScreen && !hit.applied.direct) logLine(`direct-to-screen not applied: the game's WebGL setup was found ${hit.applied.directFound ?? 0} times (needs exactly 1)`);
+    hit = patchBundle(text, o);
+    patchedBundles.set(id, hit);
     logLine(`hp-in-canvas ${new URL(url).pathname} ${hit.patched ? 'patched ' + JSON.stringify(hit.applied) : 'not patched (code not found or not the game script)'}`);
   }
-  return hit;
+  lastApplied = hit.patched ? hit.applied : {};
+  directState = !config.directToScreen ? 'off' : hit.applied.direct ? 'applied' : 'not-found(' + (hit.applied.directFound ?? 'no-patch') + ')';
+  if (config.directToScreen && !hit.applied.direct) logLine(`direct-to-screen not applied: the game's WebGL setup was found ${hit.applied.directFound ?? 0} times (needs exactly 1)`);
+  if (!hit.patched) return hit;
+  return { ...hit, text: require('./bundle-patch').preamble(o, hit.applied) + hit.body };
 }
+ipcMain.on('mmc:patched', (e) => { e.returnValue = lastApplied; });
 async function onScriptPaused(dbg, p) {
   const go = () => dbg.sendCommand('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
   try {
@@ -610,8 +627,11 @@ function applyAdBlocking() {
   const ses = session.defaultSession;
   if (blocker) {
     const on = blocker.isBlockingEnabled(ses);
-    if (adsOn() && !on) blocker.enableBlockingInSession(ses);
-    if (!adsOn() && on) blocker.disableBlockingInSession(ses);
+    // With blocking off, a page that was loaded with it on still asks for its
+    // cosmetic filters: answer with nothing instead of an error in the page.
+    const quiet = ['@ghostery/adblocker/inject-cosmetic-filters', '@ghostery/adblocker/is-mutation-observer-enabled'];
+    if (adsOn() && !on) { for (const c of quiet) ipcMain.removeHandler(c); blocker.enableBlockingInSession(ses); }
+    if (!adsOn() && on) { blocker.disableBlockingInSession(ses); for (const c of quiet) { try { ipcMain.handle(c, () => (c.includes('mutation') ? false : undefined)); } catch (e) { /* already answered */ } } }
   } else if (adsOn() !== fallbackOn) {
     ses.webRequest.onBeforeRequest(adsOn() ? fallbackFilter : null);
     fallbackOn = adsOn();
@@ -644,11 +664,11 @@ const activeCap = () => {
 };
 
 // devicePixelRatio the game should see; 0 = leave it alone (full resolution).
+const screenScale = () => (win && !win.isDestroyed() && screen.getDisplayMatching(win.getBounds()).scaleFactor)
+  || screen.getPrimaryDisplay().scaleFactor || 1;
 function renderScale() {
   if (config.renderPct >= 100) return 0;
-  const sf = (win && screen.getDisplayMatching(win.getBounds()).scaleFactor)
-    || screen.getPrimaryDisplay().scaleFactor || 1;
-  return (sf * config.renderPct) / 100;
+  return (screenScale() * config.renderPct) / 100;
 }
 // The screen's refresh rate (Hz) the game window is on; the pacer never goes below it.
 function refreshHz() {
@@ -691,6 +711,14 @@ function setSetting(key, value, { reload = false } = {}) {
   if (reload && win) win.webContents.reload();
 }
 
+// The app menu bar: the same live path as the in-game menu; a page reload only
+// for what can't apply live.
+function menuSet(key, value) {
+  applySetting(key, value);
+  buildMenu();
+  if (reloadKeys().includes(key) && win && !win.isDestroyed()) win.webContents.reload();
+}
+
 function radio(label, key, value, opts) {
   return {
     label,
@@ -728,33 +756,28 @@ function buildMenu() {
         { label: 'F8 cap', submenu: caps.filter((c) => c > 0).map((c) => radio(capLabel(c), 'altCap', c)) },
         { type: 'separator' },
         {
-          label: 'Render scaling (reloads)',
-          submenu: [100, 85, 75, 65, 50, 40].map((p) =>
-            radio(p === 100 ? '100% (sharpest)' : `${p}%`, 'renderPct', p, { reload: true })),
+          label: 'Render scaling',
+          submenu: [100, 85, 75, 65, 50, 40].map((p) => ({
+            label: p === 100 ? '100% (sharpest)' : `${p}%`, type: 'radio', checked: config.renderPct === p, click: () => menuSet('renderPct', p),
+          })),
         },
         {
-          label: 'Hide grid (reloads)',
+          label: 'Hide grid',
           type: 'checkbox',
           checked: config.hideGrid,
-          click: (item) => setSetting('hideGrid', item.checked, { reload: true }),
+          click: (item) => menuSet('hideGrid', item.checked),
         },
         {
-          label: 'Lighter UI (reloads)',
+          label: 'Lighter UI',
           type: 'checkbox',
           checked: config.lightUI,
-          click: (item) => setSetting('lightUI', item.checked, { reload: true }),
+          click: (item) => menuSet('lightUI', item.checked),
         },
         {
-          label: 'Block ads (reloads)',
+          label: 'Block ads',
           type: 'checkbox',
           checked: config.blockAds,
-          click: (item) => {
-            config.blockAds = item.checked;
-            saveConfig();
-            applyAdBlocking();
-            buildMenu();
-            if (win) win.webContents.reload();
-          },
+          click: (item) => menuSet('blockAds', item.checked),
         },
         {
           label: 'Show FPS in title bar',
@@ -1055,7 +1078,7 @@ const groupsLine = () => Object.entries(groups()).map(([k, v]) => `${k}=${v ? 1 
 const pacerTag = () => `${config.renderPct}|${GPU_BACKEND}|${!PLAIN_AT_LAUNCH && EARLY.gpuHighPerf !== false ? 1 : 0}`;
 ipcMain.on('mmc:config', (e) => {
   const g = groups();
-  e.returnValue = { ...config, renderScale: g.dprOverride ? renderScale() : 0, activeCap: activeCap(), bgLimited: !!bgState(), groups: g, refreshHz: refreshHz(),
+  e.returnValue = { ...config, renderScale: g.dprOverride ? renderScale() : 0, screenScale: screenScale(), activeCap: activeCap(), bgLimited: !!bgState(), groups: g, refreshHz: refreshHz(),
     autoMax: IS_WIN10 ? 500 : 2000, pacerTag: pacerTag(), inMatch, altInUse: usingAltCap };
 });
 // window.prompt() for the game page (private lobby password etc.), see src/prompt/main.js.
@@ -1386,8 +1409,12 @@ function applySetting(key, value, save = true) {
 // GPU, the always-on canvas hooks, the menu key).
 const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'keybinds', 'discordPresence', 'showOnlineCount', 'texturePacks', 'texturePack']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
-const RESTART_KEYS = ['skipIdle', 'smoothNet', 'fpsUnlock', 'motionBlur', 'directToScreen'];
-const RELOAD_KEYS = ['visualsOn', 'renderPct', 'hideGrid'];
+// Everything else applies live. FPS Unlock is an engine switch (app restart);
+// Direct to Screen is how the game's canvas is made (page reload). Render
+// Scaling and the grid are live once the game script has the hooks for them.
+const RESTART_KEYS = ['fpsUnlock'];
+const RELOAD_KEYS = ['visualsOn', 'directToScreen'];
+const reloadKeys = () => [...RELOAD_KEYS, ...(lastApplied && lastApplied.native ? [] : ['renderPct']), ...(lastApplied && lastApplied.grid ? [] : ['hideGrid'])];
 const PRESETS = {
   Default: { label: 'Client Defaults', desc: 'Every setting back to how the client starts.', values: () => Object.fromEntries(PROFILE_KEYS().map((k) => [k, DEFAULTS[k]])) },
   PvP: { label: 'PvP', desc: 'Exact HP numbers, reload dots, damage numbers, aim line, keystrokes, the fast shop tweaks and smoothing.',
@@ -1413,7 +1440,7 @@ function applyValues(values) {
   }
   saveConfig();
   pushCap();
-  return { changed, needs: changed.some((k) => RESTART_KEYS.includes(k)) ? 'restart' : changed.some((k) => RELOAD_KEYS.includes(k)) ? 'reload' : null };
+  return { changed, needs: changed.some((k) => RESTART_KEYS.includes(k)) ? 'restart' : changed.some((k) => reloadKeys().includes(k)) ? 'reload' : null };
 }
 function profileInfo(extra) {
   if (!config.profiles || typeof config.profiles !== 'object') config.profiles = {};

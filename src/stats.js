@@ -89,7 +89,7 @@ module.exports = function statsBox(initial) {
     const modI = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyI' || (e.key || '').toLowerCase() === 'i');
     if (!f3 && !modI) return;
     if (e.repeat) return;
-    if (e.target && e.target.closest && e.target.closest('input,textarea,[contenteditable="true"]')) return;
+    if (((n) => !!n && !!n.tagName && (n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.isContentEditable || (n.tagName === 'INPUT' && !{ checkbox: 1, radio: 1, button: 1, submit: 1, reset: 1, range: 1, color: 1, file: 1, image: 1 }[(n.type || 'text').toLowerCase()])))(e.target)) return;   // typing in a text box
     e.preventDefault();
     cfg.statsBox = !cfg.statsBox;
     window.postMessage({ __mmc: 'set', key: 'statsBox', value: cfg.statsBox }, '*');

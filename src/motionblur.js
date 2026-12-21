@@ -18,8 +18,8 @@
 // game's script as it loads (bundle-patch.js), like the client's other
 // in-canvas patches. The extra per-sprite values go in a second vertex buffer,
 // so the game's own vertex layout and its other draw paths are left alone.
-// Every part has its own setting (all live, except switching the module on,
-// which applies after a restart).
+// Every part has its own setting, all live (since 1.0.56 the switch too: the
+// renderer changes are always in, and draw as the game does while it is off).
 //
 // It only changes how sprites are drawn: nothing is sent to the server and the
 // game's positions, timers and hit tests are untouched.

@@ -151,10 +151,32 @@ function pageTweaks(cfg, napSync) {
   // The game sizes its canvases from devicePixelRatio when "native resolution" is on.
   // With page zoom the browser's own devicePixelRatio already includes the
   // zoom; the override keeps the same pixels-per-screen-pixel at any zoom.
-  if (cfg.renderScale > 0) {
-    Object.defineProperty(window, 'devicePixelRatio', {
-      configurable: true,
-      get: () => cfg.renderScale * ((Number(cfg.zoom) || 100) / 100),
+  // Render Scaling and Zoom apply live: the game reads devicePixelRatio only
+  // when it sets its resolution option, so after a change the client asks the
+  // game to set it again (window.__mmcNative, bundle-patch.js 'native'). Below
+  // 100 % the value is the screen's scale x Render Scaling x zoom; at 100 %
+  // the browser's own value.
+  {
+    const own = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio') || Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio');
+    const native = () => (own && own.get ? own.get.call(window) : 1) || 1;
+    const pct = () => Number(cfg.renderPct) || 100;
+    if (cfg.screenScale > 0 && own && own.get) {
+      Object.defineProperty(window, 'devicePixelRatio', {
+        configurable: true,
+        get: () => (pct() < 100 ? cfg.screenScale * pct() / 100 * ((Number(cfg.zoom) || 100) / 100) : native()),
+      });
+    } else if (cfg.renderScale > 0) {
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => cfg.renderScale * ((Number(cfg.zoom) || 100) / 100) });
+    }
+    let resTimer = 0;
+    window.addEventListener('message', (e) => {
+      const d = e.data;
+      if (e.source !== window || !d || d.__mmc !== 'cfg' || (d.key !== 'renderPct' && d.key !== 'zoom')) return;
+      // after the zoom has been applied (the window resizes first) and once a slider stops
+      clearTimeout(resTimer);
+      resTimer = setTimeout(() => {
+        try { if (typeof window.__mmcNative === 'function') window.__mmcNative(pct() < 100); } catch (err) { /* the game's own setting stays */ }
+      }, 120);
     });
   }
 

@@ -19,6 +19,7 @@ const T = [
   ['direct-test.js', (out) => /all passed/.test(out)],
   ['texpacks-test.js', (out) => /all passed/.test(out)],
   ['name-map-test.js', (out) => /all passed/.test(out)],
+  ['live-settings-test.js', (out) => /all passed/.test(out)],
 ];
 let hasJsdom = true;
 try { require.resolve('jsdom'); } catch (e) { hasJsdom = false; }

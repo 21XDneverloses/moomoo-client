@@ -936,7 +936,6 @@ module.exports = function hudModsPage(initial) {
     if (!v) big.style.display = 'none';
   }
   // Typing a chat message (or in any text box, or the mod menu) never opens the map.
-  const TEXT = 'input,textarea,select,[contenteditable=""],[contenteditable="true"]';
   const shown = (id) => {
     const n = document.getElementById(id);
     if (!n) return false;
@@ -944,12 +943,15 @@ module.exports = function hudModsPage(initial) {
     if (n.style.display) return true;
     return getComputedStyle(n).display !== 'none';
   };
+  // Typing = a box that takes text (the game's own rule: not a checkbox,
+  // slider, button, colour or file input), or the client's menu is open.
+  const NOT_TEXT = { checkbox: 1, radio: 1, button: 1, submit: 1, reset: 1, range: 1, color: 1, file: 1, image: 1 };
+  const textBox = (n) => !!n && !!n.tagName && (n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.isContentEditable ||
+    (n.tagName === 'INPUT' && !NOT_TEXT[(n.type || 'text').toLowerCase()]));
   const typing = (e) => {
     const t = (e.composedPath && e.composedPath()[0]) || e.target;
-    if (t && t.closest && (t.closest(TEXT) || t.closest('#mmc-settings-host'))) return true;
-    const a = document.activeElement;
-    if (a && a.closest && (a.closest(TEXT) || a.closest('#mmc-settings-host'))) return true;
-    if (a && a.isContentEditable) return true;
+    if (textBox(t) || textBox(document.activeElement)) return true;
+    if (document.querySelector && document.querySelector('#mmc-settings-host[data-open]')) return true;
     return shown('chatHolder');   // the game's chat box is open
   };
   // Passive: the key still reaches the game; nothing is prevented or sent.
