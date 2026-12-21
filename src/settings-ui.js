@@ -76,7 +76,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     .logo svg { width: 100%; height: 100%; display: block; }
     .word { font-size: 23px; letter-spacing: .02em; color: #fff; text-shadow: 0 3px 0 rgba(0,0,0,.3); white-space: nowrap; }
     .ver { font-size: 12px; color: #a9b79a; margin-top: 6px; white-space: nowrap; }
-    .nav { display: flex; gap: 6px; margin-left: auto; }
+    .nav { display: flex; gap: 6px; margin-left: auto; flex: 0 0 auto; }
+    /* small windows / big zoom: the tabs never cover the title (it is dropped first) */
+    .brand { overflow: hidden; }
+    @media (max-width: 900px) { .word, .ver { display: none; } .nav button { padding: 0 11px; letter-spacing: .06em; } .mm-top { gap: 10px; } }
     .nav button { height: 34px; padding: 0 16px; border: 0; border-radius: 9px; background: rgba(255,255,255,.07); color: #cfd9c3;
       font-size: 14px; letter-spacing: .12em; cursor: pointer; box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
     .nav button:hover { background: rgba(255,255,255,.13); color: #fff; }
@@ -122,12 +125,12 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     .card { display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; background: rgba(255,255,255,.06);
       box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), 0 4px 0 rgba(0,0,0,.28); }
     .card:hover { background: rgba(255,255,255,.09); }
-    .art { height: 136px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 10px 10px 8px; text-align: center; }
+    .art { min-height: 136px; flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 10px 10px 8px; text-align: center; }
     .ico { width: 40px; height: 40px; color: #fff; filter: drop-shadow(0 3px 0 rgba(0,0,0,.3)); }
     .ico svg { width: 100%; height: 100%; display: block; }
     .card.off .ico { color: #b9c4ad; }
     .card .name { font-size: 17px; color: #fff; line-height: 1.1; }
-    .card .desc { font-size: 11.5px; color: #a9b79a; line-height: 1.25; max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; min-height: 2.5em; -webkit-box-orient: vertical; overflow: hidden; }
+    .card .desc { font-size: 11.5px; color: #a9b79a; line-height: 1.25; max-width: 100%; display: -webkit-box; -webkit-line-clamp: 4; min-height: 2.5em; -webkit-box-orient: vertical; overflow: hidden; }
     .opts { display: flex; height: 30px; box-shadow: inset 0 1px 0 rgba(255,255,255,.07); }
     .opt { flex: 1; border: 0; background: rgba(0,0,0,.18); color: #e4ebda; font-size: 12px; letter-spacing: .16em; cursor: pointer; }
     .opt:hover { background: rgba(255,255,255,.1); color: #fff; }
@@ -1104,7 +1107,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       : el('button', { class: 'bar', onclick: () => (isToggle(m) ? flip(m) : m.open ? m.open() : openOptions(m)) });
     const hasOpts = !!(m.options || m.open);
     const node = el('div', { class: 'card' },
-      el('div', { class: 'art' }, icon(m.icon), el('div', { class: 'name' }, m.name), el('div', { class: 'desc' }, m.desc)),
+      el('div', { class: 'art', title: m.name + ': ' + m.desc }, icon(m.icon), el('div', { class: 'name' }, m.name), el('div', { class: 'desc' }, m.desc)),
       el('div', { class: 'opts' },
         el('button', { class: 'opt', onclick: () => (m.open ? m.open() : openOptions(m)), title: hasOpts ? 'Options' : 'No options' }, 'OPTIONS'),
         (() => { const g = el('button', { class: 'opt gear', title: 'Options', onclick: () => (m.open ? m.open() : openOptions(m)) }); g.append(icon('gear', '')); return g; })()),
