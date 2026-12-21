@@ -125,6 +125,20 @@ ok(circles.length === 3 && circles.some((c) => c[3]), 'Clocks: a dark dot + a fi
 send('reloadSize', 200); circles.length = 0; RD(mkA(), ue, { sid: 1, isPlayer: true }, 0, 0); ok(circles[0][2] === 10, 'Size 200%: dots twice as big');
 send('reloadDots', false); ok(RD(mkA(), ue, { sid: 1, isPlayer: true }, 0, 0) === false, 'card off: nothing');
 
+// ---- Health Bar Colours ----
+const E = { healthBarWidth: 50, healthBarPad: 4.5, nameY: 34 };
+const fillOf = (p) => { const A = mkA(); A.fillStyle = '#8ecc51'; window.__mmcBarRR(A, p, E, 1, 0, 0, 100, 8, 4); return A.log[0] && A.log[0][1]; };
+ok(fillOf({ sid: 2, isPlayer: true, health: 100, maxHealth: 100 }) === '#8ecc51', 'Health Bar Colours off: the game\'s colour');
+send('hbarOn', true); send('hbarColors', true);
+send('hbarSelfColor', '#000001'); send('hbarTeamColor', '#000002'); send('hbarEnemyColor', '#000003'); send('hbarAnimalColor', '#000004');
+ok(fillOf({ sid: 1, isPlayer: true, health: 100, maxHealth: 100 }) === '#000001', 'my bar');
+ok(fillOf({ sid: 3, isPlayer: true, health: 100, maxHealth: 100 }) === '#000002', 'tribe bar');
+ok(fillOf({ sid: 2, isPlayer: true, health: 100, maxHealth: 100 }) === '#000003', 'enemy bar');
+ok(fillOf({ sid: 9, isAI: true, health: 100, maxHealth: 100 }) === '#000004', 'animal bar');
+send('hbarLow', true); send('hbarLowPct', 30); send('hbarLowColor', '#000005');
+ok(fillOf({ sid: 2, isPlayer: true, health: 20, maxHealth: 100 }) === '#000005', 'low health colour under 30%');
+send('hbarOn', false);
+
 // ---- Expanded Map pieces: the building picture comes from the game's sprite function ----
 let asked = 0;
 const sprite = { width: 120, height: 120 };

@@ -648,6 +648,9 @@ module.exports = function hudModsPage(initial) {
       const cols = [colOr(cfg.reloadPrimary, '#3399ff'), colOr(cfg.reloadSecondary, '#ff69b4')];
       const held = e.buildIndex < 0 ? e.weaponIndex : null;
       const ga = A.globalAlpha;
+      // the box's height: 17, or taller with Health Bar Size (Below Bar goes under it)
+      let boxH = 17;
+      try { if (barFor(p) && !cfg.hbarVertical) boxH = Math.max(1, 8 * barNum(cfg.hbarThick, 50, 400, 100) / 100) + 9; } catch (err) { boxH = 17; }
       const parts = [];
       for (let i = 0; i < 2; i++) {
         const w = e.weapons && e.weapons[i];
@@ -661,7 +664,7 @@ module.exports = function hudModsPage(initial) {
       if (!parts.length && !t) return true;
       if (style === 'bars') {
         const W = 100 * k, h = Math.max(3, 6 * k), gap = 4 * k;
-        const yy = below ? y + 17 + 3 : y - h - 4;
+        const yy = below ? y + boxH + 3 : y - h - 4;
         const n = parts.length, bw = n === 2 ? (W - gap) / 2 : W * 0.6;
         parts.forEach((q, j) => {
           const bx = n === 2 ? x - W / 2 + j * (bw + gap) : x - bw / 2;
@@ -679,7 +682,7 @@ module.exports = function hudModsPage(initial) {
         return true;
       }
       // dots / clock: circles, 12 px each side of the centre (like the game's spacing)
-      const r = 5 * k, yy = below ? y + 17 + 4 + r : y - 10 * k;
+      const r = 5 * k, yy = below ? y + boxH + 4 + r : y - 10 * k;
       const spot = (i) => x + (i === 0 ? -12 : 12) * k;
       for (const q of parts) {
         A.strokeStyle = RL_DARK; A.lineWidth = 2;
@@ -851,7 +854,24 @@ module.exports = function hudModsPage(initial) {
     const G = gd(), me = G && G.self;
     return !!(me && p.sid === me.sid);
   };
+  // Health Bar Colours (1.0.58, Health Bar Size card): the fill in your own
+  // colours for you / tribe / enemies / animals, and a Low Health colour
+  function barColor(A, p) {
+    try {
+      if (!cfg.hbarOn || !cfg.hbarColors || !p) return;
+      const G = gd(), me = G && G.self;
+      const f = p.maxHealth > 0 ? p.health / p.maxHealth : 1;
+      let c;
+      if (cfg.hbarLow && f * 100 < barNum(cfg.hbarLowPct, 5, 90, 30)) c = cfg.hbarLowColor;
+      else if (!isUnitPlayer(p)) c = cfg.hbarAnimalColor;
+      else if (me && p.sid === me.sid) c = cfg.hbarSelfColor;
+      else if (G && (isTribe(G, p.sid) || (p.team != null && p.team === G.selfTeam))) c = cfg.hbarTeamColor;
+      else c = cfg.hbarEnemyColor;
+      if (/^#[0-9a-f]{6}$/i.test(c || '')) A.fillStyle = c;
+    } catch (e) { /* the game's own colour */ }
+  }
   window.__mmcBarRR = function (A, p, E, kind, x, y, w, h, r) {
+    if (kind === 1) barColor(A, p);
     let custom = false;
     try { custom = barFor(p) && !!E; } catch (e) { custom = false; }
     if (!custom) { if (kind === 1 && barLbl.p === p) barLbl.p = null; return A.fillRoundRect(x, y, w, h, r); }
