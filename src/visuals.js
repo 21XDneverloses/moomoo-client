@@ -386,9 +386,13 @@ module.exports = function visualsPage(initial) {
   {
     const logo = initial.logoSvg ? 'url("data:image/svg+xml;base64,' + btoa(initial.logoSvg) + '")' : 'none';
     const css = `
-    html.mmc-menu #gameName { color: #fff !important; text-shadow: 0 6px 0 rgba(0,0,0,.25) !important; display: flex; align-items: center; justify-content: center; gap: .15em; }
+    html.mmc-menu #gameName { color: #fff !important; text-shadow: 0 6px 0 rgba(0,0,0,.25) !important; display: flex; align-items: center; justify-content: center; }
     html.mmc-menu #gameName::before { content: ""; width: 1.05em; height: 1.05em; flex: none; background: ${logo} no-repeat center / contain;
-      filter: drop-shadow(0 6px 0 rgba(0,0,0,.22)); margin-right: .1em; }
+      filter: drop-shadow(0 6px 0 rgba(0,0,0,.22)); margin-right: .12em; }
+    /* the logo makes the title wider than the game's own: a bit smaller, so it
+       never runs into the Leaderboard link / clan of the week at the top right
+       (before 1.0.57 a flex gap also spread every letter apart) */
+    @media only screen and (min-width: 897px) and (min-height: 501px) { html.mmc-menu #gameName { font-size: min(100px, 8.5vw, 13vh); } }
     html.mmc-menu #gameName span { color: inherit !important; }
     html.mmc-menu .menuCard { border-radius: 14px !important; box-shadow: 0 7px 0 rgba(0,0,0,.2) !important; }
     html.mmc-menu #menuDialog { position: relative; }
