@@ -280,26 +280,45 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
   run(H.animals, [[302, 1, 1300, 1000, 0, 20, 0, 0], []]);
   run(H.text, [1300, 1000, 25, 1]); run(H.value, ['food', 260]);
   ok(G.wxp.xp[15] === 50 && bowXp() === 100, 'musket kill: the drop goes to the musket, not the bow');
+  // from a real match log: melee animal kill whose damage number is not seen
+  // (the gold came tagged melee-hit and was counted): kill gold is never XP
+  await sleep(150);
+  update(ME, 1000, 1000, 10, 0);
+  { const gh = G.wxp.xp[10] || 0;
+    const r0 = G.wxp.res;
+    run(H.attack, [ME, 1, 10]); run(H.value, ['points', r0.points + 1000]); run(H.value, ['food', r0.food + 100]);
+    ok((G.wxp.xp[10] || 0) === gh + 100, 'great hammer bull kill, no damage number seen: +100 food only, the 1,000 gold is not XP (' + ((G.wxp.xp[10] || 0) - gh) + ')');
+    run(H.attack, [ME, 1, 10]); run(H.value, ['points', G.wxp.res.points + 800]);
+    ok((G.wxp.xp[10] || 0) === gh + 100, 'boar kill gold (800) right after a hit: not XP'); }
+  // mined gold whose attack message we never saw: still counted next to gold ore
+  update(ME, 9000, 5000, 8, 0);
+  run(H.objects, [[811, 9080, 5000, 0, 80, 3, -1, -1]]);
+  await sleep(300);
+  { const st = G.wxp.xp[8] || 0;
+    run(H.value, ['points', G.wxp.res.points + 11]);
+    ok((G.wxp.xp[8] || 0) === st + 11, 'stick mining gold ore, hit not seen: +11 (7 + 4) counted (' + ((G.wxp.xp[8] || 0) - st) + ')'); }
+  run(H.killObject, [811]);
+  update(ME, 1000, 1000, 9, 0);
   // a bull: 100 food (XP) + 1,000 gold kill reward (no XP), either order
   await sleep(150);
   update(ME, 1000, 1000, 9, 0);
   run(H.animals, [[303, 1, 1400, 900, 0, 30, 0, 0], []]);
-  run(H.value, ['points', 1400]); run(H.text, [1400, 900, 40, 1]); run(H.value, ['food', 360]);
+  run(H.value, ['points', G.wxp.res.points + 1000]); run(H.text, [1400, 900, 40, 1]); run(H.value, ['food', G.wxp.res.food + 100]);
   ok(bowXp() === 200, 'bow bull kill: +100 for the food, the 1,000 gold adds nothing (' + bowXp() + ')');
   await sleep(150);
   update(ME, 1000, 1000, 1, 0);
   const axe = G.wxp.xp[1];
   run(H.animals, [[304, 1, 1100, 1000, 0, 30, 0, 0], []]);
-  run(H.attack, [ME, 1, 1]); run(H.value, ['points', 2400]); run(H.text, [1100, 1000, 40, 1]); run(H.value, ['food', 460]);
+  run(H.attack, [ME, 1, 1]); run(H.value, ['points', G.wxp.res.points + 1000]); run(H.text, [1100, 1000, 40, 1]); run(H.value, ['food', G.wxp.res.food + 100]);
   ok(G.wxp.xp[1] === axe + 100, 'axe bull kill: +100 for the food, the 1,000 gold adds nothing (' + (G.wxp.xp[1] - axe) + ')');
   await sleep(150);
   run(H.animals, [[305, 1, 1100, 1000, 0, 30, 0, 0], []]);
-  run(H.attack, [ME, 1, 1]); run(H.text, [1100, 1000, 40, 1]); run(H.value, ['points', 3400]); run(H.value, ['food', 560]);
+  run(H.attack, [ME, 1, 1]); run(H.text, [1100, 1000, 40, 1]); run(H.value, ['points', G.wxp.res.points + 1000]); run(H.value, ['food', G.wxp.res.food + 100]);
   ok(G.wxp.xp[1] === axe + 200, 'axe bull kill, gold after the damage number: still only the food (' + (G.wxp.xp[1] - axe) + ')');
   update(ME, 1000, 1000, 9, 0);
   update(ME, 1000, 1000, 9, 1);
   ok(bowXp() === 3000, 'server says gold bow -> at least 3,000');
-  ok(diag.some((l) => /^wxp \+100 F w9 ranged-animal-kill/.test(l)) && diag.some((l) => /^wxp -1000 w1 animal-kill-gold/.test(l)) && diag.some((l) => /^wxp raise w9 \d+->3000/.test(l)),
+  ok(diag.some((l) => /^wxp \+100 F w9 ranged-animal-kill/.test(l)) && diag.some((l) => /^wxp skip \+1000 G w1 kill-or-passive/.test(l)) && diag.some((l) => /^wxp raise w9 \d+->3000/.test(l)),
     'Weapon XP log: gains, dropped kill gold and tier corrections go to diagnostics.log (' + diag.length + ' lines)');
 
   // ---- death / respawn ----
