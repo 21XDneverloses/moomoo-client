@@ -465,7 +465,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   const togglePainters = [];
   function toggle(key, apply, after) {
     const b = el('button', { class: 'tog' });
-    const paint = () => { b.textContent = state[key] ? 'ENABLED' : 'DISABLED'; b.classList.toggle('on', !!state[key]); };
+    const paint = () => { b.textContent = state[key] ? 'ON' : 'OFF'; b.classList.toggle('on', !!state[key]); };
     b.addEventListener('click', () => { set(key, !state[key]); paint(); if (apply) needs(apply); if (after) after(); });
     paint();
     togglePainters.push(paint);
