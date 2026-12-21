@@ -391,6 +391,25 @@ module.exports = function gameDataPage(initial) {
         const pps = ownPps();
         const sameAsTick = (wxp.passive > 0 && Math.abs(gain - wxp.passive) < 0.01) || (pps > 0 && Math.abs(gain - pps) < 0.01);
         const onBeat = now - wxp.passiveAt > 850 && now - wxp.passiveAt < 1300;
+        // The only gold that is XP is mined (one hit on gold ore: the
+        // weapon's gather + 4, at most 11 with the stick; +1 more with the
+        // gold hat, sent apart) and McGrabby's steal (up to 250). Anything
+        // bigger is a kill reward (an animal's: cow 150, boar 800, bull
+        // 1,000...; a player's: age x 100) or passive mill gold: no XP. A
+        // real match log showed animal kill gold counted as XP, putting the
+        // card ~1,000 ahead per animal.
+        if (gain > GOLD_MINE_MAX && !(weapon === MCGRABBY && gain <= 250)) {
+          xpLog('skip +' + Math.round(gain * 10) / 10 + ' G w' + weapon + ' kill-or-passive (too big to be mined)');
+          if (!(hit || shot)) { wxp.passive = gain; wxp.passiveAt = now; }
+          wxp.lastGold = null;   // nothing of it was counted, so nothing to take back
+          return;
+        }
+        // mined gold whose hit we did not see (the attack message can come
+        // late or not at all): the right amount, next to gold ore, off the mill beat
+        if (!hit && !shot && gain === (GATHER[weapon] || 1) + 4 && nearGoldOre() && !(sameAsTick && onBeat)) {
+          addXp(weapon, gain, a, 'gold-ore');
+          return;
+        }
         if ((!hit && !shot) || (sameAsTick && (onBeat || !nearGold(hit))) || (hit && !nearGold(true) && !(shot && nearGold(false))) || (!hit && shot && !nearGold(false))) {
           wxp.passive = gain; wxp.passiveAt = now; if (hit || shot) xpLog("skip +" + Math.round(gain * 10) / 10 + " G w" + weapon + " passive (hit=" + (hit ? 1 : 0) + " shot=" + (shot ? 1 : 0) + " pps=" + pps + ")"); return;
         }
@@ -431,6 +450,18 @@ module.exports = function gameDataPage(initial) {
       return n;
     }
     // something you can earn gold from within reach: gold ore, an animal, another player
+    const GOLD_MINE_MAX = 15, MCGRABBY = 14;
+    // weapon gather per hit (game data): stick 7, great axe 4, hand axe 2, others 1, McGrabby 0
+    const GATHER = { 0: 1, 1: 2, 2: 4, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 7, 10: 1, 14: 0 };
+    function nearGoldOre() {
+      if (!player) return false;
+      const px = player.toX != null ? player.toX : player.x, py = player.toY != null ? player.toY : player.y;
+      for (const o of objects.values()) {
+        if (o.id >= 0 || o.type !== 3) continue;
+        if (Math.abs(o.x - px) < 260 + o.scale && Math.abs(o.y - py) < 260 + o.scale) return true;
+      }
+      return false;
+    }
     function nearGold(melee) {
       if (!player) return false;
       // the last position the server sent (no in-between guess)
