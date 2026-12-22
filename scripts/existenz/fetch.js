@@ -1,4 +1,4 @@
-// Downloads the Existenz pack art (imgur, from the redirect rule list Francis pasted)
+// Downloads the Existenz pack art (imgur, from the redirect rule list 21xd pasted)
 // into src/packs/Existenz pack/<key>, and the game's own file for each key into
 // $REF (default /tmp/existenz-ref) for comparison. Run on a machine that can reach
 // i.imgur.com and moomoo.io:  node scripts/existenz/fetch.js

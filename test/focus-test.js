@@ -14,7 +14,7 @@ app.disableHardwareAcceleration();
 
 const HTML = `<!doctype html><html><head></head><body class=hud>
 <div id=gameUI><div id=leaderboard><div id=leaderboardData>
-<div class=leaderHolder id=row1><div id=me class=leaderboardItem style="color:#fff"><span id=meName class=leaderName>Francis</span></div><div class=leaderScore>10</div></div>
+<div class=leaderHolder id=row1><div id=me class=leaderboardItem style="color:#fff"><span id=meName class=leaderName>21xd</span></div><div class=leaderScore>10</div></div>
 <div class=leaderHolder><div id=them class=leaderboardItem style="color:rgba(255,255,255,0.6)"><span id=themTag class=leaderTag>[ABC]</span><span id=themName class=leaderName>Bob</span></div><div id=themScore class=leaderScore>5</div></div>
 </div></div><div id=killCounter>3</div>
 <div id=resDisplay><div id=foodDisplay>100</div></div><div id=ageText>AGE 1</div>
