@@ -41,6 +41,10 @@ app.whenReady().then(async () => {
   let up = 0; for (let k = 0; k < 40 && up < 200; k++) { await sleep(500); up = await pace() || 200; }
   console.log(`     fps ${before} at cap 200, pace after hitches ${low}, later ${up}`);
   ok(low < 195, 'hitches lowered the pace (test works)'); ok(up >= 200, 'the pace climbs back to the cap');
+  // behind another program (no Unfocused Cap) the same hitches teach nothing
+  ipcMain.emit('mmc:set', { sender: w.webContents }, 'bgCap', 0); front = false; w.emit('blur'); await sleep(2500);
+  let behind = 999; for (let i = 0; i < 3; i++) { await hitch(); for (let k = 0; k < 11; k++) { await sleep(200); behind = Math.min(behind, await pace() || 999); } }
+  ok(behind >= 195, 'hitches behind another program keep the pace: ' + behind); front = true; w.emit('focus'); await sleep(300);
   // the game's own switches keep the player's choice
   ok((await page()).fps === 'true', 'game FPS counter starts on');
   await js('localStorage.setItem("show_fps","false");localStorage.setItem("native_resolution","false")');

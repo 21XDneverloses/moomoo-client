@@ -7,6 +7,8 @@ const path = require('path'), fs = require('fs'), os = require('os');
 const { spawn } = require('child_process');
 const args = process.argv.slice(2).filter((a) => /^[\d,]+$/.test(a));
 const caps = (args[0] || '120,144').split(',').map(Number), secs = Number(args[1]) || 10;
+// Folders of earlier runs (Windows can't delete one while its own app still runs)
+for (const f of fs.readdirSync(os.tmpdir())) if (/^kc-bench-\w{6}$/.test(f)) { try { fs.rmSync(path.join(os.tmpdir(), f), { recursive: true, force: true }); } catch { /* in use */ } }
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-bench-'));
 process.env.MMC_USER_DATA = data;
 if (process.env.KC_SOFT) process.env.MMC_KC_SOFTWARE_TEST = '1';
@@ -60,7 +62,7 @@ async function run(cap, on) {
   const dt = (Date.now() - at) / 1000, c = cpu(), f = await js('stats()'); clearInterval(t); hands.forEach(clearInterval);
   if (hands.length) { game().webContents.sendInputEvent({ type: 'mouseUp', x: 300, y: 300, button: 'left', clickCount: 1 }); const k = (await js('keyLate')).sort((a, b) => a - b); f.keyMs = [0.5, 0.95, 1].map((p) => +(k[Math.floor(p * (k.length - 1))] || 0).toFixed(1)); }
   for (const k in c) c[k] = (c[k] - (c0[k] || 0)) / dt;
-  const r = { cap, on, ...f, cpuCores: +(Object.values(c).reduce((a, b) => a + b, 0)).toFixed(2), cpuBy: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, +v.toFixed(2)])), gpuPct: g.length ? Math.round(g.reduce((a, b) => a + b, 0) / g.length) : null };
+  const r = { cap, on, minimized: game().isMinimized(), focus: await js('document.hasFocus()'), ...f, cpuCores: +(Object.values(c).reduce((a, b) => a + b, 0)).toFixed(2), cpuBy: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, +v.toFixed(2)])), gpuPct: g.length ? Math.round(g.reduce((a, b) => a + b, 0) / g.length) : null };
   // the client's own once-a-second lines of this run
   const lines = fs.readFileSync(path.join(data, 'diagnostics.log'), 'utf8').split('\n').filter((l) => / ticks=\d/.test(l)).slice(-secs), avg = (k) => Math.round(lines.reduce((a, l) => a + Number((new RegExp(' ' + k + '=(\\d+)').exec(l) || [0, 0])[1]), 0) / (lines.length || 1));
   r.loop = { ticks: avg('ticks'), naps: avg('naps'), napMs: avg('napMs'), napLate: avg('napLate'), bgSecs: lines.filter((l) => / bg=1/.test(l)).length, pausedSecs: lines.filter((l) => / nap(Paused|Off)=/.test(l)).length, taskMax: avg('taskMax') };
@@ -81,7 +83,6 @@ app.whenReady().then(async () => {
   // In front, like while playing (a window behind others runs in background mode)
   const gw = game(); gw.setAlwaysOnTop(true); gw.minimize(); await sleep(400); gw.restore(); gw.focus(); await sleep(400);
   console.log('KCB focused ' + gw.isFocused());
-  gw.isFocused = () => true; gw.emit('focus'); await sleep(500);
   const all = [];
   for (const cap of caps) for (const on of [false, true, false, true]) { const r = await run(cap, on); all.push(r); console.log('KCB ' + JSON.stringify(r)); }
   console.log('KCB cap on   fps   p50  p99  max  late  cpu(cores) gpu%');

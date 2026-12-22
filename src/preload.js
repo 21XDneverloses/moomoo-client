@@ -425,7 +425,9 @@ function pageTweaks(cfg, napSync) {
     if (!lastTick) autoSince = t;   // just switched mode (e.g. a match started)
     const gap = lastTick ? t - lastTick : 0;
     lastTick = t;
-    if (document.hidden) { calmSince = t; return; }
+    // Behind another window, late frames come from the other program (Windows
+    // draws it first): nothing to learn about this game's own limit.
+    if (document.hidden || background) { calmSince = t; return; }
     // The first moments after the switch include a one-off hitch while the
     // game swaps screens. That is not the GPU limit, so don't learn from it.
     if (t - autoSince < (probing ? 300 : 1500)) { calmSince = t; return; }

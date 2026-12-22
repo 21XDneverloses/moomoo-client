@@ -576,6 +576,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     if (!u) return v;
     switch (u.state) {
       case 'checking': return v + ' · checking…';
+      case 'waiting': return v + ' · waiting for the encoder';
       case 'none': return v + ' · up to date';
       case 'downloading': return v + ' · downloading ' + u.latest + (u.progress ? ' (' + Math.round(u.progress * 100) + '%)' : '') + '…';
       case 'ready': return v + ' · ' + u.latest + ' is ready, restart to update';

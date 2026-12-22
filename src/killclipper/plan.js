@@ -9,6 +9,10 @@ function clipSize(width, height, res) {
   const k = max && height > max ? max / height : 1;
   return { width: even(width * k), height: even(height * k) };
 }
+// The game picture's size for clips. A minimized window reports a few pixels, which
+// no encoder takes: then the last real size counts, or 1080p before there was one.
+const MIN_W = 320, MIN_H = 200;
+const gameSize = (now, minimized, last) => (now && !minimized && now.width >= MIN_W && now.height >= MIN_H ? now : last || { width: 1920, height: 1080 });
 // 0 = match the game's cap (No Limit: the screen's refresh rate, at least 60).
 function clipFps(setting, cap, refresh) {
   const want = Number(setting) > 0 ? Number(setting) : cap > 0 ? cap : Math.max(60, refresh || 60);
@@ -76,4 +80,4 @@ const roomFps = (fps, cap, speed) => {
 // Rates to fall back to when the encoder can't do the wanted one.
 const lowerFps = (fps) => [165, 144, 120, 90, 60, 30].find((f) => f < fps) || 0;
 
-if (typeof module !== 'undefined') module.exports = { clipSize, clipFps, evenFps, grabFps, evenPicker, autoMbps, codecs, bestFormats, roomFps, lowerFps, MAX_FPS };
+if (typeof module !== 'undefined') module.exports = { clipSize, gameSize, clipFps, evenFps, grabFps, evenPicker, autoMbps, codecs, bestFormats, roomFps, lowerFps, MAX_FPS };

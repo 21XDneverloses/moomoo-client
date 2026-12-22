@@ -43,7 +43,7 @@
       const text = rec ? `Recording ${st.w}x${st.h}, ${st.fps} FPS, ${st.codec} (${st.encoder})` + (st.note ? '. ' + st.note : '')
         : st.text || (on ? 'Ready. Recording starts when you join a match.' : 'Off. Switch it on to record clips of your kills and deaths while you play.');
       status.textContent = text;
-      status.className = 'kc-status' + (rec ? ' rec' : ['unsupported', 'error', 'full'].includes(st.state) ? ' bad' : '');
+      status.className = 'kc-status' + (rec ? ' rec' : ['unsupported', 'error', 'full', 'waiting'].includes(st.state) ? ' bad' : '');
       o.node.querySelectorAll('[data-kc]').forEach((s) => {
         const k = s.dataset.kc, v = o.cfg()[k];
         if (s.tagName !== 'SELECT') return;

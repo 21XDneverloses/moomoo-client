@@ -20,13 +20,14 @@ let setup = null;               // what the app asked for
 let gen = 0;
 
 // ---- encoders ----
+let refused = '';                // the last reason an encoder question failed with
 async function supported(codec, w, h, fps, bitrate) {
   const base = { codec, width: w, height: h, framerate: fps, bitrate, bitrateMode: 'variable', latencyMode: 'quality',
     // Hardware or nothing: 'prefer-hardware' is refused when the graphics card has no encoder for it.
     hardwareAcceleration: setup && setup.testSoftware ? 'no-preference' : 'prefer-hardware',
     ...(codec.startsWith('avc') ? { avc: { format: 'avc' } } : { hevc: { format: 'hevc' } }) };
   for (const latencyMode of ['quality', 'realtime']) {
-    try { const r = await VideoEncoder.isConfigSupported({ ...base, latencyMode }); if (r.supported) return { ...base, latencyMode }; } catch (e) { /* not this one */ }
+    try { const r = await VideoEncoder.isConfigSupported({ ...base, latencyMode }); if (r.supported) return { ...base, latencyMode }; } catch (e) { refused = String(e && e.message || e); }
   }
   return null;
 }
@@ -362,6 +363,12 @@ ipcRenderer.on('kc:check', async (_e, s) => {
   // A format that failed the test is still tried last if nothing passed.
   const failed = new Set(order.length ? tests.filter((t) => !t.speed).map((t) => t.family) : []);
   const c = await pickEncoder(s.width, s.height, s.fps, failed) || await pickEncoder(s.width, s.height, s.fps, new Set());
+  if (!c) {
+    // For diagnostics.log: is it this size and rate, or the encoder as a whole?
+    const why = refused; refused = '';
+    const plain = await supported('avc1.64002a', 1920, 1080, 60, 1e7);
+    send('log', `no encoder for ${s.width}x${s.height}@${s.fps}${why ? ' (' + why + ')' : ''}; H.264 1920x1080@60 ${plain ? 'works' : 'refused too' + (refused ? ' (' + refused + ')' : '')}`);
+  }
   send('checked', c && { codec: c.codec, fps: c.framerate, mbps: c.bitrate / 1e6, tests, order });
 });
 window.kcStart = (s) => { setup = s; return stop().then(() => { start(); }); };

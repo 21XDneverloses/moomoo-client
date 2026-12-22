@@ -9,6 +9,7 @@ const path = require('path'), fs = require('fs'), os = require('os');
 const { execFileSync } = require('child_process');
 const HARD = !!process.env.KC_HARDWARE;             // on a real graphics card: the shipped encoder rules
 const NOENC = !!process.env.KC_NO_ENCODER;          // expect the "no hardware encoder" path
+const WORKED = process.env.KC_NO_ENCODER === 'worked'; // ...on a computer where the encoder worked before
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-app-'));
 const out = process.argv.slice(2).find((a) => !a.startsWith('-') && !a.endsWith('.js'));
 process.env.MMC_USER_DATA = data;
@@ -17,6 +18,7 @@ const dir = path.join(data, 'clips', 'killclipper');
 fs.mkdirSync(dir, { recursive: true });
 const CFG = { showLauncher: false, autoUpdate: false, discordPresence: false, showOnlineCount: false, blockAds: false, fpsUnlock: false, killclipper: true, kcLength: 5, kcAfter: 1, kcRes: '480', kcFps: 30, fpsCap: 60, kcCodec: 'auto', pickServer: false };
 fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(CFG));
+if (WORKED) fs.writeFileSync(path.join(data, 'killclipper-card.txt'), '');
 const page = path.join(data, 'index.html');
 fs.writeFileSync(page, `<!doctype html><body class="hud"><div id="mainMenu" style="position:fixed;left:0;top:0">menu</div><canvas id="gameCanvas" width="960" height="600" style="width:100vw;height:100vh;display:block"></canvas><script>
 const x = document.getElementById('gameCanvas').getContext('2d'); let n = 0;
@@ -68,6 +70,12 @@ async function main() {
   await until(() => game() && !game().webContents.isLoading(), 15000);
   if (!HARD) game().setContentSize(640, 400);
   await sleep(500);
+  if (WORKED) {
+    ok(await until(() => state().state === 'waiting', 25000), 'the encoder worked before: waiting, not off: ' + JSON.stringify(state()));
+    ok(JSON.parse(fs.readFileSync(path.join(data, 'config.json'))).killclipper !== false, 'the feature stays on');
+    ok(await until(() => log().filter((l) => /no encoder for/.test(l)).length > 4, 25000), 'it asks again, and the log says why: ' + log().filter((l) => /no encoder for/.test(l)).pop());
+    return;
+  }
   if (NOENC) {
     ok(await until(() => state().state === 'unsupported', 20000), 'no hardware encoder: ' + JSON.stringify(state()));
     await sleep(500);
@@ -121,6 +129,13 @@ async function main() {
   // a resize restarts the recording with the new size
   set('kcClips', 'both'); const w0 = state().w; game().setContentSize(1100, 440); await sleep(4500);
   ok(state().state === 'recording' && state().w !== w0, `resized: records ${state().w}x${state().h} (was ${w0} wide)`);
+  // minimized (alt-tab): Windows reports a few pixels then; the recording keeps its size
+  { const g = game(), size = state().w, starts = () => log().filter((l) => / start \d/.test(l)), b0 = g.getContentBounds, m0 = g.isMinimized, s0 = starts().length;
+    g.getContentBounds = () => ({ x: -32000, y: -32000, width: 160, height: 28 }); g.isMinimized = () => true; g.emit('resize'); await sleep(2000);
+    ok(starts().length === s0 && state().state === 'recording', 'minimized: the recording goes on');
+    set('killclipper', false); await until(() => !recs().length, 5000); set('killclipper', true);
+    ok(await until(() => state().state === 'recording' && state().stats, 15000) && state().w === size, `switched on while minimized: records ${state().w} wide (was ${size})`);
+    g.getContentBounds = b0; g.isMinimized = m0; }
   // live mode
   set('kcMode', 'live'); await sleep(5500); await js('kill()'); await sleep(2500);
   ok(fs.readdirSync(dir).some((f) => /^session.*\.idx$/.test(f)), 'live mode: the session file is being written');

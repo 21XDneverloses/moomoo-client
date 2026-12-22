@@ -10,7 +10,7 @@ const { Readable } = require('stream');
 const { createLibrary, LIBS } = require('./library');
 const { recover } = require('./recover');
 const createShare = require('./share');
-const { clipSize, clipFps, evenFps } = require('./plan');
+const { clipSize, gameSize, clipFps, evenFps } = require('./plan');
 
 const SCHEME = 'mmcclip';
 // Before the app is ready: clips play through their own address (seeking works).
@@ -84,10 +84,13 @@ module.exports.setup = function setup(d) {
     return closing;
   }
 
+  let lastSize = null;
   function wanted() {
     const w = gameWin(), c = cfg();
-    let size = { width: 1920, height: 1080 };
-    if (alive(w)) { const b = w.getContentBounds(), k = d.screenScale(); size = { width: b.width * k, height: b.height * k }; }
+    let now = null;
+    if (alive(w)) { const b = w.getContentBounds(), k = d.screenScale(); now = { width: b.width * k, height: b.height * k }; }
+    const size = gameSize(now, alive(w) && w.isMinimized(), lastSize);
+    if (size === now) lastSize = now;
     return { ...clipSize(size.width, size.height, c.kcRes), fps: clipFps(c.kcFps, c.fpsCap, refreshHz()), cap: c.fpsCap, codec: c.kcCodec, order: formats.order, speeds: Object.fromEntries(formats.tests.map((t) => [t.family, t.speed])), mbps: c.kcMbps, len: c.kcLength, post: c.kcAfter, mode: c.kcMode, dir: lib.dir('killclipper'), testSoftware: soft };
   }
 
@@ -95,6 +98,14 @@ module.exports.setup = function setup(d) {
   let recSize = {};
   let formats = { order: [], tests: [] };   // what the graphics card's own encoders did in the test
   let checked = false, checking = false, checkN = 0;
+  // The card whose encoder has worked on this computer before. While it is the same
+  // card, a "no encoder" answer is a hiccup (driver restart, encoder in use), so the
+  // feature stays on and asks again later instead of switching itself off.
+  const okFile = path.join(app.getPath('userData'), 'killclipper-card.txt');
+  let okCard = null, waitTimer = 0, waits = 0;
+  try { okCard = fs.readFileSync(okFile, 'utf8'); } catch { /* never worked yet */ }
+  const cardId = () => { const n = gpuName().trim(); return /\w/.test(n) ? n : ''; };       // '' = not known (yet)
+  const workedBefore = () => okCard !== null && (!okCard || !cardId() || okCard === cardId());
   async function check() {
     if (checked || checking) return;
     checking = true;
@@ -115,7 +126,8 @@ module.exports.setup = function setup(d) {
       if (++checkN < 4) { setTimeout(() => { if (on() && !checked) check(); }, 1500); return; }
       return unsupported();
     }
-    checked = true; checkN = 0;
+    checked = true; checkN = waits = 0;
+    if (okCard === null || (cardId() && okCard !== cardId())) { okCard = cardId(); fs.writeFile(okFile, okCard, () => { /* only a hint */ }); }
     formats = { order: c.order || [], tests: c.tests || [] };
     log(`killclipper formats ${formats.tests.map((t) => `${nameOf(t.family)}=${t.speed}fps@${t.fps}${t.why ? ' (' + t.why + ')' : ''}`).join(' ') || 'none'} card="${gpuName().trim()}"`);
     log(`killclipper encoder ok ${vendorOf(gpuName(), process.platform)} ${c.codec} ${c.fps}fps ${c.mbps}Mbps`);
@@ -124,6 +136,15 @@ module.exports.setup = function setup(d) {
   }
   function unsupported() {
     checkN = 0; checked = false;
+    if (workedBefore()) {
+      starting = recording = false;
+      const s = Math.min(60, 10 * ++waits);
+      log(`killclipper encoder not answering, asking again in ${s} s`);
+      if (waits === 1) toast('Killclipper is waiting for the video encoder', true);
+      setState('waiting', 'The graphics card\'s video encoder isn\'t answering right now. Killclipper keeps trying.');
+      clearTimeout(waitTimer); waitTimer = setTimeout(() => { waitTimer = 0; sync(); }, s * 1000);
+      return;
+    }
     log('killclipper off: no hardware encoder');
     set('killclipper', false);           // -> changed() -> sync() closes the recorder
     setState('unsupported', NO_HW);
@@ -134,8 +155,8 @@ module.exports.setup = function setup(d) {
   function sync() {
     const w = gameWin();
     if (closing) return;
-    if (!on()) { clearTimeout(retryTimer); checked = false; if (alive(rec)) close(); if (S.state !== 'unsupported') setState('off'); return; }
-    if (!checked) { check(); return; }
+    if (!on()) { clearTimeout(retryTimer); clearTimeout(waitTimer); waitTimer = waits = 0; checked = false; if (alive(rec)) close(); if (S.state !== 'unsupported') setState('off'); return; }
+    if (!checked) { if (!waitTimer) check(); return; }
     const want = alive(w) && (match || lobbyTimer) && S.state !== 'full';
     if (want && !recording && !starting) begin();
     else if (!want && (recording || starting)) pause();
@@ -336,7 +357,7 @@ module.exports.setup = function setup(d) {
       const w = gameWin();
       if (alive(w) && !w.kcWatched) {
         w.kcWatched = true;
-        w.on('resize', () => { clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { const s = wanted(); if (s.width !== recSize.width || s.height !== recSize.height) restart(); }, 1200); });
+        w.on('resize', () => { clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { if (!alive(w) || w.isMinimized()) return; const s = wanted(); if (s.width !== recSize.width || s.height !== recSize.height) restart(); }, 1200); });
         w.on('closed', () => { match = false; clearTimeout(lobbyTimer); lobbyTimer = 0; if (S.state === 'full') S.state = 'ready'; setTimeout(sync, 0); });
       }
       sync();
