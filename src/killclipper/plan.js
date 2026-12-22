@@ -15,6 +15,30 @@ function clipFps(setting, cap, refresh) {
   return Math.max(15, Math.min(MAX_FPS, Math.round(want)));
 }
 const MAX_FPS = 240;
+// An even share of the game's frames: every frame, every 2nd, every 3rd... 60 of
+// 144 would be an uneven 2-3-2-3 (judder), so it becomes 72. `below`: never more than asked.
+function evenFps(fps, cap, below) {
+  if (!(cap > 0) || fps >= cap) return cap > 0 ? cap : fps;
+  const k = below ? Math.ceil(cap / fps) : Math.round(cap / fps);
+  return cap / Math.max(1, k);
+}
+// What to ask the capture for: a little more than wanted. Asked for exactly the
+// game's rate, a frame that comes a hair early is thrown away (measured: up to
+// 1 in 5 game frames lost); with room to spare every game frame is taken.
+// Clips slower than the game: the capture picks unevenly (measured: 1 to 5 game
+// frames apart where 2 was wanted), so it is asked for up to twice the clip's rate
+// and the recorder takes the evenly spaced ones (evenPicker).
+const grabFps = (fps, cap) => 1.25 * (cap > 0 ? Math.min(cap, fps * 2) : fps * 2);
+// Says for each frame time (microseconds) whether it is the one for the next slot.
+function evenPicker(fps) {
+  const step = 1e6 / fps;
+  let next = -Infinity;
+  return (ts) => {
+    if (ts < next - step / 4) return false;
+    next = ts > next + step ? ts + step : next + step;     // after a gap: start again from here
+    return true;
+  };
+}
 // Automatic bitrate, Mbps: 8 at 1080p60 in H.265, half as much again in H.264.
 // More pixels and more frames need more, but less than in proportion.
 function autoMbps(w, h, fps, hevc) {
@@ -32,4 +56,4 @@ function codecs(pick, w, h, fps) {
 // Rates to fall back to when the encoder can't do the wanted one.
 const lowerFps = (fps) => [165, 144, 120, 90, 60, 30].find((f) => f < fps) || 0;
 
-if (typeof module !== 'undefined') module.exports = { clipSize, clipFps, autoMbps, codecs, lowerFps, MAX_FPS };
+if (typeof module !== 'undefined') module.exports = { clipSize, clipFps, evenFps, grabFps, evenPicker, autoMbps, codecs, lowerFps, MAX_FPS };

@@ -112,6 +112,10 @@ function plan() {
   const s = P.clipSize(2800, 1736, '1080'); ok(s.height === 1080 && s.width === 1740 + (s.width - 1740) && s.width % 2 === 0, '1080: ' + JSON.stringify(s));
   ok(P.clipSize(1000, 601, '1080').height === 600, 'never scaled up, always even');
   ok(P.clipFps(0, 144, 60) === 144 && P.clipFps(0, 0, 144) === 144 && P.clipFps(60, 144, 60) === 60 && P.clipFps(0, 1000, 60) === 240, 'frame rate: the cap, or the setting');
+  ok(P.evenFps(144, 144) === 144 && P.evenFps(60, 144) === 72 && P.evenFps(60, 120) === 60 && P.evenFps(120, 144, true) === 72 && P.evenFps(120, 240, true) === 120 && P.evenFps(60, 0) === 60, 'frame rate: an even share of the game frames');
+  ok(P.grabFps(144, 144) === 180 && P.grabFps(72, 144) === 180 && P.grabFps(60, 0) === 150, 'capture is asked for more than the clip needs');
+  { const pick = P.evenPicker(60), got = []; for (let i = 0; i < 60; i++) { const t = i * 1e6 / 120 + (i % 3) * 1000; if (pick(t)) got.push(i); }
+    ok(got.length === 30 && got.every((v, i) => v === i * 2), 'half the frames: every second one, even with jitter'); }
   ok(P.codecs('auto', 1920, 1080, 120)[0].startsWith('hvc1') && P.codecs('auto', 1920, 1080, 120)[1].startsWith('avc1') && P.codecs('h264', 1920, 1080, 60).every((c) => c.startsWith('avc1')), 'H.265 first, then H.264');
   console.log('     automatic: 1080p60 ' + P.autoMbps(1920, 1080, 60, true) + ', 1080p120 ' + P.autoMbps(1920, 1080, 120, true) + ', 1080p144 H.264 ' + P.autoMbps(1920, 1080, 144, false) + ', 1440p144 ' + P.autoMbps(2560, 1440, 144, true) + ' Mbps');
 }

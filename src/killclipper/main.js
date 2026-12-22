@@ -10,7 +10,7 @@ const { Readable } = require('stream');
 const { createLibrary, LIBS } = require('./library');
 const { recover } = require('./recover');
 const createShare = require('./share');
-const { clipSize, clipFps } = require('./plan');
+const { clipSize, clipFps, evenFps } = require('./plan');
 
 const SCHEME = 'mmcclip';
 // Before the app is ready: clips play through their own address (seeking works).
@@ -80,7 +80,7 @@ module.exports.setup = function setup(d) {
     const w = gameWin(), c = cfg();
     let size = { width: 1920, height: 1080 };
     if (alive(w)) { const b = w.getContentBounds(), k = d.screenScale(); size = { width: b.width * k, height: b.height * k }; }
-    return { ...clipSize(size.width, size.height, c.kcRes), fps: clipFps(c.kcFps, c.fpsCap, refreshHz()), codec: c.kcCodec, mbps: c.kcMbps, len: c.kcLength, post: c.kcAfter, mode: c.kcMode, dir: lib.dir('killclipper'), testSoftware: soft };
+    return { ...clipSize(size.width, size.height, c.kcRes), fps: clipFps(c.kcFps, c.fpsCap, refreshHz()), cap: c.fpsCap, codec: c.kcCodec, mbps: c.kcMbps, len: c.kcLength, post: c.kcAfter, mode: c.kcMode, dir: lib.dir('killclipper'), testSoftware: soft };
   }
 
   // Switched on: is there a hardware encoder at all? Asked before any recording.
@@ -197,7 +197,7 @@ module.exports.setup = function setup(d) {
     else if (what === 'started') {
       if (!starting && !recording) return;
       starting = false; recording = true; sum = sum || { n: 0, fps: 0, drop: 0, gap: 0, mbps: 0, want: x.fps };
-      const wantFps = wanted().fps;
+      const w = wanted(), wantFps = Math.round(evenFps(w.fps, w.cap));
       log(`killclipper recording ${x.codec} ${x.w}x${x.h} ${x.fps}fps ${x.mbps}Mbps ${x.latency}`);
       setState('recording', '', { codec: /^hvc1/.test(x.codec) ? 'H.265' : 'H.264', w: x.w, h: x.h, fps: x.fps, mbps: x.mbps, mode: cfg().kcMode,
         note: x.fps < wantFps ? `This computer's encoder can't do ${wantFps} FPS at this size, so clips are ${x.fps} FPS.` : '' });

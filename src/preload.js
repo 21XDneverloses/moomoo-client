@@ -522,7 +522,7 @@ function pageTweaks(cfg, napSync) {
   // FPS 105-115 -> 119-120. When rests come back late (the app busy for a
   // moment, or a coarse timer: Windows can round timers to ~16 ms on
   // battery), it stops resting for 2 s, then 4, 8, 16, 32 s, and if rests are still
-  // late after that, until restart; a calm minute starts the count over.
+  // late after that, until restart; 10 calm seconds start the count over.
   const NAP_MARGIN = 0.8, NAP_STEP = 2, NAP_TICK_MAX = 4;
   const NAP = { over: 0, late: 0, naps: 0, ms: 0, off: '', pauseUntil: -1e9, pauses: 0, lateN: 0 };
   // A flood of mouse moves (over ~3,000 a second, e.g. an 8,000 Hz mouse
@@ -542,7 +542,9 @@ function pageTweaks(cfg, napSync) {
     return !napFlood;
   };
   function napLate(now) {
-    if (now - NAP.pauseUntil > 60000) NAP.pauses = 0;   // a calm minute since the last pause: start small again
+    // 10 calm seconds since the last pause: it was one busy moment in the app
+    // (a coarse timer is late again at once), so start small again.
+    if (now - NAP.pauseUntil > 10000) NAP.pauses = 0;
     NAP.pauseUntil = now + 2000 * 2 ** NAP.pauses;
     NAP.late = 0; NAP.over = 0;
     // Still late after 2+4+8+16+32 s of pauses: this computer's timer is

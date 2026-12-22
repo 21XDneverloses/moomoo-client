@@ -7,9 +7,10 @@ const { ipcRenderer } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const mp4 = require('./mp4');
-const { autoMbps, codecs, lowerFps } = require('./plan');
+const { autoMbps, codecs, lowerFps, evenFps, grabFps, evenPicker } = require('./plan');
 
 const KEY_US = 1e6;             // a full picture every second: where a clip can start
+const OVER = 1.25;              // encoders keep up with a bit more than the rate they claim (M5: 144 at "120"); dropBad below steps down if not
 const QUEUE_MAX = 12;           // frames waiting for the encoder; past this a frame is skipped, not piled up
 const PART_US = 10 * 60 * 1e6;  // live mode: a new file every 10 minutes
 const send = (what, data) => ipcRenderer.send('kc:rec', what, data);
@@ -20,7 +21,7 @@ let gen = 0;
 
 // ---- encoders ----
 async function supported(codec, w, h, fps, bitrate) {
-  const base = { codec, width: w, height: h, framerate: fps, bitrate, bitrateMode: 'variable', latencyMode: 'quality',
+  const base = { codec, width: w, height: h, framerate: fps, bitrate, bitrateMode: process.env.KC_RATE || 'variable', latencyMode: 'quality',
     // Hardware or nothing: 'prefer-hardware' is refused when the graphics card has no encoder for it.
     hardwareAcceleration: setup && setup.testSoftware ? 'no-preference' : 'prefer-hardware',
     ...(codec.startsWith('avc') ? { avc: { format: 'avc' } } : { hevc: { format: 'hevc' } }) };
@@ -49,11 +50,15 @@ async function start() {
   // The encoder's own top rate decides how many frames are asked for.
   const first = await pickEncoder(cfg.width, cfg.height, cfg.fps, j.fails);
   if (me !== gen) return;
-  const fps = first ? first.framerate : cfg.fps;
+  let fps = evenFps(cfg.fps, cfg.cap, cfg.below);
+  if (first && fps > first.framerate * OVER) fps = evenFps(first.framerate, cfg.cap, true);
+  j.fps = fps;
+  j.pick = cfg.cap > 0 && fps >= cfg.cap ? null : evenPicker(fps);   // null: every frame
+  const grab = grabFps(fps, cfg.cap);
   let stream;
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: {
-      width: { max: cfg.width }, height: { max: cfg.height }, frameRate: { ideal: fps, max: fps }, cursor: 'always' } });
+      width: { max: cfg.width }, height: { max: cfg.height }, frameRate: { ideal: grab, max: grab }, cursor: 'always' } });
   } catch (e) { if (me === gen) { job = null; send('failed', { why: 'capture', text: String(e && e.message || e) }); } return; }
   if (me !== gen) { stream.getTracks().forEach((t) => t.stop()); return; }
   j.stream = stream;
@@ -76,6 +81,7 @@ async function onFrame(j, f) {
     if (j.dead) return;
     if (!(await openEncoder(j, w, h))) return;
   }
+  if (j.pick && !j.pick(f.timestamp)) return;
   const s = j.stat;
   if (j.lastTs) s.gapMax = Math.max(s.gapMax, f.timestamp - j.lastTs);
   j.lastTs = f.timestamp; s.cap++;
@@ -108,7 +114,7 @@ async function openEncoder(j, w, h) {
       j.enc = null; finishAll(j);
     } });
   enc.configure(c);
-  send('started', { codec: c.codec, w, h, fps: c.framerate, mbps: c.bitrate / 1e6, latency: c.latencyMode });
+  send('started', { codec: c.codec, w, h, fps: Math.round(j.fps), mbps: c.bitrate / 1e6, latency: c.latencyMode });
   return true;
 }
 function closeEncoder(j) { const e = j.enc; j.enc = null; try { if (e && e.state !== 'closed') e.close(); } catch (err) { /* closed */ } }
@@ -271,11 +277,11 @@ setInterval(() => {
   // The encoder can't keep this rate: fewer, evenly spaced frames look better than holes.
   j.dropBad = s.drop > s.cap * 0.02 ? j.dropBad + 1 : 0;
   Object.assign(s, { cap: 0, enc: 0, drop: 0, bytes: 0, qMax: 0, gapMax: 0, at: now });
-  if (j.dropBad >= 3 && lowerFps(j.conf.framerate)) {
+  if (j.dropBad >= 3 && lowerFps(j.fps)) {
     j.dropBad = 0;
-    const fps = lowerFps(j.conf.framerate);
-    send('log', `encoder can't keep up at ${j.conf.framerate} FPS, now ${fps}`);
-    setup = { ...setup, fps };
+    const fps = lowerFps(j.fps);
+    send('log', `encoder can't keep up at ${Math.round(j.fps)} FPS, now ${fps}`);
+    setup = { ...setup, fps, below: true };
     stop().then(start);
   }
 }, 1000);

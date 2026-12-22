@@ -4,7 +4,7 @@
 //   npx electron test/killclipper/bench.js [caps, e.g. 120,144] [seconds]
 'use strict';
 const path = require('path'), fs = require('fs'), os = require('os');
-const { exec } = require('child_process');
+const { spawn } = require('child_process');
 const args = process.argv.slice(2).filter((a) => /^[\d,]+$/.test(a));
 const caps = (args[0] || '120,144').split(',').map(Number), secs = Number(args[1]) || 10;
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-bench-'));
@@ -28,13 +28,14 @@ const ev = () => ({ sender: game().webContents });
 const set = (k, v) => ipcMain.emit('mmc:set', ev(), k, v);
 const state = () => { const e = ev(); ipcMain.emit('kc:state', e); return e.returnValue; };
 const until = async (fn, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await fn()) return true; } catch { /* not yet */ } await sleep(100); } return false; };
-const gpu = () => new Promise((r) => {
-  const mac = process.platform === 'darwin';
-  exec(mac ? 'ioreg -r -d 1 -c IOAccelerator' : 'nvidia-smi --query-gpu=utilization.gpu,utilization.encoder --format=csv,noheader,nounits', { timeout: 3000 }, (e, o) => {
-    if (e) return r(null);
-    const m = mac ? /"Device Utilization %"=(\d+)/.exec(o) : /^(\d+)/.exec(o.trim()); r(m ? Number(m[1]) : null);
-  });
-});
+// One helper process for the whole run: starting one every second held the app up
+// and made CPU Saver's rests late, which the client itself never does.
+let gpuNow = null;
+const mac = process.platform === 'darwin';
+const helper = mac ? spawn('sh', ['-c', 'while :; do ioreg -r -d 1 -c IOAccelerator | grep -o \'"Device Utilization %"=[0-9]*\' | head -1; sleep 1; done'])
+  : spawn('nvidia-smi', ['--query-gpu=utilization.gpu', '--format=csv,noheader,nounits', '-l', '1']);
+helper.on('error', () => { /* no GPU numbers here */ });
+helper.stdout.on('data', (d) => { const m = /(\d+)\s*$/.exec(String(d)); if (m) gpuNow = Number(m[1]); });
 // CPU seconds each kind of process has used so far
 const cpu = () => { const t = {}; for (const p of app.getAppMetrics()) { const k = p.pid === game().webContents.getOSProcessId() ? 'game' : p.type === 'Tab' ? 'recorder' : p.type; t[k] = (t[k] || 0) + (p.cpu.cumulativeCPUUsage || 0); } return t; };
 const clips = () => { try { const j = JSON.parse(fs.readFileSync(path.join(data, 'clips', 'killclipper', 'index.json'), 'utf8')); return j.clips || j; } catch { return []; } };
@@ -44,14 +45,14 @@ async function run(cap, on) {
   if (on && !(await until(() => state().state === 'recording' && state().stats, 15000))) return { cap, on, error: state() };
   await sleep(4000);
   await js(`window.wantFps = ${cap || 0}; reset()`); const c0 = cpu(), at = Date.now();
-  const g = [], seen = []; const t = setInterval(async () => { const v = await gpu(); if (v != null) g.push(v); if (on && state().stats) seen.push(state().stats); }, 1000);
+  const g = [], seen = []; const t = setInterval(() => { if (gpuNow != null) g.push(gpuNow); if (on && state().stats) seen.push(state().stats); }, 1000);
   await sleep(secs * 1000);
   const dt = (Date.now() - at) / 1000, c = cpu(), f = await js('stats()'); clearInterval(t);
   for (const k in c) c[k] = (c[k] - (c0[k] || 0)) / dt;
   const r = { cap, on, ...f, cpuCores: +(Object.values(c).reduce((a, b) => a + b, 0)).toFixed(2), cpuBy: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, +v.toFixed(2)])), gpuPct: g.length ? Math.round(g.reduce((a, b) => a + b, 0) / g.length) : null };
   // the client's own once-a-second lines of this run
   const lines = fs.readFileSync(path.join(data, 'diagnostics.log'), 'utf8').split('\n').filter((l) => / ticks=\d/.test(l)).slice(-secs), avg = (k) => Math.round(lines.reduce((a, l) => a + Number((new RegExp(' ' + k + '=(\\d+)').exec(l) || [0, 0])[1]), 0) / (lines.length || 1));
-  r.loop = { ticks: avg('ticks'), naps: avg('naps'), napMs: avg('napMs'), napLate: avg('napLate'), pausedSecs: lines.filter((l) => / nap(Paused|Off)=/.test(l)).length, taskMax: avg('taskMax') };
+  r.loop = { ticks: avg('ticks'), naps: avg('naps'), napMs: avg('napMs'), napLate: avg('napLate'), bgSecs: lines.filter((l) => / bg=1/.test(l)).length, pausedSecs: lines.filter((l) => / nap(Paused|Off)=/.test(l)).length, taskMax: avg('taskMax') };
   if (on) {
     const s = state(), n = clips().length;
     ipcMain.emit('mmc:kc-save', ev()); await until(() => clips().length > n, 5000);
@@ -71,4 +72,4 @@ app.whenReady().then(async () => {
   console.log('KCB cap on   fps   p50  p99  max  late  cpu(cores) gpu%');
   for (const r of all) console.log(r.error ? `KCB ${r.cap} ${r.on} no recording` : `KCB ${r.cap} ${r.on ? 'on ' : 'off'} ${r.fps} ${r.p50} ${r.p99} ${r.max} ${r.late} ${r.cpuCores} ${r.gpuPct}`);
   if (process.env.KC_KEEP) { fs.cpSync(path.join(data, 'clips', 'killclipper'), process.env.KC_KEEP, { recursive: true }); }
-}).catch((e) => console.log('KCB failed ' + e.stack)).then(() => { try { console.log(fs.readFileSync(path.join(data, 'diagnostics.log'), 'utf8').split('\n').filter((l) => /killclipper/.test(l)).map((l) => 'KCL ' + l).join('\n')); } catch { /* none */ } fs.rmSync(data, { recursive: true, force: true }); app.exit(0); });
+}).catch((e) => console.log('KCB failed ' + e.stack)).then(() => { try { console.log(fs.readFileSync(path.join(data, 'diagnostics.log'), 'utf8').split('\n').filter((l) => /killclipper/.test(l)).map((l) => 'KCL ' + l).join('\n')); } catch { /* none */ } fs.rmSync(data, { recursive: true, force: true }); helper.kill(); app.exit(0); });
