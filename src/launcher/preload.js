@@ -22,5 +22,11 @@ contextBridge.exposeInMainWorld('mmc', {
   onOnline: (fn) => ipcRenderer.on('mmc:online', (_e, n) => fn(n)),
   // Texture Packs (texmain.js)
   tex: (action, ...args) => ipcRenderer.invoke('mmc:tex', action, ...args),
+  // Killclipper (killclipper/main.js)
+  clips: (action, lib, id, x) => ipcRenderer.invoke('kc', action, lib, id, x),
+  clipState: () => ipcRenderer.sendSync('kc:state'),
+  onClips: (fn) => ipcRenderer.on('mmc:kc-clips', () => fn()),
+  onClipState: (fn) => ipcRenderer.on('mmc:kc-state', (_e, s) => fn(s)),
+  onClipShow: (fn) => ipcRenderer.on('mmc:kc-show', () => fn()),
   onTex: (fn) => ipcRenderer.on('mmc:tex-changed', (_e, s) => fn(s)),
 });

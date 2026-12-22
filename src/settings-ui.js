@@ -339,6 +339,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
 
   // Line icons (24 x 24, drawn with the text colour).
   const ICONS = {
+    clip: '<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 10.5 21.5 7v10l-6-3.5"/>',
     stats: '<path d="M4 20V11M10 20V4M16 20v-8M22 20H2"/>',
     ping: '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/>',
     keys: '<rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h1M10 10h1M14 10h1M18 10h0M7 14h10"/>',
@@ -447,6 +448,18 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     return s;
   }
 
+  // Pick one of a few numbers (a value set elsewhere is kept as its own entry).
+  function numChoice(key, options, unit = '') {
+    const s = el('select', { onchange: () => set(key, Number(s.value)) });
+    const list = options.some(([v]) => v === state[key]) ? options : [...options, [state[key], state[key] + unit]];
+    for (const [v, label] of list) {
+      const o = el('option', { value: String(v) }, label);
+      if (state[key] === v) o.selected = true;
+      s.append(o);
+    }
+    return s;
+  }
+
   // Pick one of a few values (stored as strings), applied live.
   function choice(key, options, after) {
     const s = el('select', { onchange: () => { const from = state[key]; set(key, s.value); if (after) after(from, s.value); } });
@@ -463,6 +476,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   // Painters of the switches on screen, so one setting shown in two places
   // (e.g. Discord Status card and Settings > App) stays in step.
   const togglePainters = [];
+  let kcPaint = null;   // the open Killclipper card's status line
   function toggle(key, apply, after) {
     const b = el('button', { class: 'tog' });
     const paint = () => { b.textContent = state[key] ? 'ON' : 'OFF'; b.classList.toggle('on', !!state[key]); };
@@ -754,6 +768,34 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Resources', 'Food, wood, stone and gold.', toggle('focusResources')),
         row('Age Bar', 'Age text and XP bar.', toggle('focusAge')),
         row('Item Bar', 'Your weapons and buildings at the bottom, with Building Slots counters on it. Number keys still pick them.', toggle('focusItems'))] },
+    { id: 'killclipper', name: 'Killclipper', icon: 'clip', cats: ['hud', 'combat'], desc: 'Records clips of your kills and deaths, with a key to save any moment.',
+      key: 'killclipper',
+      options: () => {
+        const info = el('div', { class: 'info' });
+        const paint = (s) => {
+          s = s || {};
+          info.textContent = (s.state === 'recording' ? `Recording ${s.w}x${s.h}, ${s.fps} FPS, ${s.codec} (${s.encoder}).${s.note ? ' ' + s.note : ''}`
+            : s.text || (state.killclipper ? 'Ready. Recording starts when you join a match.' : 'Off.'))
+            + ' Your graphics card\'s video encoder does the work and nothing is recorded with the CPU. Clips stay on this computer. No sound is recorded.';
+        };
+        try { paint(ipcRenderer.sendSync('kc:state')); } catch (e) { paint(null); }
+        kcPaint = paint;
+        const secs = (list) => list.map((n) => [n, n + ' s']);
+        return [
+          info,
+          row('Clips', 'Watch, rename, keep or delete them in the launcher.', el('button', { class: 'tog on', onclick: () => ipcRenderer.send('kc:open-library') }, 'OPEN LIBRARY')),
+          row('Mode', 'Rolling Buffer keeps only the last seconds and saves clips. Live also writes the whole session to disk (counts towards the disk limit).', choice('kcMode', [['buffer', 'Rolling Buffer'], ['live', 'Live Recording']])),
+          row('Save Clips Of', '', choice('kcClips', [['both', 'Kills and Deaths'], ['kill', 'Kills Only'], ['manual', 'Only With the Key']])),
+          row('Save Key', 'Saves the last seconds at any time in a match. Click, then press a key (Escape cancels).', keyPick('kcKey', 'F9')),
+          row('Seconds Before', 'How much of the time before the moment is in the clip. Longer uses more memory.', numChoice('kcLength', secs([10, 15, 20, 30, 45, 60, 90, 120]), ' s')),
+          row('Seconds After', 'Another kill in that time goes into the same clip.', numChoice('kcAfter', secs([0, 1, 2, 3, 5, 8, 10, 15]), ' s')),
+          row('Resolution', 'Never larger than the game itself.', choice('kcRes', [['native', 'Same as the Game'], ['2160', '2160p'], ['1440', '1440p'], ['1080', '1080p'], ['720', '720p'], ['480', '480p']])),
+          row('Frame Rate', 'Match FPS Cap records every frame up to 240. If your encoder can\'t do that, the next lower rate is used.', numChoice('kcFps', [[0, 'Match FPS Cap'], ...[240, 165, 144, 120, 60, 30].map((n) => [n, n + ' FPS'])], ' FPS')),
+          row('Bitrate', 'Higher = sharper and larger files.', numChoice('kcMbps', [[0, 'Automatic'], ...[4, 8, 12, 16, 20, 30, 40, 60, 80].map((n) => [n, n + ' Mbps'])], ' Mbps')),
+          row('Format', 'H.265 is smaller for the same picture. H.264 plays almost everywhere, for sharing.', choice('kcCodec', [['auto', 'H.265, Else H.264'], ['hevc', 'H.265'], ['h264', 'H.264']])),
+          row('Disk Limit', 'The oldest clips in the Killclipper library are deleted first. Clips you move to Saved are never deleted.', numChoice('kcDiskGB', [1, 2, 5, 10, 20, 50, 100].map((n) => [n, n + ' GB']), ' GB')),
+          row('Message When Saved', 'A short "Clip saved" at the top of the game.', toggle('kcToast'))];
+      } },
     { id: 'wxp', name: 'Weapon XP', icon: 'sword', cats: ['hud'], desc: 'Progress of the weapon you hold to its next material.',
       key: 'weaponXp',
       options: () => [
@@ -1835,6 +1877,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   }
 
   // Settings changed elsewhere (zoom shortcuts, Cmd+I / F3, the HUD editor).
+  ipcRenderer.on('mmc:kc-state', (_e, s) => { if (kcPaint) kcPaint(s); });
   ipcRenderer.on('mmc:cfg', (_e, key, value) => {
     if (key === 'menuKey' && typeof value === 'string') { menuKey = value; paintKeyHints(); }
     if (!state) return;

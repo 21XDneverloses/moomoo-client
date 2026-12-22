@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://moomoo.io; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: mmcclip: https://moomoo.io; media-src mmcclip:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'none'">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hammersmith+One&family=Inter:wght@400;500;600;700&display=swap">
 <title>MooMoo Client</title>
 <link rel="stylesheet" href="launcher.css">
@@ -23,6 +23,8 @@
     </div>
     <button class="nav active" data-page="home" title="Home">
       <svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/></svg><span>Home</span></button>
+    <button class="nav" data-page="clips" title="Killclipper">
+      <svg viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="2.5"/><path d="M15 10.5 21 7v10l-6-3.5"/></svg><span>Clips</span></button>
     <button class="nav" data-page="settings" title="Settings">
       <svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Settings</span></button>
     <button class="nav" data-page="textures" title="Texture Packs">
@@ -83,6 +85,39 @@
           <div class="qrow"><span>Damage numbers</span><button class="sw" data-key="damageNumbers"></button></div>
         </div>
       </div>
+    </section>
+
+    <!-- CLIPS (clips-ui.js) -->
+    <section class="page" id="page-clips">
+      <div class="kc-head"><h1 class="ptitle">Killclipper</h1><button class="sw" id="kcOn" title="Killclipper on / off" aria-label="Killclipper on / off"></button><span class="grow"></span>
+        <button class="btn small ghost" id="kcMore">Settings</button></div>
+      <p class="kc-status" id="kcStatus"></p>
+      <div class="groups" id="kcSettings" hidden>
+        <div class="card"><h3>Recording</h3>
+          <div class="qrow"><span>Mode</span><select data-kc="kcMode"><option value="buffer">Rolling buffer</option><option value="live">Live: whole session</option></select></div>
+          <div class="qrow"><span>Save clips of</span><select data-kc="kcClips"><option value="both">Kills and deaths</option><option value="kill">Kills only</option><option value="manual">Only with the hotkey</option></select></div>
+          <div class="qrow"><span>Seconds before</span><select data-kc="kcLength" data-num="1" data-unit="s"><option value="10">10 s</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="45">45 s</option><option value="60">60 s</option><option value="90">90 s</option><option value="120">120 s</option></select></div>
+          <div class="qrow"><span>Seconds after</span><select data-kc="kcAfter" data-num="1" data-unit="s"><option value="0">0 s</option><option value="1">1 s</option><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="8">8 s</option><option value="10">10 s</option><option value="15">15 s</option></select></div>
+          <div class="qrow"><span>Disk limit</span><select data-kc="kcDiskGB" data-num="1" data-unit="GB"><option value="1">1 GB</option><option value="2">2 GB</option><option value="5">5 GB</option><option value="10">10 GB</option><option value="20">20 GB</option><option value="50">50 GB</option><option value="100">100 GB</option></select></div>
+        </div>
+        <div class="card"><h3>Quality</h3>
+          <div class="qrow"><span>Resolution</span><select data-kc="kcRes"><option value="native">Same as the game</option><option value="2160">2160p</option><option value="1440">1440p</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select></div>
+          <div class="qrow"><span>Frame rate</span><select data-kc="kcFps" data-num="1" data-unit="FPS"><option value="0">Match FPS cap</option><option value="240">240 FPS</option><option value="165">165 FPS</option><option value="144">144 FPS</option><option value="120">120 FPS</option><option value="60">60 FPS</option><option value="30">30 FPS</option></select></div>
+          <div class="qrow"><span>Bitrate</span><select data-kc="kcMbps" data-num="1" data-unit="Mbps"><option value="0">Automatic</option><option value="4">4 Mbps</option><option value="8">8 Mbps</option><option value="12">12 Mbps</option><option value="16">16 Mbps</option><option value="20">20 Mbps</option><option value="30">30 Mbps</option><option value="40">40 Mbps</option><option value="60">60 Mbps</option><option value="80">80 Mbps</option></select></div>
+          <div class="qrow"><span>Format</span><select data-kc="kcCodec"><option value="auto">H.265, else H.264</option><option value="hevc">H.265</option><option value="h264">H.264</option></select></div>
+          <p class="muted">The save key is set in the game's menu, on the Killclipper card.</p>
+        </div>
+      </div>
+      <div class="kc-tools"><div class="seg" id="kcLib"><button data-v="killclipper">Killclipper</button><button data-v="saved">Saved</button></div>
+        <span class="muted" id="kcUse"></span><span class="grow"></span>
+        <select id="kcSort" aria-label="Sort"><option value="newest">Newest first</option><option value="streak">Longest kill streak</option><option value="weapon">Weapon</option></select>
+        <button class="btn small ghost" id="kcFolder">Open folder</button></div>
+      <div class="kc-chips" id="kcChips"></div>
+      <div class="kc-msg" id="kcMsg"></div>
+      <div class="kc-grid" id="kcGrid"></div>
+      <div class="kc-player" id="kcPlayer" hidden><div class="kc-pbox">
+        <div class="kc-pbar"><b class="kc-pt"></b><span class="grow"></span><button class="btn small ghost kc-prev">Previous</button><button class="btn small ghost kc-next">Next</button><button class="btn small ghost kc-x">Close</button></div>
+        <video controls loop disablepictureinpicture></video><div class="kc-pe"></div></div></div>
     </section>
 
     <!-- SETTINGS -->
@@ -167,6 +202,7 @@
   </footer>
 </div>
 <script src="texpack-ui.js"></script>
+<script src="clips-ui.js"></script>
 <script src="launcher.js"></script>
 </body>
 </html>

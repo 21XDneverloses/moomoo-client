@@ -45,7 +45,7 @@ app.whenReady().then(async () => {
   const js = (code) => win.webContents.executeJavaScript(code);
   const shot = async (name) => { if (SHOT) fs.writeFileSync(path.join(SHOT, name + '.png'), (await win.webContents.capturePage()).toPNG()); };
   await wait(1200);
-  for (const page of ['home', 'settings', 'versions', 'about']) {
+  for (const page of ['home', 'clips', 'settings', 'versions', 'about']) {
     await js(`document.querySelector('.nav[data-page="${page}"]').click()`); await wait(400); await shot('launcher-' + page);
   }
   await js(`document.querySelector('.nav[data-page="home"]').click()`); await wait(300);

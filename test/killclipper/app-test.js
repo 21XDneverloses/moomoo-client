@@ -73,6 +73,22 @@ async function main() {
     await sleep(500);
     ok(JSON.parse(fs.readFileSync(path.join(data, 'config.json'))).killclipper === false && !recs().length, 'the feature switched itself off and the recorder is gone');
     ok(await js(`(document.getElementById('mmc-kc-toast')||{}).textContent`).then((t) => /hardware/.test(t || '')), 'the game shows the message');
+    // the card in the game's menu
+    game().setContentSize(1200, 760); game().webContents.send('mmc:toggle-settings'); await sleep(900);
+    // (the menu's shadow root is closed: reached through the debugger)
+    const dbg = game().webContents.debugger; if (!dbg.isAttached()) dbg.attach();
+    const { root } = await dbg.sendCommand('DOM.getDocument', { depth: -1, pierce: true });
+    const find = (n) => ((n.attributes || []).includes('mmc-settings-host') ? n : (n.children || []).map(find).find(Boolean));
+    const { object } = await dbg.sendCommand('DOM.resolveNode', { nodeId: find(root).shadowRoots[0].nodeId });
+    const inMenu = async (body) => (await dbg.sendCommand('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: `function () { ${body} }`, returnByValue: true })).result.value;
+    const open = await inMenu(`const c = [...this.querySelectorAll('*')].filter((n) => n.childElementCount === 0 && n.textContent.trim().toUpperCase() === 'KILLCLIPPER').map((n) => n.closest('.mod, .card') || n.parentElement)[0]; if (!c) return 'no card'; const o = [...c.querySelectorAll('button')].find((b) => /OPTIONS/i.test(b.textContent)); (o || c).click(); return o ? 'options' : c.className;`);
+    await sleep(600);
+    const names = await inMenu(`return [...this.querySelectorAll('.row .name')].map((n) => n.textContent)`);
+    ok(['Mode', 'Save Clips Of', 'Save Key', 'Resolution', 'Frame Rate', 'Bitrate', 'Disk Limit'].every((n) => names.includes(n)), 'the card has every setting (' + open + ')');
+    ok(await inMenu(`return /No hardware video encoder/.test((this.querySelector('.info') || {}).textContent)`), 'the card says why it is off');
+    await inMenu(`const r = [...this.querySelectorAll('.row')].find((n) => n.querySelector('.name') && n.querySelector('.name').textContent === 'Seconds Before'); const x = r.querySelector('select'); x.value = '60'; x.dispatchEvent(new Event('change'));`); await sleep(500);
+    ok(JSON.parse(fs.readFileSync(path.join(data, 'config.json'))).kcLength === 60, 'a change in the card is saved');
+    if (out) { fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, 'card.png'), (await game().webContents.capturePage()).toPNG()); }
     return;
   }
   ok(await until(() => state().state === 'ready', 15000), 'encoder found: ' + JSON.stringify(state()));

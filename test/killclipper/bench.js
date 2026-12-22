@@ -1,0 +1,62 @@
+// What Killclipper costs: the real client (src/main.js) with a stand-in WebGL
+// scene, off / on / off / on at each FPS cap. Needs a hardware encoder; about
+// a minute per cap. Prints one KCB line per run, then a table.
+//   npx electron test/killclipper/bench.js [caps, e.g. 120,144] [seconds]
+'use strict';
+const path = require('path'), fs = require('fs'), os = require('os');
+const { exec } = require('child_process');
+const args = process.argv.slice(2).filter((a) => /^[\d,]+$/.test(a));
+const caps = (args[0] || '120,144').split(',').map(Number), secs = Number(args[1]) || 10;
+const data = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-bench-'));
+process.env.MMC_USER_DATA = data;
+if (process.env.KC_SOFT) process.env.MMC_KC_SOFTWARE_TEST = '1';
+fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ showLauncher: false, autoUpdate: false, discordPresence: false, showOnlineCount: false, blockAds: false, fpsCap: caps[0], kcLength: 5, kcAfter: 1, kcToast: false, ...JSON.parse(process.env.KC_CFG || '{}') }));
+const html = fs.readFileSync(path.join(__dirname, 'spike-game.html'), 'utf8').replace('<canvas id="c"', '<div id="mainMenu" style="display:none"></div><canvas id="c"').replace('let cap = 120', 'let cap = 1e9')
+  .replace('iv = 1000 / cap;', 'iv = q(.5);');      // the client's own cap paces the page here
+fs.writeFileSync(path.join(data, 'index.html'), html);
+process.env.MMC_URL = 'file://' + path.join(data, 'index.html');
+const { app, BrowserWindow, ipcMain } = require('electron');
+require('../../src/main.js');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const game = () => BrowserWindow.getAllWindows().find((w) => /index\.html$/.test(w.webContents.getURL()));
+const js = (c) => game().webContents.executeJavaScript(c, true);
+const ev = () => ({ sender: game().webContents });
+const set = (k, v) => ipcMain.emit('mmc:set', ev(), k, v);
+const state = () => { const e = ev(); ipcMain.emit('kc:state', e); return e.returnValue; };
+const until = async (fn, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await fn()) return true; } catch { /* not yet */ } await sleep(100); } return false; };
+const gpu = () => new Promise((r) => {
+  const mac = process.platform === 'darwin';
+  exec(mac ? 'ioreg -r -d 1 -c IOAccelerator' : 'nvidia-smi --query-gpu=utilization.gpu,utilization.encoder --format=csv,noheader,nounits', { timeout: 3000 }, (e, o) => {
+    if (e) return r(null);
+    const m = mac ? /"Device Utilization %"=(\d+)/.exec(o) : /^(\d+)/.exec(o.trim()); r(m ? Number(m[1]) : null);
+  });
+});
+const cpu = () => { const t = {}; for (const p of app.getAppMetrics()) t[p.type === 'Tab' ? 'pages' : p.type] = (t[p.type === 'Tab' ? 'pages' : p.type] || 0) + p.cpu.percentCPUUsage; return t; };
+const clips = () => { try { const j = JSON.parse(fs.readFileSync(path.join(data, 'clips', 'killclipper', 'index.json'), 'utf8')); return j.clips || j; } catch { return []; } };
+
+async function run(cap, on) {
+  set('fpsCap', cap); set('killclipper', on);
+  if (on && !(await until(() => state().state === 'recording' && state().stats, 15000))) return { cap, on, error: state() };
+  await sleep(2500);
+  await js('reset()'); cpu(); await sleep(50); cpu();
+  const g = [], seen = []; const t = setInterval(async () => { const v = await gpu(); if (v != null) g.push(v); if (on && state().stats) seen.push(state().stats); }, 1000);
+  await sleep(secs * 1000);
+  const c = cpu(), f = await js('stats()'); clearInterval(t);
+  const r = { cap, on, ...f, cpuCores: +(Object.values(c).reduce((a, b) => a + b, 0) / 100).toFixed(2), cpuBy: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, +(v / 100).toFixed(2)])), gpuPct: g.length ? Math.round(g.reduce((a, b) => a + b, 0) / g.length) : null };
+  if (on) {
+    const s = state(), n = clips().length;
+    ipcMain.emit('mmc:kc-save', ev()); await until(() => clips().length > n, 5000);
+    const k = clips().sort((a, b) => b.at - a.at)[0] || {};
+    r.rec = { codec: s.codec, size: s.w + 'x' + s.h, fps: s.fps, askMbps: s.mbps, note: s.note, dropped: seen.reduce((a, x) => a + x.drop, 0), queueMax: Math.max(0, ...seen.map((x) => x.qMax)), gotFps: +(seen.reduce((a, x) => a + x.fps, 0) / (seen.length || 1)).toFixed(1), gapMaxMs: +Math.max(0, ...seen.map((x) => x.gapMaxMs)).toFixed(1), mbps: +(seen.reduce((a, x) => a + x.mbps, 0) / (seen.length || 1)).toFixed(1), bufferMB: seen.length ? Math.round(seen[seen.length - 1].ringMB) : 0 };
+    r.clip = { s: k.durMs / 1000, fps: k.fps, gapMaxMs: k.gapMaxMs, MB: +(k.bytes / 1e6).toFixed(1) };
+  }
+  return r;
+}
+app.whenReady().then(async () => {
+  await until(() => game() && !game().webContents.isLoading(), 15000); await sleep(2000);
+  const all = [];
+  for (const cap of caps) for (const on of [false, true, false, true]) { const r = await run(cap, on); all.push(r); console.log('KCB ' + JSON.stringify(r)); }
+  console.log('KCB cap on   fps   p50  p99  max  late  cpu(cores) gpu%');
+  for (const r of all) console.log(r.error ? `KCB ${r.cap} ${r.on} no recording` : `KCB ${r.cap} ${r.on ? 'on ' : 'off'} ${r.fps} ${r.p50} ${r.p99} ${r.max} ${r.late} ${r.cpuCores} ${r.gpuPct}`);
+  if (process.env.KC_KEEP) { fs.cpSync(path.join(data, 'clips', 'killclipper'), process.env.KC_KEEP, { recursive: true }); }
+}).catch((e) => console.log('KCB failed ' + e.stack)).then(() => { try { console.log(fs.readFileSync(path.join(data, 'diagnostics.log'), 'utf8').split('\n').filter((l) => /killclipper/.test(l)).map((l) => 'KCL ' + l).join('\n')); } catch { /* none */ } fs.rmSync(data, { recursive: true, force: true }); app.exit(0); });

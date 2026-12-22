@@ -26,6 +26,7 @@ function go(page) {
   document.querySelector('main').scrollTop = 0;
   if (page === 'versions') loadVersions();
   if (page === 'textures') showTextures();
+  if (page === 'clips') showClips(); else if (clipsUi) clipsUi.hide();
 }
 $$('.nav').forEach((b) => { b.onclick = () => go(b.dataset.page); });
 $('#allNotes').onclick = () => go('versions');
@@ -44,6 +45,17 @@ function showTextures() {
   }
   if (texMgr) texMgr.refresh();
 }
+
+// ---- Killclipper (clips-ui.js) ----
+let clipsUi = null;
+function showClips() {
+  /* global buildClips */
+  if (!clipsUi) clipsUi = buildClips({ node: $('#page-clips'), call: (...a) => mmc.clips(...a), state: () => mmc.clipState(), cfg: () => cfg, set });
+  clipsUi.show();
+}
+mmc.onClips(() => { if (clipsUi) clipsUi.changed(); });
+mmc.onClipState((s) => { if (clipsUi) clipsUi.onState(s); });
+mmc.onClipShow(() => go('clips'));
 
 // ---- settings controls (all apply live) ----
 function set(key, value) { cfg[key] = value; mmc.set(key, value); paint(); }
@@ -80,6 +92,7 @@ function paintTheme() {
 
 function paint() {
   paintTheme();
+  if (clipsUi) clipsUi.paint();
   if (typeof paintPicker === 'function' && document.getElementById('pickRegion')) try { paintPicker(); } catch { /* before the picker is set up */ }
   $('#qCap').value = String(cfg.fpsCap);
   $$('select[data-cap]').forEach((s) => { s.value = String(cfg[s.dataset.cap]); });
@@ -89,6 +102,7 @@ function paint() {
   document.body.classList.toggle('show-beta', !!cfg.betaChannel);
 }
 paint();
+if (info.page) go(info.page);
 mmc.onCfg((k, v) => { cfg[k] = v; paint(); });
 
 // ---- players online (count from the app's live counter) ----

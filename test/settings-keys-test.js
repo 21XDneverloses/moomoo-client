@@ -29,7 +29,7 @@ const valid = (key, value) => {
 };
 // every control in the menu works on a known setting
 const used = new Set();
-for (const m of ui.matchAll(/(?<![.\w])(?:toggle|slider|choice|colorPick|keyPick|groupChips)\('([a-zA-Z0-9]+)'/g)) used.add(m[1]);
+for (const m of ui.matchAll(/(?<![.\w])(?:toggle|slider|choice|numChoice|colorPick|keyPick|groupChips)\('([a-zA-Z0-9]+)'/g)) used.add(m[1]);
 for (const m of ui.matchAll(/spinRow\('[^']*', '[^']*', '([a-zA-Z]+)'\)/g)) { used.add(m[1]); used.add(m[1] + 'Speed'); }
 for (const m of ui.matchAll(/\bkey: '([a-zA-Z0-9]+)'/g)) used.add(m[1]);
 for (const k of used) {
@@ -48,6 +48,8 @@ NEW.push('cursorOn', 'cursorStyle', 'cursorColor', 'cursorSize', 'cursorOutline'
   'hitRange', 'hrSelf', 'hrEnemy', 'hrRanged', 'hrMark', 'hrSelfArc', 'hrMode', 'hrSelfColor', 'hrEnemyColor', 'hrOpacity', 'chatColors', 'chatSelfColor', 'chatTribeColor', 'chatOtherColor',
   'nameColors', 'nameSelfColor', 'nameTeamColor', 'nameEnemyColor',
   'hbarOn', 'hbarLength', 'hbarThick', 'hbarVertical', 'hbarSide', 'hbarWho');
+NEW.push('killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast');
+ok(DEFAULTS.killclipper === false, 'Killclipper starts off');
 for (const k of NEW) ok(valid(k, DEFAULTS[k]), 'default of ' + k + ' (' + JSON.stringify(DEFAULTS[k]) + ') fails its own check, so it would not save');
 // off by default: every module, and every part that shows what the game doesn't
 for (const k of ['structAnim', 'weaponXp', 'buildCounts', 'ownRings', 'hitboxes', 'hbEnemy', 'turretHatBar', 'turretDots', 'mapDetail', 'mapBosses', 'mapGold', 'mapTrees', 'mapRocks', 'mapBushes', 'mapCacti', 'mapExpand', 'hurtFlash', 'motionBlur'])
