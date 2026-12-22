@@ -38,7 +38,7 @@ function run() {
 fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ showLauncher: true, autoUpdate: false, blockAds: false, discordPresence: false, showOnlineCount: false, fpsUnlock: false }));
 execFileSync('node', [__filename, '--seed', data], { stdio: 'inherit' });
 const hostLog = path.join(data, 'host.txt');
-const host = spawn('node', ['--input-type=module', '-e', `import { serve } from ${JSON.stringify(path.join(__dirname, 'share-host.mjs'))}; import fs from 'node:fs'; const s = await serve(); fs.writeFileSync(${JSON.stringify(hostLog)}, s.url);`], { stdio: 'inherit' });
+const host = spawn('node', [path.join(__dirname, 'share-host.js'), data], { stdio: 'inherit' });     // stands in for catbox.moe: nothing leaves this computer
 while (!fs.existsSync(hostLog) || !fs.readFileSync(hostLog, 'utf8')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
 process.env.MMC_SHARE_URL = fs.readFileSync(hostLog, 'utf8');
 process.on('exit', () => host.kill());
@@ -84,21 +84,23 @@ app.whenReady().then(async () => {
   await press('Best insta: "ever"', 'To Killclipper'); await sleep(400); await js(`document.querySelector('#kcLib [data-v=killclipper]').click()`); ok((await titles()).length === 6, 'and back');
   await press('Saved clip', 'Delete'); ok((await titles()).length === 6, 'delete asks first'); await press('Saved clip', 'Delete it?'); await sleep(400); ok((await titles()).length === 5, 'then deletes');
   // share
-  const shareOne = async (title) => { clipboard.writeText('-'); await press(title, 'Share link'); await until(() => clipboard.readText().startsWith(process.env.MMC_SHARE_URL + '/c/'), 25000); return clipboard.readText(); };
+  const shareOne = async (title) => { clipboard.writeText('-'); await press(title, 'Share link'); await sleep(300); ok(!fs.existsSync(path.join(data, 'got.json')) && /can't be taken back/.test(await js(`kcMsg.textContent`)), 'share asks first, nothing sent yet'); await press(title, 'Upload it?'); await until(async () => /^http.*\.mp4$/.test(await clipboard.readText()), 25000); return clipboard.readText(); };
   if (CONVERT) {
     const u2 = await shareOne('Killed by zed');
     if (ok(u2 !== '-', 'an H.265 clip is shared as an H.264 copy: ' + u2)) {
-      const f = path.join(data, 'got.mp4'); fs.writeFileSync(f, Buffer.from(await (await fetch(u2.replace('/c/', '/v/') + '.mp4')).arrayBuffer()));
+      const f = path.join(data, 'got.mp4'); fs.writeFileSync(f, Buffer.from(await (await fetch(u2)).arrayBuffer()));
       const pr = execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', 'stream=codec_name,nb_read_frames,duration', '-of', 'csv=p=0', f]).toString().trim(); ok(/^h264,2\.0\d+,60$/.test(pr), 'the copy has every frame and the same length: ' + pr);
     }
     return;
   }
   const u = await shareOne('3 kills');
   if (ok(u !== '-', 'share: link copied ' + u)) {
-    ok(/3 kills/.test(await (await fetch(u)).text()) && (await fetch(u.replace('/c/', '/v/') + '.mp4')).status === 200, 'the link opens a page with the clip');
-    await until(() => js(`[...document.querySelectorAll('.kc-acts button')].some((b) => b.textContent === 'Stop sharing')`), 3000); await shot('clips-shared');
-    ok(!/token/.test(await js(`mmc.clips('list').then((r) => JSON.stringify(r))`)), 'the page never gets the delete token');
-    await press('3 kills', 'Stop sharing'); await sleep(600); ok((await fetch(u)).status === 404, 'stop sharing: the link is dead');
+    const got = JSON.parse(fs.readFileSync(path.join(data, 'got.json'), 'utf8')), sent = Buffer.from(await (await fetch(u)).arrayBuffer());
+    const file = fs.readdirSync(path.join(data, 'clips', 'killclipper')).find((f) => /^c2/.test(f));
+    ok(sent.equals(fs.readFileSync(path.join(data, 'clips', 'killclipper', file))), 'the uploaded video is the clip, byte for byte');
+    ok(got.fields.join() === 'reqtype=fileupload,fileToUpload=clip.mp4' && !/kills|ann|Bow/.test(JSON.stringify(got)), 'only the video is sent, no names: ' + JSON.stringify(got));
+    await until(() => js(`[...document.querySelectorAll('.kc-acts button')].some((b) => b.textContent === 'Copy link')`), 3000); await shot('clips-shared');
+    clipboard.writeText('-'); await press('3 kills', 'Copy link'); await until(async () => (await clipboard.readText()) === u, 3000); ok((await clipboard.readText()) === u && JSON.parse(fs.readFileSync(path.join(data, 'got.json'))).n === 1, 'Copy link copies it again without a second upload (' + await clipboard.readText() + ', ' + await js('kcMsg.textContent') + ')');
   }
   // settings
   await js(`kcMore.click()`); await js(`(() => { const s = document.querySelector('[data-kc=kcLength]'); s.value = '60'; s.onchange(); const r = document.querySelector('[data-kc=kcRes]'); r.value = '720'; r.onchange(); })()`); await sleep(500);

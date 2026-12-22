@@ -14,8 +14,8 @@ killclipper.registerScheme(protocol);
 
 const DISCORD_CLIENT_ID = '1578143214055989258'; // Discord Application ID (Developer Portal). Empty = presence off.
 // The client's own live counter (counter/worker.js on Cloudflare). Empty = off.
-// Links for shared Killclipper clips (share/worker.js on Cloudflare). Empty = no Share button.
-const SHARE_URL = process.env.MMC_SHARE_URL || '';
+// Links for shared Killclipper clips: catbox.moe (no account). Used only after Share link is pressed and confirmed.
+const SHARE_URL = process.env.MMC_SHARE_URL || 'https://catbox.moe/user/api.php';
 const COUNTER_URL = process.env.MMC_COUNTER_URL || 'https://moomoo-client-counter.21xdaslgyt.workers.dev';
 
 app.setName('MooMoo Client');

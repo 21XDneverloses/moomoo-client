@@ -106,7 +106,7 @@ function createLibrary(root, log = () => {}) {
       c.title = t; await save(lib);
       return c;
     },
-    // The link of a shared clip ({ url, id, token, expires }), or null.
+    // The link of a shared clip ({ url }), or null.
     async setShare(lib, id, share) {
       const c = get(lib, id);
       if (c) { if (share) c.share = share; else delete c.share; await save(lib); }

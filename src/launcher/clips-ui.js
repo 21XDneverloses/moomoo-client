@@ -28,7 +28,7 @@
     const $ = (s) => o.node.querySelector(s);
     const status = $('#kcStatus'), grid = $('#kcGrid'), chips = $('#kcChips'), use = $('#kcUse'), msg = $('#kcMsg');
     const urlOf = (c, ext) => `${data.base}${lib}/${c.id}.${ext}`;
-    const say = (text, bad) => { msg.textContent = text || ''; msg.classList.toggle('err', !!bad); clearTimeout(msgTimer); if (text) msgTimer = setTimeout(() => { msg.textContent = ''; }, 5000); };
+    const say = (text, bad, ms = 5000) => { msg.textContent = text || ''; msg.classList.toggle('err', !!bad); clearTimeout(msgTimer); if (text) msgTimer = setTimeout(() => { msg.textContent = ''; }, ms); };
     async function act(action, id, x) {
       const r = await o.call(action, lib, id, x);
       if (!r || r.error) say((r && r.error) || 'That didn\'t work.', true);
@@ -103,17 +103,22 @@
       const acts = el('div', 'kc-acts');
       const del = btn('', 'Delete', async (b) => {
         if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Delete it?'; b.classList.add('sure'); setTimeout(() => { delete b.dataset.sure; b.textContent = 'Delete'; b.classList.remove('sure'); }, 3000); return; }
-        if (c.share && !(await act('unshare', c.id))) return;      // its link goes with it
         if (await act('delete', c.id)) load();
       });
       acts.append(btn('', 'Rename', () => rename(c, title)), btn('', lib === 'saved' ? 'To Killclipper' : 'Keep in Saved', async () => { if (await act('move', c.id)) { say(`Moved to ${LIBS[lib === 'saved' ? 'killclipper' : 'saved']}.`); load(); } }, lib === 'saved' ? 'Move back to the Killclipper library (its disk limit applies again)' : 'Move to the Saved library: the disk limit never deletes it there'),
         btn('', 'Show file', () => act('show', c.id)), del);
       if (data.canShare && c.type !== 'session') {
-        const b = btn('go', c.share ? 'Copy link' : 'Share link', () => share(c), c.share ? 'Anyone with the link can watch it until ' + when(c.share.expires) : 'Uploads this clip and copies a link. Anyone with the link can watch it, for 30 days.');
+        const b = btn('go', c.share ? 'Copy link' : 'Share link', (x) => {
+          if (!c.share && !x.dataset.sure) {
+            x.dataset.sure = '1'; x.textContent = 'Upload it?'; say('This puts the clip on catbox.moe for anyone with the link. It stays there for good and can\'t be taken back.', false, 9000);
+            setTimeout(() => { if (x.dataset.sure) { delete x.dataset.sure; if (!x.disabled) x.textContent = 'Share link'; } }, 9000);
+            return;
+          }
+          delete x.dataset.sure; share(c);
+        }, c.share ? c.share.url : 'Uploads this clip to catbox.moe and copies a link');
         b.dataset.share = c.id;
         if (sharing && sharing.id === c.id) { b.disabled = true; b.textContent = sharing.text; }
         acts.prepend(b);
-        if (c.share) acts.append(btn('', 'Stop sharing', async () => { if (await act('unshare', c.id)) { say('The link no longer works.'); load(); } }, 'Deletes the uploaded copy; your clip stays'));
       }
       t.append(pic, title, sub, info, acts);
       return t;

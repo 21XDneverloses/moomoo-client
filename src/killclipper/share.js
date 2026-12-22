@@ -1,40 +1,49 @@
 'use strict';
-// "Share link": uploads one clip, only when its Share button was pressed, to the
-// client's own clip host (share/worker.js), and takes it down again on request.
+// "Share link": uploads one clip, only after Share was pressed and confirmed, to
+// catbox.moe, a public file host that needs no account and keeps files for
+// good. Without an account an upload can't be deleted again, so the page says
+// that first. Only the video is sent: a neutral file name, no title, no names.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
 const https = require('https');
+const crypto = require('crypto');
 
-const MAX_BYTES = 95e6;         // the host's limit
+const MAX_BYTES = 195e6;        // the host takes 200 MB
 const MAX_MS = 200000;          // longer (live sessions) can't fit at a decent quality
 
-function call(method, url, { file, bytes, token, onProgress } = {}) {
+// -> the link the host answers with (plain text)
+function post(api, file, bytes, onProgress) {
   return new Promise((resolve, reject) => {
-    const u = new URL(url);
-    const req = (u.protocol === 'http:' ? http : https).request(u, { method, headers: {
-      ...(file ? { 'content-type': 'video/mp4', 'content-length': bytes } : {}), ...(token ? { authorization: 'Bearer ' + token } : {}) } }, (res) => {
+    const u = new URL(api), mark = '----mmc' + crypto.randomBytes(12).toString('hex');
+    const head = Buffer.from(`--${mark}\r\ncontent-disposition: form-data; name="reqtype"\r\n\r\nfileupload\r\n--${mark}\r\ncontent-disposition: form-data; name="fileToUpload"; filename="clip.mp4"\r\ncontent-type: video/mp4\r\n\r\n`);
+    const tail = Buffer.from(`\r\n--${mark}--\r\n`);
+    const req = (u.protocol === 'http:' ? http : https).request(u, { method: 'POST', headers: {
+      'content-type': 'multipart/form-data; boundary=' + mark, 'content-length': head.length + bytes + tail.length, 'user-agent': 'MooMooClient' } }, (res) => {
       let text = ''; res.setEncoding('utf8');
-      res.on('data', (d) => { if (text.length < 1e5) text += d; });
+      res.on('data', (d) => { if (text.length < 1e4) text += d; });
       res.on('end', () => {
-        let j = {}; try { j = JSON.parse(text); } catch { /* not ours */ }
-        if (res.statusCode === 200 && !j.error) resolve(j);
-        else reject(Object.assign(new Error(j.error || `The clip host answered ${res.statusCode}.`), { status: res.statusCode, plain: true }));
+        text = text.trim();
+        // only a link to a file on the host itself is ever copied
+        if (res.statusCode === 200 && /^https?:\/\/[a-z0-9.:-]+\/[a-z0-9]+\.mp4$/i.test(text) && fromHost(text, u)) resolve(text);
+        else reject(Object.assign(new Error(`The file host refused the clip (${res.statusCode}). Try again later.`), { plain: true }));
       });
     });
     req.setTimeout(60000, () => req.destroy(new Error('timeout')));
     req.on('error', reject);
-    if (!file) { req.end(); return; }
+    req.write(head);
     let sent = 0;
     const s = fs.createReadStream(file);
-    s.on('data', (d) => { sent += d.length; if (onProgress) onProgress(sent / bytes); });
+    s.on('data', (d) => { sent += d.length; onProgress(sent / bytes); });
     s.on('error', (e) => req.destroy(e));
-    s.pipe(req);
+    s.on('end', () => req.end(tail));
+    s.pipe(req, { end: false });
   });
 }
+const fromHost = (link, api) => { const h = new URL(link).hostname; return h === api.hostname || h.endsWith('.' + api.hostname); };
 
-module.exports = function createShare({ base, BrowserWindow, session, ipcMain, log, testSoftware }) {
+module.exports = function createShare({ api, BrowserWindow, session, ipcMain, log, testSoftware }) {
   let busy = false;
   // An H.264 copy in the temp folder, made by the graphics card in its own window.
   async function convert(from, onProgress) {
@@ -63,8 +72,8 @@ module.exports = function createShare({ base, BrowserWindow, session, ipcMain, l
     } catch (e) { fs.promises.rm(to, { force: true }).catch(() => {}); throw e; } finally { ipcMain.removeListener('kc:convert', listen); if (!w.isDestroyed()) w.destroy(); }
   }
   return {
-    on: !!base,
-    // -> { url, id, token, expires }
+    on: !!api,
+    // -> the link
     async upload(clip, file, onProgress) {
       if (busy) throw Object.assign(new Error('Another clip is being shared. Wait for it to finish.'), { plain: true });
       if (clip.durMs > MAX_MS) throw Object.assign(new Error('That recording is too long for a link (3 minutes at most). Share a clip instead.'), { plain: true });
@@ -81,14 +90,10 @@ module.exports = function createShare({ base, BrowserWindow, session, ipcMain, l
         }
         if (bytes > MAX_BYTES) throw Object.assign(new Error('That clip is too large for a link.'), { plain: true });
         onProgress('upload', 0);
-        const r = await call('POST', `${base}/v1/clip?title=${encodeURIComponent(clip.title)}`, { file: send, bytes, onProgress: (p) => onProgress('upload', p) });
-        if (!/^https?:\/\//.test(r.url || '') || new URL(r.url).origin !== new URL(base).origin) throw new Error('bad answer');
+        const url = await post(api, send, bytes, (p) => onProgress('upload', p));
         log(`killclipper shared ${(bytes / 1e6).toFixed(1)}MB converted=${tmp ? 1 : 0}`);
-        return { url: r.url, id: String(r.id), token: String(r.token), expires: Number(r.expires) || 0 };
+        return url;
       } finally { busy = false; if (tmp) fs.promises.rm(tmp, { force: true }).catch(() => {}); }
-    },
-    async takeDown(s) {
-      try { await call('DELETE', `${base}/v1/clip/${encodeURIComponent(s.id)}`, { token: s.token }); } catch (e) { if (e.status !== 404) throw e; }
     },
   };
 };

@@ -10,9 +10,11 @@ const caps = (args[0] || '120,144').split(',').map(Number), secs = Number(args[1
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-bench-'));
 process.env.MMC_USER_DATA = data;
 if (process.env.KC_SOFT) process.env.MMC_KC_SOFTWARE_TEST = '1';
-fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ showLauncher: false, autoUpdate: false, discordPresence: false, showOnlineCount: false, blockAds: false, fpsCap: caps[0], kcLength: 5, kcAfter: 1, kcToast: false, ...JSON.parse(process.env.KC_CFG || '{}') }));
+fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ showLauncher: false, autoUpdate: false, discordPresence: false, showOnlineCount: false, blockAds: false, fpsCap: caps[0], kcLength: 5, kcAfter: 1, kcToast: false, bgCap: 0, hiddenCap: 0, ...JSON.parse(process.env.KC_CFG || '{}') }));
 const html = fs.readFileSync(path.join(__dirname, 'spike-game.html'), 'utf8').replace('<canvas id="c"', '<div id="mainMenu" style="display:none"></div><canvas id="c"').replace('let cap = 120', 'let cap = 1e9')
   .replace('iv = 1000 / cap;', 'iv = 1000 / (window.wantFps || 1e9);')
+  // the frame's number in 14 squares, bottom left: check.js reads it back from the clip
+  .replace('gl.drawArrays(4, 0, N * 6);', 'gl.drawArrays(4, 0, N * 6); window.fn = (window.fn || 0) + 1; gl.enable(gl.SCISSOR_TEST); for (let i = 0; i < 14; i++) { const v = (fn >> i) & 1, q = 16 * devicePixelRatio; gl.scissor(i * q, 0, q, q); gl.clearColor(v, v, v, 1); gl.clear(16384); } gl.disable(gl.SCISSOR_TEST);')
   // the game's own loop call: the client's cap and pacing work on this one, not on requestAnimationFrame
   .split('requestAnimationFrame(').join('requestAnimFrame(');
 fs.writeFileSync(path.join(data, 'index.html'), html);
@@ -34,25 +36,31 @@ const gpu = () => new Promise((r) => {
   });
 });
 // CPU seconds each kind of process has used so far
-const cpu = () => { const t = {}; for (const p of app.getAppMetrics()) { const k = p.type === 'Tab' ? 'pages' : p.type; t[k] = (t[k] || 0) + (p.cpu.cumulativeCPUUsage || 0); } return t; };
+const cpu = () => { const t = {}; for (const p of app.getAppMetrics()) { const k = p.pid === game().webContents.getOSProcessId() ? 'game' : p.type === 'Tab' ? 'recorder' : p.type; t[k] = (t[k] || 0) + (p.cpu.cumulativeCPUUsage || 0); } return t; };
 const clips = () => { try { const j = JSON.parse(fs.readFileSync(path.join(data, 'clips', 'killclipper', 'index.json'), 'utf8')); return j.clips || j; } catch { return []; } };
 
 async function run(cap, on) {
   set('fpsCap', cap); set('killclipper', on);
   if (on && !(await until(() => state().state === 'recording' && state().stats, 15000))) return { cap, on, error: state() };
-  await sleep(2500);
+  await sleep(4000);
   await js(`window.wantFps = ${cap || 0}; reset()`); const c0 = cpu(), at = Date.now();
   const g = [], seen = []; const t = setInterval(async () => { const v = await gpu(); if (v != null) g.push(v); if (on && state().stats) seen.push(state().stats); }, 1000);
   await sleep(secs * 1000);
   const dt = (Date.now() - at) / 1000, c = cpu(), f = await js('stats()'); clearInterval(t);
   for (const k in c) c[k] = (c[k] - (c0[k] || 0)) / dt;
   const r = { cap, on, ...f, cpuCores: +(Object.values(c).reduce((a, b) => a + b, 0)).toFixed(2), cpuBy: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, +v.toFixed(2)])), gpuPct: g.length ? Math.round(g.reduce((a, b) => a + b, 0) / g.length) : null };
+  // the client's own once-a-second lines of this run
+  const lines = fs.readFileSync(path.join(data, 'diagnostics.log'), 'utf8').split('\n').filter((l) => / ticks=\d/.test(l)).slice(-secs), avg = (k) => Math.round(lines.reduce((a, l) => a + Number((new RegExp(' ' + k + '=(\\d+)').exec(l) || [0, 0])[1]), 0) / (lines.length || 1));
+  r.loop = { ticks: avg('ticks'), naps: avg('naps'), napMs: avg('napMs'), napLate: avg('napLate'), pausedSecs: lines.filter((l) => / nap(Paused|Off)=/.test(l)).length, taskMax: avg('taskMax') };
   if (on) {
     const s = state(), n = clips().length;
     ipcMain.emit('mmc:kc-save', ev()); await until(() => clips().length > n, 5000);
     const k = clips().sort((a, b) => b.at - a.at)[0] || {};
     r.rec = { codec: s.codec, size: s.w + 'x' + s.h, fps: s.fps, askMbps: s.mbps, note: s.note, dropped: seen.reduce((a, x) => a + x.drop, 0), queueMax: Math.max(0, ...seen.map((x) => x.qMax)), gotFps: +(seen.reduce((a, x) => a + x.fps, 0) / (seen.length || 1)).toFixed(1), gapMaxMs: +Math.max(0, ...seen.map((x) => x.gapMaxMs)).toFixed(1), mbps: +(seen.reduce((a, x) => a + x.mbps, 0) / (seen.length || 1)).toFixed(1), bufferMB: seen.length ? Math.round(seen[seen.length - 1].ringMB) : 0 };
-    r.clip = { s: k.durMs / 1000, fps: k.fps, gapMaxMs: k.gapMaxMs, MB: +(k.bytes / 1e6).toFixed(1) };
+    const w = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: true, contextIsolation: false, sandbox: false } });
+    await w.loadFile(path.join(__dirname, 'check.html')); const h = await js('innerHeight');
+    const frames = await w.webContents.executeJavaScript(`window.pageH = ${h}; check(${JSON.stringify(path.join(data, 'clips', 'killclipper', k.file))}).catch((e) => String(e))`); w.destroy();
+    r.clip = { frames, s: k.durMs / 1000, fps: k.fps, gapMaxMs: k.gapMaxMs, MB: +(k.bytes / 1e6).toFixed(1) };
   }
   return r;
 }

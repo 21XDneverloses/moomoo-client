@@ -46,10 +46,14 @@ async function start() {
   const me = ++gen, cfg = setup;
   const j = job = { me, cfg, ring: [], pend: [], newest: 0, track: null, enc: null, live: null, fails: new Set(), lastKey: -Infinity,
     stat: { cap: 0, enc: 0, drop: 0, bytes: 0, qMax: 0, gapMax: 0, at: performance.now() }, dropBad: 0 };
+  // The encoder's own top rate decides how many frames are asked for.
+  const first = await pickEncoder(cfg.width, cfg.height, cfg.fps, j.fails);
+  if (me !== gen) return;
+  const fps = first ? first.framerate : cfg.fps;
   let stream;
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: {
-      width: { max: cfg.width }, height: { max: cfg.height }, frameRate: { ideal: cfg.fps, max: cfg.fps }, cursor: 'always' } });
+      width: { max: cfg.width }, height: { max: cfg.height }, frameRate: { ideal: fps, max: fps }, cursor: 'always' } });
   } catch (e) { if (me === gen) { job = null; send('failed', { why: 'capture', text: String(e && e.message || e) }); } return; }
   if (me !== gen) { stream.getTracks().forEach((t) => t.stop()); return; }
   j.stream = stream;

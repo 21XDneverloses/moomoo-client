@@ -25,7 +25,7 @@ module.exports.registerScheme = registerScheme;
 module.exports.setup = function setup(d) {
   const { ipcMain, BrowserWindow, session, protocol, shell, clipboard, app, cfg, set, log, gameWin, launcherWin, refreshHz, gpuName, sandbox, openLibrary } = d;
   const lib = createLibrary(path.join(app.getPath('userData'), 'clips'), log);
-  const share = createShare({ base: d.shareUrl, BrowserWindow, session, ipcMain, log, testSoftware: !!process.env.MMC_KC_SOFTWARE_TEST });
+  const share = createShare({ api: d.shareUrl, BrowserWindow, session, ipcMain, log, testSoftware: !!process.env.MMC_KC_SOFTWARE_TEST });
   const token = crypto.randomBytes(12).toString('hex');       // part of every clip address, new each start
   const soft = !!process.env.MMC_KC_SOFTWARE_TEST;            // automated tests on machines without a graphics card
   if (soft) log('killclipper TEST MODE: software encoder allowed');
@@ -250,7 +250,7 @@ module.exports.setup = function setup(d) {
     const w = launcherWin();
     if (!alive(w) || e.sender !== w.webContents) return null;
     try {
-      if (action === 'list') return { clips: publicClips(), canShare: share.on, base: `${SCHEME}://${token}/`, limitBytes: limitBytes(), bytes: Object.fromEntries(LIBS.map((n) => [n, lib.bytes(n)])) };
+      if (action === 'list') return { clips: lib.list(), canShare: share.on, base: `${SCHEME}://${token}/`, limitBytes: limitBytes(), bytes: Object.fromEntries(LIBS.map((n) => [n, lib.bytes(n)])) };
       if (action === 'folder') { fs.mkdirSync(lib.dir(LIBS.includes(l) ? l : 'killclipper'), { recursive: true }); await shell.openPath(lib.dir(LIBS.includes(l) ? l : 'killclipper')); return { ok: true }; }
       if (!lib.get(l, id)) return { error: 'That clip is gone.' };
       if (action === 'show') { shell.showItemInFolder(lib.fileOf(l, id)); return { ok: true }; }
@@ -260,16 +260,16 @@ module.exports.setup = function setup(d) {
       if (action === 'share') {
         const c = lib.get(l, id);
         if (!share.on) return { error: 'Links are not set up in this version.' };
-        if (match) return { error: 'Leave your match first. Making a link uses the graphics card and your connection.' };
-        if (!(c.share && c.share.expires > Date.now())) {
-          const s = await share.upload(c, lib.fileOf(l, id), (stage, p) => { if (alive(w)) w.webContents.send('mmc:kc-share', id, stage, p); });
+        if (match && !c.share) return { error: 'Leave your match first. Making a link uses the graphics card and your connection.' };
+        if (!c.share) {
+          const url = await share.upload(c, lib.fileOf(l, id), (stage, p) => { if (alive(w)) w.webContents.send('mmc:kc-share', id, stage, p); });
+          await clipboard.writeText(url);
           // moved to the other library meanwhile: the link belongs to the clip, wherever it is
-          await lib.setShare(lib.get(l, id) ? l : l === 'saved' ? 'killclipper' : 'saved', id, s);
-          clipboard.writeText(s.url); return { url: s.url, made: true };
+          await lib.setShare(lib.get(l, id) ? l : l === 'saved' ? 'killclipper' : 'saved', id, { url });
+          return { url };
         }
-        clipboard.writeText(c.share.url); return { url: c.share.url };
+        await clipboard.writeText(c.share.url); return { url: c.share.url };
       }
-      if (action === 'unshare') { const c = lib.get(l, id); if (c.share) { await share.takeDown(c.share); await lib.setShare(l, id, null); } return { ok: true }; }
       if (action === 'thumb') {
         const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]{100,400000})$/.exec(String(x));
         if (m) await fs.promises.writeFile(lib.thumbOf(l, id), Buffer.from(m[1], 'base64'));
@@ -278,13 +278,11 @@ module.exports.setup = function setup(d) {
     } catch (err) {
       log(`killclipper ${action} failed: ${err.message}`);
       if (err.plain) return { error: err.message };
-      if (action === 'share' || action === 'unshare') return { error: 'Couldn\'t reach the clip host. Check your connection and try again.' };
+      if (action === 'share') return { error: 'Couldn\'t reach the file host. Check your connection and try again.' };
       return { error: err.code === 'EBUSY' || err.code === 'EPERM' ? 'The clip is open somewhere. Close it and try again.' : 'That didn\'t work (' + (err.code || err.message) + ').' };
     }
     return null;
   });
-  // The delete token stays in the app.
-  const publicClips = () => { const all = lib.list(); for (const n of LIBS) all[n] = all[n].map((c) => ({ ...c, share: c.share && c.share.expires > Date.now() ? { url: c.share.url, expires: c.share.expires } : null })); return all; };
   protocol.handle(SCHEME, async (req) => {
     const u = new URL(req.url), m = /^\/(killclipper|saved)\/([a-z0-9]{8,32})\.(mp4|jpg)$/.exec(u.pathname);
     const file = u.hostname === token && m ? (m[3] === 'mp4' ? lib.fileOf(m[1], m[2]) : lib.thumbOf(m[1], m[2])) : null;
