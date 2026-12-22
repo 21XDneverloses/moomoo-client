@@ -35,7 +35,7 @@ app.whenReady().then(async () => {
   out({ support: await r.webContents.executeJavaScript('support()') });
   const run = async (name, cap, rec) => {
     await g.webContents.executeJavaScript(`setCap(${cap})`);
-    if (rec) await r.webContents.executeJavaScript(`start(${JSON.stringify(rec)})`, true);
+    if (rec) { const bad = await r.webContents.executeJavaScript(`start(${JSON.stringify(rec)}).then(() => '', (e) => String(e))`, true); if (bad) { out({ run: name, cap, startError: bad }); return; } }
     await wait(2000);
     app.getAppMetrics();
     const c0 = new Map(app.getAppMetrics().map((m) => [m.pid, m.cpu.cumulativeCPUUsage || 0])), t0 = Date.now();
