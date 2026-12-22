@@ -21,7 +21,7 @@ let gen = 0;
 
 // ---- encoders ----
 async function supported(codec, w, h, fps, bitrate) {
-  const base = { codec, width: w, height: h, framerate: fps, bitrate, bitrateMode: process.env.KC_RATE || 'variable', latencyMode: 'quality',
+  const base = { codec, width: w, height: h, framerate: fps, bitrate, bitrateMode: 'variable', latencyMode: 'quality',
     // Hardware or nothing: 'prefer-hardware' is refused when the graphics card has no encoder for it.
     hardwareAcceleration: setup && setup.testSoftware ? 'no-preference' : 'prefer-hardware',
     ...(codec.startsWith('avc') ? { avc: { format: 'avc' } } : { hevc: { format: 'hevc' } }) };
@@ -104,7 +104,7 @@ async function openEncoder(j, w, h) {
     send('failed', { why: 'encoder', tried: [...j.fails], text: 'no hardware video encoder' });
     return false;
   }
-  j.w = w; j.h = h; j.conf = c; j.track = null; j.lastKey = -Infinity; j.ring = []; j.newest = 0;
+  j.w = w; j.h = h; j.conf = c; j.ask = c.bitrate; j.rate = { bytes: 0, secs: 0 }; j.track = null; j.lastKey = -Infinity; j.ring = []; j.newest = 0;
   const enc = j.enc = new VideoEncoder({
     output: (chunk, meta) => { if (j.enc === enc) onChunk(j, chunk, meta); },
     error: (e) => {
@@ -117,13 +117,27 @@ async function openEncoder(j, w, h) {
   send('started', { codec: c.codec, w, h, fps: Math.round(j.fps), mbps: c.bitrate / 1e6, latency: c.latencyMode });
   return true;
 }
+// Hardware encoders treat the bitrate as a rough hint (an M5 makes about twice as
+// much as asked), so they are asked for less until the result fits.
+function fitRate(j, bytes, secs) {
+  const want = j.conf.bitrate, got = bytes * 8 / secs, off = got / want;
+  if (off < 1.2 && !(off < 0.75 && j.ask < want)) return;
+  const ask = Math.round(Math.max(want * 0.25, Math.min(want, j.ask / off)));
+  if (Math.abs(ask - j.ask) < want * 0.1) return;
+  j.ask = ask;
+  try { j.enc.configure({ ...j.conf, bitrate: ask }); } catch (e) { send('log', 'bitrate change refused: ' + (e && e.message)); return; }
+  send('log', `bitrate ${(got / 1e6).toFixed(1)} Mbps for ${(want / 1e6).toFixed(1)} wanted, now asking for ${(ask / 1e6).toFixed(1)}`);
+}
 function closeEncoder(j) { const e = j.enc; j.enc = null; try { if (e && e.state !== 'closed') e.close(); } catch (err) { /* closed */ } }
 
 function onChunk(j, chunk, meta) {
-  if (meta && meta.decoderConfig && meta.decoderConfig.description && !j.track) {
-    const d = meta.decoderConfig.description;
-    j.track = { codec: meta.decoderConfig.codec.slice(0, 4) === 'avc1' ? 'avc1' : 'hvc1', width: j.w, height: j.h,
-      description: Buffer.from(ArrayBuffer.isView(d) ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d.slice(0)) };
+  if (meta && meta.decoderConfig && meta.decoderConfig.description) {
+    let d = meta.decoderConfig.description;
+    d = Buffer.from(ArrayBuffer.isView(d) ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d.slice(0));
+    // Other decoder settings (possible after a bitrate change) can't share a file with the old ones.
+    if (j.track && !j.track.description.equals(d)) { finishAll(j); j.track = null; j.ring = []; }
+    if (!j.track) j.track = { codec: meta.decoderConfig.codec.slice(0, 4) === 'avc1' ? 'avc1' : 'hvc1', width: j.w, height: j.h,
+      description: d };
   }
   const data = Buffer.allocUnsafeSlow(chunk.byteLength);
   chunk.copyTo(data);
@@ -274,6 +288,7 @@ setInterval(() => {
   const s = j.stat, now = performance.now(), dt = (now - s.at) / 1000;
   const ringBytes = j.ring.reduce((a, x) => a + x.size, 0);
   send('stats', { fps: s.cap / dt, enc: s.enc / dt, drop: s.drop, qMax: s.qMax, gapMaxMs: s.gapMax / 1000, mbps: s.bytes * 8 / 1e6 / dt, ringMB: ringBytes / 1048576, ringS: j.ring.length ? (j.newest - j.ring[0].ts) / 1e6 : 0 });
+  if (j.enc.state === 'configured' && s.enc) { const r = j.rate; r.bytes += s.bytes; r.secs += dt; if (r.secs >= 4) { fitRate(j, r.bytes, r.secs); r.bytes = r.secs = 0; } }
   // The encoder can't keep this rate: fewer, evenly spaced frames look better than holes.
   j.dropBad = s.drop > s.cap * 0.02 ? j.dropBad + 1 : 0;
   Object.assign(s, { cap: 0, enc: 0, drop: 0, bytes: 0, qMax: 0, gapMax: 0, at: now });

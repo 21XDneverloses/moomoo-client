@@ -568,6 +568,22 @@ function pageTweaks(cfg, napSync) {
     }
     NAP.ms += performance.now() - start;
   }
+  // While Killclipper records: no empty frames at all. The capture takes screen
+  // updates, whichever they are, so an empty frame could take the place of the
+  // game frame after it (measured on an M5: 8% of game frames missing from
+  // clips). So the page waits for the next game frame inside the frame before
+  // it (resting, or spinning when rests are off), after one turn for waiting
+  // tasks. A click or key press ends the wait at once.
+  const HOLD_WAIT_MAX = 17;      // caps of ~60 and up; slower ones sleep on a timer
+  const holding = () => cfg.kcRec === true && !background && !probing;
+  function holdUntil(due) {
+    for (;;) {
+      const left = due - performance.now();
+      if (left <= 0.1) return;
+      if (sched && sched.isInputPending && sched.isInputPending(ipOpts)) return;
+      if (left >= NAP_MARGIN + 1 + NAP.over && napOn()) nap(left);
+    }
+  }
   let sliceDue = false;   // a game frame was drawn: give waiting tasks one turn
   // `slack` = ms until the next game frame is due. A turn for waiting tasks
   // is taken only where it can't delay a game frame (slack > 1 ms), except
@@ -620,7 +636,11 @@ function pageTweaks(cfg, napSync) {
       if (paced) watchForStalls(t); else lastTick = 0;
       paceNow = auto ? autoFps : paced ? Math.min(cap, autoFps) : cap;
       const interval = 1000 / paceNow;
-      const wait = lastFrame + interval - t;
+      let wait = lastFrame + interval - t;
+      if (wait > 0.2 && wait <= HOLD_WAIT_MAX && holding()) {
+        holdUntil(lastFrame + interval);
+        t = performance.now(); wait = lastFrame + interval - t;
+      }
       // The game times everything with Date.now(), which only counts whole
       // milliseconds: a second frame inside the same millisecond would redraw
       // the exact same picture, so it is skipped too.
@@ -674,7 +694,7 @@ function pageTweaks(cfg, napSync) {
     // When every engine frame is a game frame (the computer can't reach the
     // cap) the empty-frame loop above never runs, so the turn is given here.
     const now = performance.now();
-    if (!yieldCb && now - lastYield >= HOLD_MAX) { takeTurn(tick, now); return 0; }
+    if (!yieldCb && (now - lastYield >= HOLD_MAX || (sliceDue && holding()))) { takeTurn(tick, now); return 0; }
     return nativeRAF(tick);
   }
 
@@ -937,6 +957,11 @@ if (G.pageTweaks) {
 ipcRenderer.on('mmc:cfg', (_e, key, value) => {
   window.postMessage({ __mmc: 'cfg', key, value }, '*');
 });
+
+// Killclipper is recording: the frame loop waits differently then (holdUntil above).
+const kcRec = (s) => window.postMessage({ __mmc: 'cfg', key: 'kcRec', value: !!s && s.state === 'recording' }, '*');
+ipcRenderer.on('mmc:kc-state', (_e, s) => kcRec(s));
+if (config.killclipper) { try { config.kcRec = ipcRenderer.sendSync('kc:state').state === 'recording'; } catch (e) { /* starts with the next state */ } }
 
 ipcRenderer.on('mmc:net', (_e, net) => {
   window.postMessage({ __mmc: 'net', count: net.count, ago: net.ago, maxGap: net.maxGap }, '*');
