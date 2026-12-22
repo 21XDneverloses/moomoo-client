@@ -6,7 +6,8 @@ window.support = async () => { const o = {};
 let st, enc, res, reader, live;
 window.start = async (cfg) => {
   res = { cfg, cap: [], out: 0, bytes: 0, key: 0, dropQ: 0, qMax: 0, err: null, fmt: null, ooo: 0 }; live = true;
-  st = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: cfg.fps, max: cfg.fps }, height: { max: cfg.h }, width: { max: 1920 } }, audio: false });
+  st = cfg.tab ? await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: cfg.tab, maxWidth: 1920, maxHeight: cfg.h, maxFrameRate: cfg.fps } } })
+    : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: cfg.fps, max: cfg.fps }, height: { max: cfg.h }, width: { max: 1920 } }, audio: false });
   const track = st.getVideoTracks()[0]; res.settings = track.getSettings();
   reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 10 }).readable.getReader();
   let lastTs = -1, n = 0;

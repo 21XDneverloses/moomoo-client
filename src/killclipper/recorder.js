@@ -1,0 +1,292 @@
+'use strict';
+// Killclipper's recorder: a hidden window with its own process. The game page
+// does nothing for it. The engine hands over the game window's finished frames
+// from the graphics card, the card's own video encoder packs them, and only
+// the encoded frames are kept in memory (or written to disk in live mode).
+const { ipcRenderer } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const mp4 = require('./mp4');
+const { autoMbps, codecs, lowerFps } = require('./plan');
+
+const KEY_US = 1e6;             // a full picture every second: where a clip can start
+const QUEUE_MAX = 12;           // frames waiting for the encoder; past this a frame is skipped, not piled up
+const PART_US = 10 * 60 * 1e6;  // live mode: a new file every 10 minutes
+const send = (what, data) => ipcRenderer.send('kc:rec', what, data);
+
+let job = null;                 // the running recording
+let setup = null;               // what the app asked for
+let gen = 0;
+
+// ---- encoders ----
+async function supported(codec, w, h, fps, bitrate) {
+  const base = { codec, width: w, height: h, framerate: fps, bitrate, bitrateMode: 'variable', latencyMode: 'quality',
+    // Hardware or nothing: 'prefer-hardware' is refused when the graphics card has no encoder for it.
+    hardwareAcceleration: setup && setup.testSoftware ? 'no-preference' : 'prefer-hardware',
+    ...(codec.startsWith('avc') ? { avc: { format: 'avc' } } : { hevc: { format: 'hevc' } }) };
+  for (const latencyMode of ['quality', 'realtime']) {
+    try { const r = await VideoEncoder.isConfigSupported({ ...base, latencyMode }); if (r.supported) return { ...base, latencyMode }; } catch (e) { /* not this one */ }
+  }
+  return null;
+}
+async function pickEncoder(w, h, fps, skip) {
+  for (let f = fps; f; f = lowerFps(f)) {
+    for (const codec of codecs(setup.codec, w, h, f)) {
+      if (skip.has(codec.slice(0, 4))) continue;
+      const mbps = setup.mbps > 0 ? setup.mbps : autoMbps(w, h, f, codec.startsWith('hvc1'));
+      const c = await supported(codec, w, h, f, Math.round(mbps * 1e6));
+      if (c) return c;
+    }
+  }
+  return null;
+}
+
+// ---- recording ----
+async function start() {
+  const me = ++gen, cfg = setup;
+  const j = job = { me, cfg, ring: [], pend: [], newest: 0, track: null, enc: null, live: null, fails: new Set(), lastKey: -Infinity,
+    stat: { cap: 0, enc: 0, drop: 0, bytes: 0, qMax: 0, gapMax: 0, at: performance.now() }, dropBad: 0 };
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: {
+      width: { max: cfg.width }, height: { max: cfg.height }, frameRate: { ideal: cfg.fps, max: cfg.fps }, cursor: 'always' } });
+  } catch (e) { if (me === gen) { job = null; send('failed', { why: 'capture', text: String(e && e.message || e) }); } return; }
+  if (me !== gen) { stream.getTracks().forEach((t) => t.stop()); return; }
+  j.stream = stream;
+  const track = stream.getVideoTracks()[0];
+  track.addEventListener('ended', () => { if (me === gen) { stop(); send('failed', { why: 'ended', text: 'the capture ended' }); } });
+  const reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 8 }).readable.getReader();
+  j.reader = reader;
+  for (;;) {
+    let r; try { r = await reader.read(); } catch (e) { break; }
+    if (r.done || me !== gen) { if (r.value) r.value.close(); break; }
+    const f = r.value;
+    try { await onFrame(j, f); } catch (e) { console.error(e); } finally { f.close(); }
+    if (me !== gen) break;
+  }
+}
+
+async function onFrame(j, f) {
+  const w = f.displayWidth & ~1, h = f.displayHeight & ~1;
+  if (!j.enc || j.w !== w || j.h !== h) {
+    if (j.dead) return;
+    if (!(await openEncoder(j, w, h))) return;
+  }
+  const s = j.stat;
+  if (j.lastTs) s.gapMax = Math.max(s.gapMax, f.timestamp - j.lastTs);
+  j.lastTs = f.timestamp; s.cap++;
+  if (j.enc.state !== 'configured') return;
+  s.qMax = Math.max(s.qMax, j.enc.encodeQueueSize);
+  if (j.enc.encodeQueueSize > QUEUE_MAX) { s.drop++; return; }
+  const keyFrame = f.timestamp - j.lastKey >= KEY_US;
+  if (keyFrame) j.lastKey = f.timestamp;
+  j.enc.encode(f, { keyFrame });
+}
+
+async function openEncoder(j, w, h) {
+  // A new size means a new video: what was recorded so far is finished first.
+  if (j.enc) { try { await j.enc.flush(); } catch (e) { /* it reports itself */ } closeEncoder(j); finishAll(j); }
+  const c = await pickEncoder(w, h, j.cfg.fps, j.fails);
+  if (j.me !== gen) return false;
+  if (!c) {
+    j.dead = true;
+    stop();
+    send('failed', { why: 'encoder', tried: [...j.fails], text: 'no hardware video encoder' });
+    return false;
+  }
+  j.w = w; j.h = h; j.conf = c; j.track = null; j.lastKey = -Infinity; j.ring = []; j.newest = 0;
+  const enc = j.enc = new VideoEncoder({
+    output: (chunk, meta) => { if (j.enc === enc) onChunk(j, chunk, meta); },
+    error: (e) => {
+      if (j.enc !== enc) return;
+      send('log', `encoder error ${c.codec} ${e && e.message}`);
+      j.fails.add(c.codec.slice(0, 4));      // the next frame opens the next codec
+      j.enc = null; finishAll(j);
+    } });
+  enc.configure(c);
+  send('started', { codec: c.codec, w, h, fps: c.framerate, mbps: c.bitrate / 1e6, latency: c.latencyMode });
+  return true;
+}
+function closeEncoder(j) { const e = j.enc; j.enc = null; try { if (e && e.state !== 'closed') e.close(); } catch (err) { /* closed */ } }
+
+function onChunk(j, chunk, meta) {
+  if (meta && meta.decoderConfig && meta.decoderConfig.description && !j.track) {
+    const d = meta.decoderConfig.description;
+    j.track = { codec: meta.decoderConfig.codec.slice(0, 4) === 'avc1' ? 'avc1' : 'hvc1', width: j.w, height: j.h,
+      description: Buffer.from(ArrayBuffer.isView(d) ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d.slice(0)) };
+  }
+  const data = Buffer.allocUnsafeSlow(chunk.byteLength);
+  chunk.copyTo(data);
+  const s = { ts: chunk.timestamp, size: data.length, key: chunk.type === 'key', data };
+  j.stat.enc++; j.stat.bytes += s.size;
+  j.newest = Math.max(j.newest, s.ts);
+  j.ring.push(s);
+  if (j.cfg.mode === 'live') liveAdd(j, s);
+  for (const p of j.pend.slice()) if (j.newest >= p.end) finish(j, p);
+  trim(j);
+}
+// Drop whole seconds that no clip can need any more.
+function trim(j) {
+  let from = j.newest - j.cfg.len * 1e6;
+  for (const p of j.pend) from = Math.min(from, p.start);
+  let cut = 0;
+  for (let i = 1; i < j.ring.length && j.ring[i].ts <= from; i++) if (j.ring[i].key) cut = i;
+  if (cut) j.ring.splice(0, cut);
+}
+
+// ---- clips ----
+// ev = { type, ago, ... }: a kill, a death or the hotkey, `ago` ms before now.
+function clip(ev) {
+  const j = job;
+  if (!j || !j.ring.length) { send('log', `clip skipped (${ev.type}): nothing recorded yet`); if (ev.type === 'manual') send('missed', {}); return; }
+  const at = j.newest - Math.max(0, Math.min(3000, ev.ago || 0)) * 1000;
+  if (j.live) j.live.events.push({ ...ev, ts: at });
+  const post = ev.type === 'manual' ? 0 : j.cfg.post * 1e6;
+  // Something that happens before the last clip is finished goes into that clip.
+  const open = ev.type === 'manual' ? null : j.pend.find((p) => p.auto && at - p.first < 60e6);
+  if (open) { open.end = Math.max(open.end, at + post); open.events.push({ ...ev, ts: at }); arm(j, open); return; }
+  const p = { auto: ev.type !== 'manual', first: at, start: at - j.cfg.len * 1e6, end: at + post, events: [{ ...ev, ts: at }] };
+  j.pend.push(p); arm(j, p);
+  if (j.newest >= p.end) finish(j, p);
+}
+// If frames stop coming (window closed, screen off) the clip is still saved.
+function arm(j, p) { clearTimeout(p.timer); p.timer = setTimeout(() => finish(j, p), (p.end - j.newest) / 1000 + 2000); }
+function finishAll(j) { for (const p of j.pend.slice()) finish(j, p); liveEnd(j); }
+
+function finish(j, p) {
+  const i = j.pend.indexOf(p);
+  if (i < 0) return;
+  j.pend.splice(i, 1); clearTimeout(p.timer);
+  let a = 0;
+  for (let k = 0; k < j.ring.length && j.ring[k].ts <= p.start; k++) if (j.ring[k].key) a = k;
+  while (a < j.ring.length && !j.ring[a].key) a++;
+  let b = j.ring.length;
+  while (b > a + 1 && j.ring[b - 1].ts > p.end + 5e5) b--;
+  const part = j.ring.slice(a, b);
+  if (part.length < 2 || !j.track) { send('log', 'clip skipped: no full picture yet'); return; }
+  writeClip(j, p, part).catch((e) => send('writeFailed', { text: String(e && e.message || e), code: e && e.code }));
+}
+const stamp = (d) => { const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}`; };
+const meta = (j, samples, events, more) => {
+  const t0 = samples[0].ts, last = samples[samples.length - 1].ts;
+  const gaps = samples.slice(1).map((s, k) => s.ts - samples[k].ts);
+  return { w: j.track.width, h: j.track.height, codec: j.track.codec === 'hvc1' ? 'H.265' : 'H.264',
+    durMs: Math.round((last - t0) / 1000), fps: Math.round((samples.length - 1) / Math.max(1, last - t0) * 1e6),
+    gapMaxMs: Math.round(gaps.reduce((a, g) => Math.max(a, g), 0) / 1000),
+    events: events.map((e) => ({ ...e, atMs: Math.max(0, Math.round((e.ts - t0) / 1000)) })), ...more };
+};
+async function writeAll(fh, bufs) {
+  for (let i = 0; i < bufs.length; i += 500) await fh.writev(bufs.slice(i, i + 500));
+}
+let names = 0;
+async function writeClip(j, p, part) {
+  const main = p.events.find((e) => e.type === 'kill') || p.events[0];
+  const file = path.join(j.cfg.dir, `${main.type} ${stamp(new Date())} ${(++names).toString(36)}${Math.floor(Math.random() * 1296).toString(36)}.mp4`);
+  const tmp = file + '.part', head = mp4.clipHeader(j.track, part);
+  const info = meta(j, part, p.events, { type: main.type });
+  const fh = await fs.promises.open(tmp, 'w');
+  try { await writeAll(fh, [head, ...part.map((s) => s.data)]); } catch (e) { await fh.close(); fs.promises.rm(tmp, { force: true }).catch(() => {}); throw e; }
+  await fh.close();
+  await fs.promises.rename(tmp, file);
+  send('clip', { file, bytes: head.length + part.reduce((n, s) => n + s.size, 0), info });
+}
+
+// ---- live recording: the whole session to disk, in 10-minute files ----
+// Beside each file while it is being written: <file>.idx, one line per frame,
+// so a session is still readable after a crash or power cut (recover.js).
+function liveAdd(j, s) {
+  if (j.live && s.key && s.ts - j.live.first >= PART_US) liveEnd(j);
+  if (!j.live) {
+    if (!s.key || !j.track) return;
+    const file = path.join(j.cfg.dir, `session ${stamp(new Date())} ${(++names).toString(36)}.mp4`);
+    j.live = { file, first: s.ts, samples: [], events: [], out: [], bytes: 0, chain: Promise.resolve(), fh: null, idx: null, track: j.track, began: Date.now() };
+    const L = j.live;
+    L.chain = (async () => {
+      L.fh = await fs.promises.open(file, 'w'); L.idx = await fs.promises.open(file + '.idx', 'w');
+      await L.fh.write(mp4.sessionHeader(L.track));
+      await L.idx.write(JSON.stringify({ ...L.track, description: L.track.description.toString('base64') }) + '\n');
+    })().catch((e) => liveFail(j, L, e));
+  }
+  const L = j.live;
+  L.samples.push({ ts: s.ts, size: s.size, key: s.key }); L.out.push(s); L.bytes += s.size;
+  if (s.key && L.out.length > 1) liveFlush(j, L);
+}
+function liveFlush(j, L) {
+  const out = L.out; L.out = [];
+  L.chain = L.chain.then(async () => {
+    if (L.failed) return;
+    await writeAll(L.fh, out.map((s) => s.data));
+    await L.idx.write(out.map((s) => `${s.ts} ${s.size} ${s.key ? 1 : 0}\n`).join(''));
+    send('liveBytes', L.bytes);
+  }).catch((e) => liveFail(j, L, e));
+}
+function liveFail(j, L, e) {
+  if (L.failed) return;
+  L.failed = true;
+  send('writeFailed', { text: String(e && e.message || e), code: e && e.code, live: true });
+}
+function liveEnd(j) {
+  const L = j.live;
+  if (!L) return;
+  j.live = null;
+  liveFlush(j, L);
+  L.chain = L.chain.then(async () => {
+    if (!L.fh) return;
+    if (!L.failed && L.samples.length > 1) {
+      const end = mp4.sessionEnd(L.track, L.samples);
+      await L.fh.write(end.tail, 0, end.tail.length, end.endAt);
+      await L.fh.write(end.size, 0, 8, end.sizeAt);
+    }
+    await L.fh.close(); await L.idx.close();
+    if (L.failed || L.samples.length < 2) return;       // left for recover.js / nothing in it
+    await fs.promises.rm(L.file + '.idx', { force: true });
+    const kills = L.events.filter((e) => e.type === 'kill').length;
+    send('clip', { file: L.file, bytes: (await fs.promises.stat(L.file)).size, info: meta({ track: L.track }, L.samples, L.events, { type: 'session', kills, at: L.began }) });
+  }).catch((e) => liveFail(j, L, e));
+  busy = Promise.all([busy, L.chain]);
+}
+let busy = Promise.resolve();
+
+async function stop() {
+  const j = job;
+  gen++; job = null;
+  if (!j) return;
+  if (j.stream) j.stream.getTracks().forEach((t) => t.stop());
+  if (j.enc) { try { await j.enc.flush(); } catch (e) { /* closed */ } }
+  finishAll(j);
+  closeEncoder(j);
+}
+
+// ---- once a second: how it is going ----
+setInterval(() => {
+  const j = job;
+  if (!j || !j.enc) return;
+  const s = j.stat, now = performance.now(), dt = (now - s.at) / 1000;
+  const ringBytes = j.ring.reduce((a, x) => a + x.size, 0);
+  send('stats', { fps: s.cap / dt, enc: s.enc / dt, drop: s.drop, qMax: s.qMax, gapMaxMs: s.gapMax / 1000, mbps: s.bytes * 8 / 1e6 / dt, ringMB: ringBytes / 1048576, ringS: j.ring.length ? (j.newest - j.ring[0].ts) / 1e6 : 0 });
+  // The encoder can't keep this rate: fewer, evenly spaced frames look better than holes.
+  j.dropBad = s.drop > s.cap * 0.02 ? j.dropBad + 1 : 0;
+  Object.assign(s, { cap: 0, enc: 0, drop: 0, bytes: 0, qMax: 0, gapMax: 0, at: now });
+  if (j.dropBad >= 3 && lowerFps(j.conf.framerate)) {
+    j.dropBad = 0;
+    const fps = lowerFps(j.conf.framerate);
+    send('log', `encoder can't keep up at ${j.conf.framerate} FPS, now ${fps}`);
+    setup = { ...setup, fps };
+    stop().then(start);
+  }
+}, 1000);
+
+ipcRenderer.on('kc:check', async (_e, s) => {
+  setup = s;
+  const c = await pickEncoder(s.width, s.height, s.fps, new Set());
+  send('checked', c && { codec: c.codec, fps: c.framerate, mbps: c.bitrate / 1e6 });
+});
+window.kcStart = (s) => { setup = s; return stop().then(() => { start(); }); };
+ipcRenderer.on('kc:clip', (_e, ev) => clip(ev));
+// Length and seconds after apply to the running recording.
+ipcRenderer.on('kc:tune', (_e, t) => { if (setup) Object.assign(setup, t); if (job) Object.assign(job.cfg, t); });
+ipcRenderer.on('kc:stop', async (_e, last) => { await stop(); await busy; await new Promise((r) => setTimeout(r, 50)); await settle(); if (last) send('closed'); });
+const writing = new Set();
+const settle = () => Promise.all([...writing]);
+{ const w = writeClip; writeClip = (...a) => { const p = w(...a); writing.add(p); const off = () => writing.delete(p); p.then(off, off); return p; }; }   // eslint-disable-line no-func-assign
+send('ready');

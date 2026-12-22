@@ -228,8 +228,11 @@ module.exports = function gameDataPage(initial) {
         (entity.reloads[entity.weaponIndex] || 0) - Math.max(0, now - entity.reloadAt));
       entity.reloadAt = now;
     }
+    // Killclipper (killclipper/detect.js) is told each message after it was read, with the same time.
+    const GAME_TAP = Symbol.for('mmc.gameTap');
+    let seenAt = 0;
     function observe(kind, args) {
-      const now = performance.now();
+      const now = seenAt = performance.now();
       const a = args[0], b = args[1];
       if (kind === 'config' && a && Array.isArray(a.animals)) {
         players.clear(); animals.clear(); animalKinds.clear(); floating.length = 0;
@@ -555,7 +558,7 @@ module.exports = function gameDataPage(initial) {
       // The network dispatcher calls decoded handlers with an undefined receiver.
       // Reflect.apply preserves the receiver, result, exceptions and argument list.
       if (!stopped && thisArg == null && Array.isArray(args) && args.length <= 10) {
-        try { const kind = classify(this); if (kind) { observe(kind, args); packets++; } } catch { errors++; }
+        try { const kind = classify(this); if (kind) { observe(kind, args); packets++; const tap = window[GAME_TAP]; if (tap) tap(kind, args, seenAt); } } catch { errors++; }
       }
       return invoke(originalApply, this, [thisArg, args]);
     }
