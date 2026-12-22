@@ -106,6 +106,12 @@ function createLibrary(root, log = () => {}) {
       c.title = t; await save(lib);
       return c;
     },
+    // The link of a shared clip ({ url, id, token, expires }), or null.
+    async setShare(lib, id, share) {
+      const c = get(lib, id);
+      if (c) { if (share) c.share = share; else delete c.share; await save(lib); }
+      return c;
+    },
     async move(lib, id) {
       const c = get(lib, id), to = lib === 'saved' ? 'killclipper' : 'saved';
       if (!c) return null;

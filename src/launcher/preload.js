@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('mmc', {
   clipState: () => ipcRenderer.sendSync('kc:state'),
   onClips: (fn) => ipcRenderer.on('mmc:kc-clips', () => fn()),
   onClipState: (fn) => ipcRenderer.on('mmc:kc-state', (_e, s) => fn(s)),
+  onClipShare: (fn) => ipcRenderer.on('mmc:kc-share', (_e, id, stage, p) => fn(id, stage, p)),
   onClipShow: (fn) => ipcRenderer.on('mmc:kc-show', () => fn()),
   onTex: (fn) => ipcRenderer.on('mmc:tex-changed', (_e, s) => fn(s)),
 });

@@ -13,6 +13,7 @@ const T = [
   ['discord-presence-test.js', (out) => /all tests passed/.test(out)],
   ['online-test.js', (out) => /all tests passed/.test(out)],
   ['counter-test.mjs', (out) => /all tests passed/.test(out)],
+  ['share-test.mjs', (out) => /all tests passed/.test(out)],
   ['new-settings-test.js', (out) => /all passed/.test(out)],
   ['healthbar-test.js', (out) => /all passed/.test(out)],
   ['servers-test.js', (out) => /all passed/.test(out)],

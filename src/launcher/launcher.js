@@ -55,6 +55,7 @@ function showClips() {
 }
 mmc.onClips(() => { if (clipsUi) clipsUi.changed(); });
 mmc.onClipState((s) => { if (clipsUi) clipsUi.onState(s); });
+mmc.onClipShare((id, stage, p) => { if (clipsUi) clipsUi.onShare(id, stage, p); });
 mmc.onClipShow(() => go('clips'));
 
 // ---- settings controls (all apply live) ----

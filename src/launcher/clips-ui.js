@@ -103,12 +103,33 @@
       const acts = el('div', 'kc-acts');
       const del = btn('', 'Delete', async (b) => {
         if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Delete it?'; b.classList.add('sure'); setTimeout(() => { delete b.dataset.sure; b.textContent = 'Delete'; b.classList.remove('sure'); }, 3000); return; }
+        if (c.share && !(await act('unshare', c.id))) return;      // its link goes with it
         if (await act('delete', c.id)) load();
       });
       acts.append(btn('', 'Rename', () => rename(c, title)), btn('', lib === 'saved' ? 'To Killclipper' : 'Keep in Saved', async () => { if (await act('move', c.id)) { say(`Moved to ${LIBS[lib === 'saved' ? 'killclipper' : 'saved']}.`); load(); } }, lib === 'saved' ? 'Move back to the Killclipper library (its disk limit applies again)' : 'Move to the Saved library: the disk limit never deletes it there'),
         btn('', 'Show file', () => act('show', c.id)), del);
+      if (data.canShare && c.type !== 'session') {
+        const b = btn('go', c.share ? 'Copy link' : 'Share link', () => share(c), c.share ? 'Anyone with the link can watch it until ' + when(c.share.expires) : 'Uploads this clip and copies a link. Anyone with the link can watch it, for 30 days.');
+        b.dataset.share = c.id;
+        if (sharing && sharing.id === c.id) { b.disabled = true; b.textContent = sharing.text; }
+        acts.prepend(b);
+        if (c.share) acts.append(btn('', 'Stop sharing', async () => { if (await act('unshare', c.id)) { say('The link no longer works.'); load(); } }, 'Deletes the uploaded copy; your clip stays'));
+      }
       t.append(pic, title, sub, info, acts);
       return t;
+    }
+    let sharing = null;
+    async function share(c) {
+      if (!c.share) { if (sharing) { say('Another clip is being shared. Wait for it to finish.', true); return; } sharing = { id: c.id, text: 'Starting…' }; onShare(c.id); }
+      const r = await act('share', c.id);
+      if (!c.share) sharing = null;
+      if (r) say('Link copied: ' + r.url);
+      load(); if (!r) onShare(c.id);
+    }
+    function onShare(id, stage, p) {
+      if (sharing && sharing.id === id && stage) sharing.text = `${stage === 'convert' ? 'Converting' : 'Uploading'} ${Math.round(p * 100)}%`;
+      const b = o.node.querySelector(`[data-share="${id}"]`); if (!b) return;
+      b.disabled = !!sharing; if (sharing) b.textContent = sharing.text; else b.textContent = 'Share link';
     }
     function rename(c, title) {
       const i = el('input', 'kc-name'); i.value = c.title; i.maxLength = 80; i.spellcheck = false;
@@ -170,6 +191,7 @@
       hide() { shown = false; close(); },
       changed() { if (shown) load(); },
       onState(s) { st = s; paintStatus(); },
+      onShare,
       paint: paintStatus,
     };
   };

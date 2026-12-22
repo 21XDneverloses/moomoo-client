@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, ipcMain, shell, session, screen, powerMonitor, net, dialog, protocol } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, session, screen, powerMonitor, net, dialog, protocol, clipboard } = require('electron');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
@@ -14,6 +14,8 @@ killclipper.registerScheme(protocol);
 
 const DISCORD_CLIENT_ID = '1578143214055989258'; // Discord Application ID (Developer Portal). Empty = presence off.
 // The client's own live counter (counter/worker.js on Cloudflare). Empty = off.
+// Links for shared Killclipper clips (share/worker.js on Cloudflare). Empty = no Share button.
+const SHARE_URL = process.env.MMC_SHARE_URL || '';
 const COUNTER_URL = process.env.MMC_COUNTER_URL || 'https://moomoo-client-counter.21xdaslgyt.workers.dev';
 
 app.setName('MooMoo Client');
@@ -1147,7 +1149,7 @@ function setupTextures() {   // after loadConfig()
 let kc = null;
 function setupKillclipper() {   // after loadConfig()
   try {
-    kc = killclipper.setup({ ipcMain, BrowserWindow, session, protocol, shell, app, cfg: () => config, log: logLine,
+    kc = killclipper.setup({ ipcMain, BrowserWindow, session, protocol, shell, clipboard, shareUrl: SHARE_URL, app, cfg: () => config, log: logLine,
       set: (k, v) => applySetting(k, v), gameWin: () => win, launcherWin: () => launcher, refreshHz, screenScale,
       gpuName: () => (gpuSummary ? gpuSummary.name + ' ' + gpuSummary.vendor : ''), sandbox: currentSandbox,
       openLibrary: () => { const open = launcher && !launcher.isDestroyed(); libraryFirst = !open; createLauncher(); if (open) launcher.webContents.send('mmc:kc-show'); } });

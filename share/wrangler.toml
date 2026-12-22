@@ -1,0 +1,21 @@
+# Links for shared Killclipper clips (Cloudflare Worker + R2 storage).
+# Deploy, from this folder:
+#   npx wrangler login
+#   npx wrangler r2 bucket create moomoo-clips
+#   npx wrangler deploy
+# Then put the printed https://….workers.dev address into SHARE_URL in src/main.js.
+name = "moomoo-client-clips"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[r2_buckets]]
+binding = "CLIPS"
+bucket_name = "moomoo-clips"
+
+[[durable_objects.bindings]]
+name = "LEDGER"
+class_name = "Ledger"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Ledger"]

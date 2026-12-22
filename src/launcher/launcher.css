@@ -297,9 +297,11 @@ html.light .texmgr .tx-tile .x { background: rgba(0,0,0,.45); }
 .kc-name { width: calc(100% - 4px); margin: 6px 2px 0; height: 27px; padding: 0 6px; border-radius: 7px; border: 1px solid rgba(var(--accent-rgb), .7); background: var(--field); color: var(--ink); font-weight: 600; user-select: text; }
 .kc-sub { margin: 1px 4px 0; font-size: 12.5px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kc-sub.dim { color: var(--ink-faint); font-size: 12px; white-space: normal; min-height: 34px; }
-.kc-acts { display: flex; gap: 4px; margin-top: 8px; }
+.kc-acts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .kc-acts button { flex: 1 1 auto; height: 26px; padding: 0 6px; border: 0; border-radius: 7px; background: var(--field); color: var(--ink-soft); font-size: 11.5px; font-weight: 500; white-space: nowrap; }
 .kc-acts button:hover { background: var(--field-hover); color: var(--ink); }
+.kc-acts button.go { background: rgba(var(--accent-rgb), .16); color: var(--accent); }
+.kc-acts button.go:disabled { opacity: .8; cursor: default; }
 .kc-acts button.sure { background: var(--red); color: #fff; }
 .kc-player { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 26px; background: rgba(0,0,0,.78); -webkit-app-region: no-drag; }
 .kc-player[hidden] { display: none; }

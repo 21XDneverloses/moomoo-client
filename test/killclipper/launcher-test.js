@@ -3,13 +3,15 @@
 //   xvfb-run -a npx electron --no-sandbox test/killclipper/launcher-test.js [shot-dir]      (needs ffmpeg)
 'use strict';
 const path = require('path'), fs = require('fs'), os = require('os');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const { createLibrary } = require('../../src/killclipper/library');
 let fails = 0;
 const SEED = process.argv[2] === '--seed';            // the clips are made by plain node, before the app loads
 const data = SEED ? process.argv[3] : fs.mkdtempSync(path.join(os.tmpdir(), 'kc-ui-'));
 const shots = process.argv.slice(2).find((a) => !a.startsWith('-') && !a.endsWith('.js'));
 process.env.MMC_USER_DATA = data;
+const CONVERT = process.env.KC_CONVERT === '1';    // only the H.265 -> H.264 copy (software encoder)
+if (CONVERT) process.env.MMC_KC_SOFTWARE_TEST = '1';
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; return c; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms) => { const t = Date.now(); for (;;) { let v; try { v = await fn(); } catch { /* not yet */ } if (v) return v; if (Date.now() - t > ms) return null; await sleep(80); } };
@@ -28,14 +30,19 @@ async function seed() {
   for (const [i, c] of list.entries()) {
     const f = path.join(D, `c${i}.mp4`);
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=s=640x360:r=30:d=2,hue=h=${i * 60}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', f]);
-    await lib.add({ map: 'moomoo.io · Grassland', durMs: 2000, atMs: 1500, w: 640, h: 360, fps: 30, codec: 'H.264', events: [], ...c }, f, fs.statSync(f).size);
+    await lib.add({ map: 'moomoo.io · Grassland', durMs: 2000, atMs: 1500, w: 640, h: 360, fps: 30, codec: i === 3 ? 'H.265' : 'H.264', events: [], ...c }, f, fs.statSync(f).size);
   }
   await sleep(300);
 }
 function run() {
 fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ showLauncher: true, autoUpdate: false, blockAds: false, discordPresence: false, showOnlineCount: false, fpsUnlock: false }));
 execFileSync('node', [__filename, '--seed', data], { stdio: 'inherit' });
-const { app, BrowserWindow, shell, ipcMain } = require('electron');
+const hostLog = path.join(data, 'host.txt');
+const host = spawn('node', ['--input-type=module', '-e', `import { serve } from ${JSON.stringify(path.join(__dirname, 'share-host.mjs'))}; import fs from 'node:fs'; const s = await serve(); fs.writeFileSync(${JSON.stringify(hostLog)}, s.url);`], { stdio: 'inherit' });
+while (!fs.existsSync(hostLog) || !fs.readFileSync(hostLog, 'utf8')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+process.env.MMC_SHARE_URL = fs.readFileSync(hostLog, 'utf8');
+process.on('exit', () => host.kill());
+const { app, BrowserWindow, shell, ipcMain, clipboard } = require('electron');
 require('../../src/main.js');
 app.whenReady().then(async () => {
   const win = await until(() => { const w = BrowserWindow.getAllWindows().find((x) => /launcher\/index\.html/.test(x.webContents.getURL())); return w && !w.webContents.isLoading() && w; }, 15000);
@@ -76,6 +83,23 @@ app.whenReady().then(async () => {
   await press('Best insta: "ever"', 'Show file'); await sleep(150); ok(/saved.*Best insta/.test(shown), 'show file: ' + shown);
   await press('Best insta: "ever"', 'To Killclipper'); await sleep(400); await js(`document.querySelector('#kcLib [data-v=killclipper]').click()`); ok((await titles()).length === 6, 'and back');
   await press('Saved clip', 'Delete'); ok((await titles()).length === 6, 'delete asks first'); await press('Saved clip', 'Delete it?'); await sleep(400); ok((await titles()).length === 5, 'then deletes');
+  // share
+  const shareOne = async (title) => { clipboard.writeText('-'); await press(title, 'Share link'); await until(() => clipboard.readText().startsWith(process.env.MMC_SHARE_URL + '/c/'), 25000); return clipboard.readText(); };
+  if (CONVERT) {
+    const u2 = await shareOne('Killed by zed');
+    if (ok(u2 !== '-', 'an H.265 clip is shared as an H.264 copy: ' + u2)) {
+      const f = path.join(data, 'got.mp4'); fs.writeFileSync(f, Buffer.from(await (await fetch(u2.replace('/c/', '/v/') + '.mp4')).arrayBuffer()));
+      const pr = execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', 'stream=codec_name,nb_read_frames,duration', '-of', 'csv=p=0', f]).toString().trim(); ok(/^h264,2\.0\d+,60$/.test(pr), 'the copy has every frame and the same length: ' + pr);
+    }
+    return;
+  }
+  const u = await shareOne('3 kills');
+  if (ok(u !== '-', 'share: link copied ' + u)) {
+    ok(/3 kills/.test(await (await fetch(u)).text()) && (await fetch(u.replace('/c/', '/v/') + '.mp4')).status === 200, 'the link opens a page with the clip');
+    await until(() => js(`[...document.querySelectorAll('.kc-acts button')].some((b) => b.textContent === 'Stop sharing')`), 3000); await shot('clips-shared');
+    ok(!/token/.test(await js(`mmc.clips('list').then((r) => JSON.stringify(r))`)), 'the page never gets the delete token');
+    await press('3 kills', 'Stop sharing'); await sleep(600); ok((await fetch(u)).status === 404, 'stop sharing: the link is dead');
+  }
   // settings
   await js(`kcMore.click()`); await js(`(() => { const s = document.querySelector('[data-kc=kcLength]'); s.value = '60'; s.onchange(); const r = document.querySelector('[data-kc=kcRes]'); r.value = '720'; r.onchange(); })()`); await sleep(500);
   const c = JSON.parse(fs.readFileSync(path.join(data, 'config.json'))); ok(c.kcLength === 60 && c.kcRes === '720', 'settings are saved'); await shot('clips-settings');
