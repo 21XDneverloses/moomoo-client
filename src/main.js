@@ -1803,7 +1803,9 @@ ipcMain.on('launcher:open', (_e, url) => {
 
 if (gotLock) app.whenReady().then(async () => {
   watchChallengeRequests();
-  if (process.defaultApp) {
+  if (process.env.MMC_USER_DATA) {
+    // A test copy with its own data folder: server links stay with the installed client.
+  } else if (process.defaultApp) {
     app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1])]);
   } else {
     app.setAsDefaultProtocolClient(PROTOCOL);
