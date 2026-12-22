@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, ipcMain, shell, session, screen, powerMonitor, net, dialog } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, session, screen, powerMonitor, net, dialog, protocol } = require('electron');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
@@ -8,6 +8,9 @@ const { createPresence } = require('./discord-presence');
 const { createOnline } = require('./online');
 const promptDialog = require('./prompt/main');
 const servers = require('./servers');
+const killclipper = require('./killclipper/main');
+
+killclipper.registerScheme(protocol);
 
 const DISCORD_CLIENT_ID = '1578143214055989258'; // Discord Application ID (Developer Portal). Empty = presence off.
 // The client's own live counter (counter/worker.js on Cloudflare). Empty = off.
@@ -372,6 +375,18 @@ const DEFAULTS = {
   hbarVertical: false,      // upright beside the unit, empties from the top down
   hbarSide: 'right',        // 'right' | 'left' (upright bar)
   hbarWho: 'all',           // 'all' (players + mobs) | 'players' | 'self'
+  // 1.0.61: Killclipper (killclipper/, live): records clips of your kills and deaths
+  killclipper: false,
+  kcMode: 'buffer',         // 'buffer' = rolling buffer, clips on demand | 'live' = the whole session to disk too
+  kcClips: 'both',          // 'kill' | 'both' (kills and deaths) | 'manual' (only the hotkey)
+  kcKey: 'F9',              // saves the last kcLength seconds
+  kcLength: 30, kcAfter: 3, // seconds before / after the moment
+  kcRes: '1080',            // 'native' | '2160' | '1440' | '1080' | '720' | '480': clip height, never scaled up
+  kcFps: 0,                 // 0 = the Match FPS Cap
+  kcMbps: 0,                // 0 = automatic
+  kcCodec: 'auto',          // 'auto' = H.265, else H.264 | 'hevc' | 'h264'
+  kcDiskGB: 2,              // the Killclipper library's limit, oldest deleted first
+  kcToast: true,
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };
@@ -973,6 +988,7 @@ function createWindow() {
   const first = process.env.MMC_URL || pendingUrl || GAME_URL;
   pendingUrl = null;
   const w = win;
+  if (kc) kc.game();
   installBundlePatch(w).then(() => { if (!w.isDestroyed()) w.loadURL(first); });
   updateTitle();
 }
@@ -1098,7 +1114,7 @@ ipcMain.on('mmc:config', (e) => {
 });
 // window.prompt() for the game page (private lobby password etc.), see src/prompt/main.js.
 promptDialog.setup({ accent: () => (config.themeOn !== false ? config.themeAccent : '') });
-ipcMain.on('mmc:restart', () => { app.relaunch(); app.exit(0); });
+ipcMain.on('mmc:restart', () => { app.relaunch(); (kc ? kc.finish() : Promise.resolve()).finally(() => app.exit(0)); });
 ipcMain.on('mmc:gpu-info', (e) => { e.returnValue = gpuSummary ? { ...gpuSummary, platform: process.platform } : { platform: process.platform }; });
 // Escape menu: QUIT MATCH reloads the page to the game's main menu (the app
 // stays open); QUIT CLIENT closes the app. Both are confirmed in the page first.
@@ -1126,6 +1142,18 @@ function setupTextures() {   // after loadConfig()
       gameWin: () => win, launcherWin: () => launcher, refetch: () => refreshFetch() });
   } catch (e) { logLine('texture-packs unavailable: ' + e.message); }
 }
+
+// ---- Killclipper (killclipper/main.js) ----
+let kc = null;
+function setupKillclipper() {   // after loadConfig()
+  try {
+    kc = killclipper.setup({ ipcMain, BrowserWindow, session, protocol, shell, app, cfg: () => config, log: logLine,
+      set: (k, v) => applySetting(k, v), gameWin: () => win, launcherWin: () => launcher, refreshHz, screenScale,
+      gpuName: () => (gpuSummary ? gpuSummary.name + ' ' + gpuSummary.vendor : ''), sandbox: currentSandbox,
+      openLibrary: () => { const open = launcher && !launcher.isDestroyed(); libraryFirst = !open; createLauncher(); if (open) launcher.webContents.send('mmc:kc-show'); } });
+  } catch (e) { logLine('killclipper unavailable: ' + e.message); }
+}
+let libraryFirst = false;   // the launcher opens on the Killclipper tab
 
 // ---- In-game settings panel ----
 const PANEL_KEYS = {
@@ -1413,6 +1441,18 @@ const PANEL_KEYS = {
   hbarVertical: { type: 'boolean' },
   hbarSide: { type: 'string', values: ['right', 'left'] },
   hbarWho: { type: 'string', values: ['all', 'players', 'self'] },
+  killclipper: { type: 'boolean' },
+  kcMode: { type: 'string', values: ['buffer', 'live'] },
+  kcClips: { type: 'string', values: ['kill', 'both', 'manual'] },
+  kcKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
+  kcLength: { type: 'number', min: 5, max: 120, int: true },
+  kcAfter: { type: 'number', min: 0, max: 15, int: true },
+  kcRes: { type: 'string', values: ['native', '2160', '1440', '1080', '720', '480'] },
+  kcFps: { type: 'number', min: 0, max: 240, int: true },
+  kcMbps: { type: 'number', min: 0, max: 80, int: true },
+  kcCodec: { type: 'string', values: ['auto', 'hevc', 'h264'] },
+  kcDiskGB: { type: 'number', min: 0.5, max: 200 },
+  kcToast: { type: 'boolean' },
 };
 // HUD editor positions: only known shapes of plain numbers are kept.
 function cleanLayout(v) {
@@ -1467,6 +1507,7 @@ function applySetting(key, value, save = true) {
   if (key === 'discordPresence') applyPresence();
   if (key === 'showOnlineCount') applyOnline();
   if (key === 'cpuSaver' || key === 'plainMode') setWinTimer(wantWinTimer());
+  if (kc && (key === 'killclipper' || key === 'plainMode' || key === 'fpsCap' || key.startsWith('kc'))) kc.changed(key);
   if ((key === 'texturePacks' || key === 'texturePack') && tex && !texQuiet) { tex.settingChanged(); refreshFetch(); }
   return true;
 }
@@ -1474,7 +1515,8 @@ function applySetting(key, value, save = true) {
 // ---- Profiles + presets ----
 // App-wide switches stay out of profiles (updates, launcher, Plain Mode,
 // GPU, the always-on canvas hooks, the menu key).
-const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'keybinds', 'discordPresence', 'showOnlineCount', 'texturePacks', 'texturePack']);
+const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'keybinds', 'discordPresence', 'showOnlineCount', 'texturePacks', 'texturePack',
+  'killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
 // Everything else applies live. FPS Unlock is an engine switch (app restart);
 // Direct to Screen is how the game's canvas is made (page reload). Render
@@ -1616,6 +1658,7 @@ ipcMain.on('mmc:in-match', (_e, value) => {
   const next = !!value;
   matchKnown = true;
   presence.set({ inMatch: next });
+  if (kc) kc.inMatch(next);
   if (next !== inMatch) {
     inMatch = next;
     pushCap();
@@ -1749,7 +1792,8 @@ ipcMain.on('launcher:window', (e, what) => {
 });
 ipcMain.on('launcher:info', (e) => {
   e.returnValue = { version: app.getVersion(), platform: process.platform, arch: process.arch,
-    config: { ...config }, update: require('./updater').getState(), gameOpen: !!(win && !win.isDestroyed()) };
+    config: { ...config }, update: require('./updater').getState(), gameOpen: !!(win && !win.isDestroyed()), page: libraryFirst ? 'clips' : '' };
+  libraryFirst = false;
 });
 ipcMain.on('launcher:open', (_e, url) => {
   if (typeof url === 'string' && /^https:\/\/(github\.com\/21XDneverloses\/|(sandbox\.)?moomoo\.io\/)/.test(url)) shell.openExternal(url);
@@ -1765,6 +1809,7 @@ if (gotLock) app.whenReady().then(async () => {
   loadConfig();
   logLine(`app-start ${groupsLine()}`);
   setupTextures();
+  setupKillclipper();
   logLine(`platform ${process.platform} ${process.arch} os=${require('os').release()}${IS_WIN ? ` winBuild=${WIN_BUILD} win10=${IS_WIN10 ? 1 : 0}` : ''} electron=${process.versions.electron} chrome=${process.versions.chrome}`);
   logLine(`graphics backend=${GPU_BACKEND} highPerf=${!PLAIN_AT_LAUNCH && EARLY.gpuHighPerf !== false ? 1 : 0} zoom=${config.zoom}`);
   buildMenu();

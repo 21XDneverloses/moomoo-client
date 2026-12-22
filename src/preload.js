@@ -912,6 +912,8 @@ if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./shop'), ar
 // off live; with all three off it only passes calls through. Plain Mode (and
 // Visuals off) leave it out entirely.
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./gamedata'), args: [config] });
+// Killclipper: finds kills and deaths in what gamedata.js reads (nothing runs while it is off).
+if (G.visuals) contextBridge.executeInMainWorld({ func: require('./killclipper/detect'), args: [config] });
 // HUD modules (1.0.26: Weapon XP, Building Slots, Ownership Rings, Hitboxes,
 // Turret Reload, Detailed / Expanded Map). They only draw what gamedata.js
 // reads; every one is a live setting, all off by default.
@@ -953,12 +955,17 @@ window.addEventListener('message', (e) => {
     ipcRenderer.send('mmc:fps', e.data.fps);
   } else if (e.source === window && e.data && e.data.__mmc === 'diag') {
     ipcRenderer.send('mmc:diag', String(e.data.line));
+  } else if (e.source === window && e.data && e.data.__mmc === 'kc') {
+    ipcRenderer.send('mmc:kc', e.data.ev);
   } else if (e.source === window && e.data && e.data.__mmc === 'set' && PAGE_KEYS[e.data.key] && typeof e.data.value === PAGE_KEYS[e.data.key]) {
     // The only settings the page itself may change: F3 (Stats box) and the
     // HUD editor's layout / snap (checked again by the app).
     ipcRenderer.send('mmc:set', e.data.key, e.data.value);
   }
 });
+
+// Killclipper: the save hotkey and the small "Clip saved" message.
+require('./killclipper/page')(ipcRenderer, config);
 
 // In-game settings panel (Cmd/Ctrl + , or the Escape menu during a match).
 require('./settings-ui')(ipcRenderer, config);

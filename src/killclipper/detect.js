@@ -21,6 +21,9 @@ module.exports = function killclipperDetect(initial) {
   const TRAP = 15, BOOST = 16, BODY = 35;
   const TIERS = [1, 1.1, 1.18, 1.18 * 1.18], HATS = [1, 1.5, 0.75, 1.125];   // Bull Helmet x1.5, Soldier Helmet x0.75 on the victim
   const near = (v, base) => base > 0 && TIERS.some((t) => HATS.some((h) => Math.abs(v - base * t * h) <= 1));
+  const BULL = 7, SOLDIER = 6;
+  // the amount this hit must have had, from the tier and the two hats we saw
+  const exact = (t, w) => Math.abs(t.value - W_DMG[w.weapon] * (TIERS[w.tier] || 1) * (w.hat === BULL ? 1.5 : 1) * (hatOf(t) === SOLDIER ? 0.75 : 1)) <= 0.6;
   const spikeNear = (v, base) => [1, 0.75].some((h) => Math.abs(v - base * h) <= 1);
 
   let S = null;            // this life
@@ -49,11 +52,29 @@ module.exports = function killclipperDetect(initial) {
   }
   const mine = (o, self) => o.owner === self.sid || data().tribe.has(o.owner);
 
-  // One hit you dealt: what made it?
+  // the player a damage number belongs to: the nearest one around that time
+  function whose(t) {
+    if (t.sid !== undefined) return t.sid;
+    const self = data().self;
+    let best = null, bd = 130;
+    for (const [sid, tr] of S.trail) {
+      if (sid === self.sid) continue;
+      for (const p of tr) { if (Math.abs(p.at - t.at) > 250) continue; const d = Math.hypot(p.x - t.x, p.y - t.y); if (d < bd) { bd = d; best = sid; } }
+    }
+    return t.sid = best;
+  }
+  const hatOf = (t) => { const p = whose(t) != null && where(t.sid, t.at); return p ? p.hat : 0; };
+  const nameOf = (sid) => { const tr = S.trail.get(sid); return tr && tr.length ? tr[tr.length - 1].name : ''; };
+
+  // One hit you dealt: what made it? First what fits the amount exactly, then
+  // what fits with any tier and hats (a hat can change inside one update).
   function sourceOf(t, self) {
     const swing = S.swings.filter((w) => w.hit && Math.abs(w.at - t.at) < 60).pop();
     const shots = S.shots.filter((w) => t.at - w.at < 1600 && t.at - w.at > -30);
     const spike = objectsNear(t, SPIKES, BODY + 60).find((s) => mine(s.o, self));
+    const spikeIs = spike && Math.abs(t.value - SPIKES[spike.o.id][1] * (hatOf(t) === SOLDIER ? 0.75 : 1)) <= 0.6;
+    if (swing && exact(t, swing)) return { kind: 'melee', weapon: swing.weapon };
+    if (spikeIs) return { kind: 'spike', id: spike.o.id };
     if (swing && near(t.value, W_DMG[swing.weapon])) return { kind: 'melee', weapon: swing.weapon };
     if (spike && spikeNear(t.value, SPIKES[spike.o.id][1])) return { kind: 'spike', id: spike.o.id };
     const shot = shots.filter((s) => s.weapon != null && near(t.value, W_DMG[s.weapon])).pop();
@@ -78,16 +99,11 @@ module.exports = function killclipperDetect(initial) {
   const inTrap = (p, owned) => objectsNear(p, { [TRAP]: 1 }, 0).some((t) => owned(t.o));
 
   function victimOf(at) {
-    const G = data(), self = G.self;
     for (let i = S.texts.length - 1; i >= 0; i--) {
       const t = S.texts[i];
       if (t.at > at + 60 || at - t.at > 400 || S.claimed.includes(t)) continue;
-      let best = null, bd = 130;
-      for (const [sid, tr] of S.trail) {
-        if (sid === self.sid || !tr.length) continue;
-        for (const p of tr) { if (Math.abs(p.at - t.at) > 250) continue; const d = Math.hypot(p.x - t.x, p.y - t.y); if (d < bd) { bd = d; best = { sid, name: p.name }; } }
-      }
-      if (best) return { ...best, last: t };
+      const sid = whose(t);
+      if (sid != null) return { sid, name: nameOf(sid), last: t };
     }
     return null;
   }
@@ -96,7 +112,7 @@ module.exports = function killclipperDetect(initial) {
     if (!v) return { method: 'Unknown', weapon: '', victim: '' };
     const last = v.last, spot = { x: last.x, y: last.y };
     // every hit on that player in the moment before
-    const hits = S.texts.filter((t) => !S.claimed.includes(t) && last.at - t.at >= 0 && last.at - t.at < 350 && Math.hypot(t.x - spot.x, t.y - spot.y) < 160).map((t) => ({ t, src: sourceOf(t, self) }));
+    const hits = S.texts.filter((t) => !S.claimed.includes(t) && last.at - t.at >= 0 && last.at - t.at < 350 && whose(t) === v.sid).map((t) => ({ t, src: sourceOf(t, self) }));
     for (const h of hits) S.claimed.push(h.t);
     if (S.claimed.length > 40) S.claimed.splice(0, 20);
     const src = hits.length ? hits[hits.length - 1].src : { kind: '' };
@@ -150,13 +166,13 @@ module.exports = function killclipperDetect(initial) {
         if (!p || seen.has(sid)) return;
         seen.add(sid);
         let tr = S.trail.get(sid); if (!tr) S.trail.set(sid, tr = []);
-        const q = pos(p); tr.push({ at: now, x: q.x, y: q.y, name: p.name }); keep(tr, now, 1600);
+        const q = pos(p); tr.push({ at: now, x: q.x, y: q.y, name: p.name, hat: p.skinIndex }); keep(tr, now, 1600);
       };
       for (let i = 0; i + 3 < a.length; i += 4) add(a[i]);
       if (S.trail.size > seen.size) for (const [sid, tr] of S.trail) { keep(tr, now, 1600); if (!tr.length) S.trail.delete(sid); }
     } else if (kind === 'text' && args[2] > 0) { S.texts.push({ at: now, x: a, y: b, value: args[2] }); keep(S.texts, now, 3000); }
     else if (kind === 'attack') {
-      if (a === self.sid) { S.swings.push({ at: now, hit: !!b, weapon: args[2] }); keep(S.swings, now, 2000); }
+      if (a === self.sid) { S.swings.push({ at: now, hit: !!b, weapon: args[2], tier: self.weaponVariant, hat: self.skinIndex }); keep(S.swings, now, 2000); }
       else if (b) { const p = G.players.get(a); if (p && !G.tribe.has(a)) { const q = pos(p), m = pos(self); S.foes.push({ at: now, weapon: args[2], name: p.name, d: Math.hypot(q.x - m.x, q.y - m.y) }); keep(S.foes, now, 1500); } }
     } else if (kind === 'projectile') {
       if (G.wxp.shotAt === now) S.shots.push({ at: now, weapon: PROJ_WEAPON[args[5]] });

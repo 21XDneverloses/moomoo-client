@@ -1,0 +1,322 @@
+'use strict';
+// Killclipper, the app's side: when to record, the clips on disk, the limit,
+// and the calls of the launcher tab and the game's settings card. The work
+// itself happens in the recorder's own process (recorder.js), so neither the
+// game page nor this process touches a video frame. Nothing leaves the computer.
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const { Readable } = require('stream');
+const { createLibrary, LIBS } = require('./library');
+const { recover } = require('./recover');
+const { clipSize, clipFps } = require('./plan');
+
+const SCHEME = 'mmcclip';
+// Before the app is ready: clips play through their own address (seeking works).
+const registerScheme = (protocol) => protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
+
+const LOBBY_MS = 30000;         // recording rests this long after you leave a match
+const RESTART = ['kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcMode'];   // settings that need a new recording
+const vendorOf = (gpu, platform) => (platform === 'darwin' ? 'VideoToolbox' : /nvidia/i.test(gpu) ? 'NVENC' : /amd|radeon/i.test(gpu) ? 'AMF' : /intel/i.test(gpu) ? 'Quick Sync' : 'hardware');
+const NO_HW = 'No hardware video encoder was found on this computer, so Killclipper is off. It never records with the CPU, because that would slow the game down. A graphics driver update can help.';
+
+module.exports.registerScheme = registerScheme;
+module.exports.setup = function setup(d) {
+  const { ipcMain, BrowserWindow, session, protocol, shell, app, cfg, set, log, gameWin, launcherWin, refreshHz, gpuName, sandbox, openLibrary } = d;
+  const lib = createLibrary(path.join(app.getPath('userData'), 'clips'), log);
+  const token = crypto.randomBytes(12).toString('hex');       // part of every clip address, new each start
+  const soft = !!process.env.MMC_KC_SOFTWARE_TEST;            // automated tests on machines without a graphics card
+  if (soft) log('killclipper TEST MODE: software encoder allowed');
+
+  let rec = null, ready = null;
+  let S = { state: 'off', text: '' };
+  let match = false, lobbyTimer = 0, recording = false, starting = false, tries = 0, retryTimer = 0, sizeTimer = 0;
+  let liveBytes = 0, liveCheck = 0, lastStats = null, statN = 0, closing = null, sum = null;
+
+  const on = () => !!cfg().killclipper && !cfg().plainMode;
+  const alive = (w) => !!(w && !w.isDestroyed());
+  const publicState = () => ({ ...S, on: on(), stats: recording ? lastStats : null, encoder: vendorOf(gpuName(), process.platform), limitGB: cfg().kcDiskGB });
+  function setState(state, text = '', more = {}) {
+    S = { state, text, ...more };
+    for (const w of [gameWin(), launcherWin()]) if (alive(w)) w.webContents.send('mmc:kc-state', publicState());
+  }
+  const toast = (text, bad) => { const w = gameWin(); if (alive(w) && (bad || cfg().kcToast !== false)) w.webContents.send('mmc:kc-toast', text, !!bad); };
+
+  // ---- the recorder window ----
+  function open() {
+    if (alive(rec)) return ready;
+    const ses = session.fromPartition('killclipper');          // in memory, nothing shared with the game page
+    // Only ever the client's own game page: no screen, no other window.
+    ses.setDisplayMediaRequestHandler((_r, cb) => { const w = gameWin(); try { cb(alive(w) ? { video: w.webContents.mainFrame } : {}); } catch (e) { log('killclipper capture: ' + e.message); } });
+    ses.webRequest.onBeforeRequest((r, cb) => cb({ cancel: !/^(file|devtools|blob|data):/.test(r.url) }));
+    rec = new BrowserWindow({ show: false, width: 200, height: 100, title: 'Killclipper', skipTaskbar: true, focusable: false,
+      webPreferences: { session: ses, backgroundThrottling: false, nodeIntegration: true, contextIsolation: false, sandbox: false, spellcheck: false } });
+    const w = rec;
+    w.webContents.on('will-navigate', (e) => e.preventDefault());
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    w.webContents.on('render-process-gone', (_e, x) => { log('killclipper recorder gone: ' + x.reason); if (rec === w) { rec = null; w.destroy(); recording = starting = false; again('the recorder stopped'); } });
+    w.on('closed', () => { if (rec === w) { rec = null; recording = starting = false; } });
+    ready = new Promise((r) => { w.kcReady = r; });
+    w.loadFile(path.join(__dirname, 'recorder.html')).catch((e) => log('killclipper recorder: ' + e.message));
+    return ready;
+  }
+  // -> resolves once everything recorded is on disk and the window is gone
+  function close() {
+    if (!alive(rec)) return Promise.resolve();
+    if (closing) return closing;
+    const w = rec;
+    endSummary();
+    closing = new Promise((r) => {
+      const t = setTimeout(r, 3000);
+      w.kcClosed = () => { clearTimeout(t); r(); };
+      w.webContents.send('kc:stop', true);
+    }).then(() => { closing = null; if (alive(w)) w.destroy(); if (rec === w) rec = null; recording = starting = false; liveBytes = 0; sync(); });
+    return closing;
+  }
+
+  function wanted() {
+    const w = gameWin(), c = cfg();
+    let size = { width: 1920, height: 1080 };
+    if (alive(w)) { const b = w.getContentBounds(), k = d.screenScale(); size = { width: b.width * k, height: b.height * k }; }
+    return { ...clipSize(size.width, size.height, c.kcRes), fps: clipFps(c.kcFps, c.fpsCap, refreshHz()), codec: c.kcCodec, mbps: c.kcMbps, len: c.kcLength, post: c.kcAfter, mode: c.kcMode, dir: lib.dir('killclipper'), testSoftware: soft };
+  }
+
+  // Switched on: is there a hardware encoder at all? Asked before any recording.
+  let checked = false, checkN = 0;
+  async function check() {
+    if (checked) return;
+    setState('checking', 'Looking for a hardware video encoder…');
+    await open();
+    if (alive(rec)) rec.webContents.send('kc:check', wanted());
+  }
+  function onChecked(c) {
+    if (!on()) return sync();
+    if (!c) {
+      // The graphics process can still be starting: ask a few times before giving up.
+      if (++checkN < 4) { setTimeout(() => { if (on() && !checked) check(); }, 1500); return; }
+      return unsupported();
+    }
+    checked = true; checkN = 0;
+    log(`killclipper encoder ok ${vendorOf(gpuName(), process.platform)} ${c.codec} ${c.fps}fps ${c.mbps}Mbps`);
+    setState('ready', 'Ready. Recording starts when you join a match.');
+    sync();
+  }
+  function unsupported() {
+    checkN = 0; checked = false;
+    log('killclipper off: no hardware encoder');
+    set('killclipper', false);           // -> changed() -> sync() closes the recorder
+    setState('unsupported', NO_HW);
+    toast('Killclipper is off: no hardware video encoder found', true);
+  }
+
+  // One place that decides what should be running now.
+  function sync() {
+    const w = gameWin();
+    if (closing) return;
+    if (!on()) { clearTimeout(retryTimer); checked = false; if (alive(rec)) close(); if (S.state !== 'unsupported') setState('off'); return; }
+    if (!checked) { check(); return; }
+    const want = alive(w) && (match || lobbyTimer) && S.state !== 'full';
+    if (want && !recording && !starting) begin();
+    else if (!want && (recording || starting)) pause();
+    else if (!alive(w) && alive(rec)) close().then(() => { if (on()) setState('ready', 'Ready. Recording starts when you join a match.'); });
+  }
+  async function begin() {
+    starting = true; clearTimeout(retryTimer);
+    await open();
+    if (!alive(rec) || !starting) return;
+    const s = wanted();
+    log(`killclipper start ${s.width}x${s.height} fps=${s.fps} codec=${s.codec} mode=${s.mode} length=${s.len}+${s.post}`);
+    // (a "user gesture": the capture call needs one)
+    rec.webContents.executeJavaScript(`kcStart(${JSON.stringify(s)})`, true).catch((e) => { starting = false; again(e.message); });
+  }
+  function pause() {
+    starting = recording = false; lastStats = null; endSummary();
+    if (alive(rec)) rec.webContents.send('kc:stop', false);
+    if (S.state !== 'full') setState('ready', 'Ready. Recording starts when you join a match.');
+  }
+  function again(why) {
+    starting = recording = false; lastStats = null;
+    if (!on() || !alive(gameWin())) return;
+    if (++tries > 5) { setState('error', `Recording stopped (${why}). Switch Killclipper off and on to try again.`); toast('Killclipper stopped recording', true); return; }
+    setState('checking', 'Starting again…');
+    clearTimeout(retryTimer); retryTimer = setTimeout(sync, 1000 * tries);
+  }
+  function restart() { if (recording || starting) { pause(); setTimeout(sync, 200); } }
+
+  // Session totals for diagnostics.log
+  function endSummary() {
+    if (sum && sum.n) log(`killclipper summary seconds=${sum.n} fps=${(sum.fps / sum.n).toFixed(1)}/${sum.want} dropped=${sum.drop} gapMaxMs=${sum.gap.toFixed(0)} mbps=${(sum.mbps / sum.n).toFixed(1)}`);
+    sum = null;
+  }
+
+  // ---- limit ----
+  const limitBytes = () => Math.max(0.1, Number(cfg().kcDiskGB) || 2) * 1e9;
+  async function enforce(keep) {
+    const gone = await lib.enforce(limitBytes(), { extra: liveBytes, keep });
+    if (gone.length) { log(`killclipper limit ${cfg().kcDiskGB} GB: deleted ${gone.length} oldest`); changedClips(); }
+    // The file being written alone is over the limit: nothing older is left to delete.
+    if (liveBytes > limitBytes()) {
+      pause(); setState('full', `Live recording stopped: this session alone reached the ${cfg().kcDiskGB} GB disk limit.`);
+      toast('Live recording stopped: disk limit reached', true);
+    }
+  }
+  const changedClips = () => { const w = launcherWin(); if (alive(w)) w.webContents.send('mmc:kc-clips'); };
+
+  // ---- what the recorder reports ----
+  const titleOf = (type, kills, m, at) => {
+    if (type === 'session') return 'Session ' + new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    if (type === 'kill') return kills > 1 ? `${kills} kills` : m.victim ? `${m.method === 'Unknown' ? 'Killed' : m.method + ' on'} ${m.victim}` : m.method === 'Unknown' ? 'Kill' : `${m.method} kill`;
+    if (type === 'death') return m.killer ? `Killed by ${m.killer}` : 'Death';
+    return 'Saved clip';
+  };
+  async function onClip({ file, bytes, info }) {
+    if (path.dirname(file) !== lib.dir('killclipper')) return;
+    const kills = info.events.filter((e) => e.type === 'kill');
+    const m = kills[0] || info.events[0] || {};
+    const at = info.at || Date.now();
+    const c = await lib.add({ ...info, ...(info.type === 'session' ? {} : m), type: info.type, events: info.events, at, atMs: m.atMs, kills: kills.length,
+      victim: info.type === 'kill' ? m.victim : '', streak: info.events.reduce((a, e) => Math.max(a, e.streak || 0), 0),
+      map: m.map || mapName(''), server: m.server || serverName(), title: titleOf(info.type, kills.length, m, at) }, file, bytes);
+    log(`killclipper saved ${c.type} ${(c.durMs / 1000).toFixed(1)}s ${c.fps}fps gapMaxMs=${info.gapMaxMs} ${c.codec} ${(bytes / 1e6).toFixed(1)}MB method=${c.method || '-'} weapon=${c.weapon || '-'}`);
+    if (info.type === 'session') liveBytes = 0;
+    else toast(`Clip saved: ${c.title}`);
+    await enforce(c.id);
+    changedClips();
+  }
+  ipcMain.on('kc:rec', (e, what, x) => {
+    if (!alive(rec) || e.sender !== rec.webContents) return;
+    if (what === 'ready') rec.kcReady();
+    else if (what === 'closed') { if (rec.kcClosed) rec.kcClosed(); }
+    else if (what === 'checked') onChecked(x);
+    else if (what === 'log') log('killclipper ' + x);
+    else if (what === 'started') {
+      if (!starting && !recording) return;
+      starting = false; recording = true; sum = sum || { n: 0, fps: 0, drop: 0, gap: 0, mbps: 0, want: x.fps };
+      const wantFps = wanted().fps;
+      log(`killclipper recording ${x.codec} ${x.w}x${x.h} ${x.fps}fps ${x.mbps}Mbps ${x.latency}`);
+      setState('recording', '', { codec: /^hvc1/.test(x.codec) ? 'H.265' : 'H.264', w: x.w, h: x.h, fps: x.fps, mbps: x.mbps, mode: cfg().kcMode,
+        note: x.fps < wantFps ? `This computer's encoder can't do ${wantFps} FPS at this size, so clips are ${x.fps} FPS.` : '' });
+    } else if (what === 'stats') {
+      if (!recording) return;
+      lastStats = x; tries = 0;
+      if (sum && ++statN > 2) { sum.n++; sum.fps += x.fps; sum.drop += x.drop; sum.gap = Math.max(sum.gap, x.gapMaxMs); sum.mbps += x.mbps; }
+      if (statN % 10 === 0) log(`killclipper fps=${x.fps.toFixed(1)} encoded=${x.enc.toFixed(1)} dropped=${x.drop} queueMax=${x.qMax} gapMaxMs=${x.gapMaxMs.toFixed(1)} mbps=${x.mbps.toFixed(1)} bufferMB=${x.ringMB.toFixed(0)} bufferS=${x.ringS.toFixed(0)}`);
+    } else if (what === 'clip') onClip(x).catch((err) => log('killclipper clip not listed: ' + err.message));
+    else if (what === 'missed') toast('Nothing recorded yet', true);
+    else if (what === 'liveBytes') { liveBytes = x; if (Date.now() - liveCheck > 10000) { liveCheck = Date.now(); enforce(null); } }
+    else if (what === 'writeFailed') {
+      const full = x.code === 'ENOSPC';
+      log(`killclipper write failed ${x.code || ''} ${x.text}`);
+      toast(full ? 'Clip not saved: the disk is full' : 'Clip not saved', true);
+      if (full) { pause(); setState('full', 'Recording stopped: the disk is full.'); }
+    } else if (what === 'failed') {
+      log(`killclipper failed ${x.why} ${x.text}${x.tried && x.tried.length ? ' tried=' + x.tried : ''}`);
+      starting = recording = false;
+      if (x.why === 'encoder' && !(x.tried && x.tried.length)) { if (on()) unsupported(); } else again(x.text);
+    }
+  });
+
+  // ---- what the game page reports ----
+  const serverName = () => { const w = gameWin(); try { return new URL(w.webContents.getURL()).searchParams.get('server') || ''; } catch { return ''; } };
+  const mapName = (place) => (sandbox() ? 'Sandbox' : 'moomoo.io') + (place ? ' · ' + place : '');
+  const txt = (v) => (typeof v === 'string' ? v.slice(0, 60) : '');
+  const fromGame = (e) => { const w = gameWin(); return alive(w) && e.sender === w.webContents; };
+  ipcMain.on('mmc:kc', (e, ev) => {
+    if (!fromGame(e) || !on() || !ev || !['kill', 'death'].includes(ev.type)) return;
+    const want = cfg().kcClips;
+    if (want === 'manual' || (want === 'kill' && ev.type !== 'kill')) return;
+    pass({ type: ev.type, ago: Number(ev.ago) || 0, method: txt(ev.method) || 'Unknown', weapon: txt(ev.weapon), victim: txt(ev.victim), killer: txt(ev.killer),
+      streak: Number(ev.streak) || 0, matchMs: Number(ev.matchMs) || 0, map: mapName(txt(ev.place)), server: serverName() });
+  });
+  let spawnAt = 0, lastSave = 0;
+  ipcMain.on('mmc:kc-save', (e) => {
+    if (!fromGame(e) || !cfg().killclipper || Date.now() - lastSave < 500) return;
+    lastSave = Date.now();
+    if (!recording) { toast('Killclipper isn\'t recording right now', true); return; }
+    pass({ type: 'manual', ago: 0, method: '', weapon: '', victim: '', matchMs: spawnAt ? Date.now() - spawnAt : 0, map: mapName(''), server: serverName() });
+  });
+  function pass(ev) { if (recording && alive(rec)) rec.webContents.send('kc:clip', ev); }
+
+  // ---- launcher tab / settings card ----
+  const isUi = (e) => [gameWin(), launcherWin()].some((w) => alive(w) && e.sender === w.webContents);
+  ipcMain.on('kc:state', (e) => { e.returnValue = isUi(e) ? publicState() : null; });
+  ipcMain.on('kc:open-library', (e) => { if (isUi(e)) openLibrary(); });
+  ipcMain.handle('kc', async (e, action, l, id, x) => {
+    const w = launcherWin();
+    if (!alive(w) || e.sender !== w.webContents) return null;
+    try {
+      if (action === 'list') return { clips: lib.list(), base: `${SCHEME}://${token}/`, limitBytes: limitBytes(), bytes: Object.fromEntries(LIBS.map((n) => [n, lib.bytes(n)])) };
+      if (action === 'folder') { fs.mkdirSync(lib.dir(LIBS.includes(l) ? l : 'killclipper'), { recursive: true }); await shell.openPath(lib.dir(LIBS.includes(l) ? l : 'killclipper')); return { ok: true }; }
+      if (!lib.get(l, id)) return { error: 'That clip is gone.' };
+      if (action === 'show') { shell.showItemInFolder(lib.fileOf(l, id)); return { ok: true }; }
+      if (action === 'delete') { await lib.remove(l, id); return { ok: true }; }
+      if (action === 'rename') return { clip: await lib.rename(l, id, x) };
+      if (action === 'move') { const clip = await lib.move(l, id); await enforce(id); return { clip }; }
+      if (action === 'thumb') {
+        const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]{100,400000})$/.exec(String(x));
+        if (m) await fs.promises.writeFile(lib.thumbOf(l, id), Buffer.from(m[1], 'base64'));
+        return { ok: !!m };
+      }
+    } catch (err) {
+      log(`killclipper ${action} failed: ${err.message}`);
+      return { error: err.code === 'EBUSY' || err.code === 'EPERM' ? 'The clip is open somewhere. Close it and try again.' : 'That didn\'t work (' + (err.code || err.message) + ').' };
+    }
+    return null;
+  });
+  protocol.handle(SCHEME, async (req) => {
+    const u = new URL(req.url), m = /^\/(killclipper|saved)\/([a-z0-9]{8,32})\.(mp4|jpg)$/.exec(u.pathname);
+    const file = u.hostname === token && m ? (m[3] === 'mp4' ? lib.fileOf(m[1], m[2]) : lib.thumbOf(m[1], m[2])) : null;
+    let size; try { size = file && (await fs.promises.stat(file)).size; } catch { /* gone */ }
+    if (!size) return new Response('', { status: 404 });
+    const head = { 'content-type': m[3] === 'mp4' ? 'video/mp4' : 'image/jpeg', 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
+    const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get('range') || '');
+    const from = r ? Number(r[1]) : 0, to = r && r[2] ? Math.min(Number(r[2]), size - 1) : size - 1;
+    if (from > to) return new Response('', { status: 416, headers: { 'content-range': `bytes */${size}` } });
+    return new Response(Readable.toWeb(fs.createReadStream(file, { start: from, end: to })), { status: r ? 206 : 200,
+      headers: { ...head, 'content-length': String(to - from + 1), ...(r ? { 'content-range': `bytes ${from}-${to}/${size}` } : {}) } });
+  });
+
+  // Finish what a crash left behind, then hold the limit.
+  recover(lib.dir('killclipper'), log).then(async (list) => {
+    for (const r of list) await lib.add({ ...r.info, title: titleOf('session', 0, {}, r.info.at) + ' (recovered)', map: '', server: '' }, r.file, r.bytes);
+    await enforce(null);
+  }).catch((e) => log('killclipper recover: ' + e.message));
+
+  // The app is quitting: let the last clip reach the disk first.
+  app.on('before-quit', (e) => {
+    if (!alive(rec) || rec.kcQuit) return;
+    e.preventDefault(); rec.kcQuit = true;
+    close().then(() => app.quit());
+  });
+
+  if (on()) setTimeout(sync, 0);
+  return {
+    state: publicState, lib, finish: () => close(),
+    // the game window opened, closed, or was resized
+    game() {
+      const w = gameWin();
+      if (alive(w) && !w.kcWatched) {
+        w.kcWatched = true;
+        w.on('resize', () => { clearTimeout(sizeTimer); sizeTimer = setTimeout(restart, 1200); });
+        w.on('closed', () => { match = false; clearTimeout(lobbyTimer); lobbyTimer = 0; if (S.state === 'full') S.state = 'ready'; setTimeout(sync, 0); });
+      }
+      sync();
+    },
+    inMatch(v) {
+      if (v === match) return;
+      match = v; clearTimeout(lobbyTimer); lobbyTimer = 0;
+      if (v) { spawnAt = Date.now(); if (S.state === 'full' && cfg().kcMode !== 'live') S.state = 'ready'; }
+      // Live mode keeps one recording for the whole session; the rolling buffer rests in the menu.
+      else if (cfg().kcMode === 'live') lobbyTimer = 1;
+      else lobbyTimer = setTimeout(() => { lobbyTimer = 0; sync(); }, LOBBY_MS);
+      sync();
+    },
+    changed(key) {
+      if (key === 'killclipper' || key === 'plainMode') { if (cfg().killclipper) { tries = 0; checkN = 0; S = { state: 'off', text: '' }; } sync(); }
+      else if (RESTART.includes(key)) { if (S.state === 'full') S.state = 'ready'; clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { if (recording || starting) restart(); else sync(); }, 600); }
+      else if (key === 'fpsCap' && !(cfg().kcFps > 0)) { clearTimeout(sizeTimer); sizeTimer = setTimeout(restart, 600); }
+      else if ((key === 'kcLength' || key === 'kcAfter') && alive(rec)) rec.webContents.send('kc:tune', { len: cfg().kcLength, post: cfg().kcAfter });
+      else if (key === 'kcDiskGB') { if (S.state === 'full') { S.state = 'ready'; } enforce(null).then(changedClips); sync(); }
+    },
+  };
+};
