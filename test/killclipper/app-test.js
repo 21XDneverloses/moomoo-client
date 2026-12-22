@@ -20,7 +20,7 @@ fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(CFG));
 const page = path.join(data, 'index.html');
 fs.writeFileSync(page, `<!doctype html><body class="hud"><div id="mainMenu" style="position:fixed;left:0;top:0">menu</div><canvas id="gameCanvas" width="960" height="600" style="width:100vw;height:100vh;display:block"></canvas><script>
 const x = document.getElementById('gameCanvas').getContext('2d'); let n = 0;
-(function f() { requestAnimationFrame(f); n++; x.fillStyle = '#7a9b4e'; x.fillRect(0, 0, 960, 600); x.fillStyle = '#fff'; x.fillRect((n * 7) % 900, 200, 60, 60); x.font = '80px sans-serif'; x.fillText(String(n), 60, 130); })();
+(function f() { requestAnimFrame(f); n++; x.fillStyle = '#7a9b4e'; x.fillRect(0, 0, 960, 600); x.fillStyle = '#fff'; x.fillRect((n * 7) % 900, 200, 60, 60); x.font = '80px sans-serif'; x.fillText(String(n), 60, 130); })();
 var y, p, Z, Ta = {}, N = { list: [] }, H2 = () => null, i1 = function () { this.spawn = this.setData = () => {}; }, fo = () => ({ startAnim() {} }), Bf = { showText() {} }, yt = { setKinds() {} }, Vu = () => {};
 const H = { config: function (e){try{yt.setKinds(e.animals)}catch(x){}}, spawn: function D2(e,t){let n=H2(e[0]);n||(n=new i1(e[0])),n.spawn(t?Ta:null),n.setData(e)},
   move: function q2(e,t,n){for(var o=0;o<e.length;o+=4)p=fo(e[o]),p&&(p.x2=e[o+1]);for(var o=0;o<t.length;o+=10)p=fo(t[o]),p&&(p.weaponIndex=t[o+2])},

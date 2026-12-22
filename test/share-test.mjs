@@ -17,7 +17,7 @@ ok((await req('DELETE', '/v1/clip/' + j.id, null, { authorization: 'Bearer ' + j
 r = await req('POST', '/v1/clip', Buffer.alloc(5000, 1)); ok(r.status === 415 && !files.size && !kv.size, 'not a video: refused and removed');
 r = await req('POST', '/v1/clip', clip, { 'content-length': '96000000' }); ok(r.status === 413, 'too large');
 for (let i = 0; i < 20; i++) r = await req('POST', '/v1/clip', clip, { 'cf-connecting-ip': '1.2.3.4' }); ok(r.status === 429, 'one address: limited');
-kv.set('c:big', { id: 'big', size: 8.9999e9, expires: Date.now() + 1e6 }); r = await req('POST', '/v1/clip', clip, { 'cf-connecting-ip': '5.6.7.8' }); ok(r.status === 507, 'storage full');
+kv.set('c:big', { id: 'big', size: 8.9999999e9, expires: Date.now() + 1e6 }); r = await req('POST', '/v1/clip', clip, { 'cf-connecting-ip': '5.6.7.8' }); ok(r.status === 507, 'storage full');
 const real = Date.now, n = files.size; Date.now = () => real() + 31 * 86400e3; await led.alarm(); Date.now = real;
 ok(n > 0 && !files.size && !kv.size, 'after 30 days everything is deleted');
 ok((await req('GET', '/../x')).status === 404 && (await req('PUT', '/v1/clip')).status === 404, 'nothing else answers');

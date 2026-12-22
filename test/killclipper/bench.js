@@ -12,7 +12,9 @@ process.env.MMC_USER_DATA = data;
 if (process.env.KC_SOFT) process.env.MMC_KC_SOFTWARE_TEST = '1';
 fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ showLauncher: false, autoUpdate: false, discordPresence: false, showOnlineCount: false, blockAds: false, fpsCap: caps[0], kcLength: 5, kcAfter: 1, kcToast: false, ...JSON.parse(process.env.KC_CFG || '{}') }));
 const html = fs.readFileSync(path.join(__dirname, 'spike-game.html'), 'utf8').replace('<canvas id="c"', '<div id="mainMenu" style="display:none"></div><canvas id="c"').replace('let cap = 120', 'let cap = 1e9')
-  .replace('iv = 1000 / cap;', 'iv = q(.5);');      // the client's own cap paces the page here
+  .replace('iv = 1000 / cap;', 'iv = 1000 / (window.wantFps || 1e9);')
+  // the game's own loop call: the client's cap and pacing work on this one, not on requestAnimationFrame
+  .split('requestAnimationFrame(').join('requestAnimFrame(');
 fs.writeFileSync(path.join(data, 'index.html'), html);
 process.env.MMC_URL = 'file://' + path.join(data, 'index.html');
 const { app, BrowserWindow, ipcMain } = require('electron');
@@ -31,18 +33,20 @@ const gpu = () => new Promise((r) => {
     const m = mac ? /"Device Utilization %"=(\d+)/.exec(o) : /^(\d+)/.exec(o.trim()); r(m ? Number(m[1]) : null);
   });
 });
-const cpu = () => { const t = {}; for (const p of app.getAppMetrics()) t[p.type === 'Tab' ? 'pages' : p.type] = (t[p.type === 'Tab' ? 'pages' : p.type] || 0) + p.cpu.percentCPUUsage; return t; };
+// CPU seconds each kind of process has used so far
+const cpu = () => { const t = {}; for (const p of app.getAppMetrics()) { const k = p.type === 'Tab' ? 'pages' : p.type; t[k] = (t[k] || 0) + (p.cpu.cumulativeCPUUsage || 0); } return t; };
 const clips = () => { try { const j = JSON.parse(fs.readFileSync(path.join(data, 'clips', 'killclipper', 'index.json'), 'utf8')); return j.clips || j; } catch { return []; } };
 
 async function run(cap, on) {
   set('fpsCap', cap); set('killclipper', on);
   if (on && !(await until(() => state().state === 'recording' && state().stats, 15000))) return { cap, on, error: state() };
   await sleep(2500);
-  await js('reset()'); cpu(); await sleep(50); cpu();
+  await js(`window.wantFps = ${cap || 0}; reset()`); const c0 = cpu(), at = Date.now();
   const g = [], seen = []; const t = setInterval(async () => { const v = await gpu(); if (v != null) g.push(v); if (on && state().stats) seen.push(state().stats); }, 1000);
   await sleep(secs * 1000);
-  const c = cpu(), f = await js('stats()'); clearInterval(t);
-  const r = { cap, on, ...f, cpuCores: +(Object.values(c).reduce((a, b) => a + b, 0) / 100).toFixed(2), cpuBy: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, +(v / 100).toFixed(2)])), gpuPct: g.length ? Math.round(g.reduce((a, b) => a + b, 0) / g.length) : null };
+  const dt = (Date.now() - at) / 1000, c = cpu(), f = await js('stats()'); clearInterval(t);
+  for (const k in c) c[k] = (c[k] - (c0[k] || 0)) / dt;
+  const r = { cap, on, ...f, cpuCores: +(Object.values(c).reduce((a, b) => a + b, 0)).toFixed(2), cpuBy: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, +v.toFixed(2)])), gpuPct: g.length ? Math.round(g.reduce((a, b) => a + b, 0) / g.length) : null };
   if (on) {
     const s = state(), n = clips().length;
     ipcMain.emit('mmc:kc-save', ev()); await until(() => clips().length > n, 5000);
