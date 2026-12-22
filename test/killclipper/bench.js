@@ -78,9 +78,13 @@ async function run(cap, on) {
 }
 app.whenReady().then(async () => {
   await until(() => game() && !game().webContents.isLoading(), 15000); await sleep(2000);
+  // In front, like while playing (a window behind others runs in background mode)
+  const gw = game(); gw.setAlwaysOnTop(true); gw.minimize(); await sleep(400); gw.restore(); gw.focus(); await sleep(400);
+  console.log('KCB focused ' + gw.isFocused());
+  gw.isFocused = () => true; gw.emit('focus'); await sleep(500);
   const all = [];
   for (const cap of caps) for (const on of [false, true, false, true]) { const r = await run(cap, on); all.push(r); console.log('KCB ' + JSON.stringify(r)); }
   console.log('KCB cap on   fps   p50  p99  max  late  cpu(cores) gpu%');
   for (const r of all) console.log(r.error ? `KCB ${r.cap} ${r.on} no recording` : `KCB ${r.cap} ${r.on ? 'on ' : 'off'} ${r.fps} ${r.p50} ${r.p99} ${r.max} ${r.late} ${r.cpuCores} ${r.gpuPct}`);
   if (process.env.KC_KEEP) { fs.cpSync(path.join(data, 'clips', 'killclipper'), process.env.KC_KEEP, { recursive: true }); }
-}).catch((e) => console.log('KCB failed ' + e.stack)).then(() => { try { console.log(fs.readFileSync(path.join(data, 'diagnostics.log'), 'utf8').split('\n').filter((l) => /killclipper/.test(l)).map((l) => 'KCL ' + l).join('\n')); } catch { /* none */ } fs.rmSync(data, { recursive: true, force: true }); helper.kill(); app.exit(0); });
+}).catch((e) => console.log('KCB failed ' + e.stack)).then(() => { try { console.log(fs.readFileSync(path.join(data, 'diagnostics.log'), 'utf8').split('\n').filter((l) => /killclipper/.test(l)).map((l) => 'KCL ' + l).join('\n')); } catch { /* none */ } helper.kill(); try { fs.rmSync(data, { recursive: true, force: true }); } catch { /* Windows: still in use */ } app.exit(0); });

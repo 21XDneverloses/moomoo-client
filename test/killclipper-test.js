@@ -122,7 +122,8 @@ function plan() {
     ok(t([144, 150], [144, 500]) === 'avc1,hvc1', 'H.265 too slow for the clip: H.264');
     ok(t([60, 300], [144, 500]) === 'avc1,hvc1', 'H.264 can do the higher rate: H.264');
     ok(t([120, 0], [120, 300]) === 'avc1' && t(null, [120, 300]) === 'avc1' && t(null, null) === '', 'a format that failed is left out');
-    ok(t([144, 100], [144, 90]) === 'hvc1,avc1', 'both slow: the faster one'); }
+    ok(t([144, 100], [144, 90]) === 'hvc1,avc1', 'both slow: the faster one');
+    ok(P.roomFps(144, 144, 400) === 144 && P.roomFps(144, 144, 180) === 72 && P.roomFps(60, 0, 80) > 53 && P.roomFps(144, 144, 0) === 144 && P.roomFps(120, 120, 20) === 30, 'clip rate leaves the encoder room'); }
   console.log('     automatic: 1080p60 ' + P.autoMbps(1920, 1080, 60, true) + ', 1080p120 ' + P.autoMbps(1920, 1080, 120, true) + ', 1080p144 H.264 ' + P.autoMbps(1920, 1080, 144, false) + ', 1440p144 ' + P.autoMbps(2560, 1440, 144, true) + ' Mbps');
 }
 

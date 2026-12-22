@@ -65,7 +65,15 @@ function bestFormats(tests) {
   return tests.filter((t) => t.speed > 0).sort((a, b) => (good(b) - good(a)) || (good(a)
     ? FORMAT_ORDER.indexOf(a.family) - FORMAT_ORDER.indexOf(b.family) : real(b) - real(a))).map((t) => t.family);
 }
+// The clip rate a tested encoder can hold with room to spare. Near its limit the
+// game itself gets small stutters (RTX 3060: H.265 137-219 a second; 23 late
+// frames in 10 s when recording 144, none at 72).
+const roomFps = (fps, cap, speed) => {
+  const most = speed / ROOM;
+  if (!(speed > 0) || fps <= most) return fps;
+  return Math.max(30, cap > 0 ? evenFps(most, cap, true) : most);
+};
 // Rates to fall back to when the encoder can't do the wanted one.
 const lowerFps = (fps) => [165, 144, 120, 90, 60, 30].find((f) => f < fps) || 0;
 
-if (typeof module !== 'undefined') module.exports = { clipSize, clipFps, evenFps, grabFps, evenPicker, autoMbps, codecs, bestFormats, lowerFps, MAX_FPS };
+if (typeof module !== 'undefined') module.exports = { clipSize, clipFps, evenFps, grabFps, evenPicker, autoMbps, codecs, bestFormats, roomFps, lowerFps, MAX_FPS };

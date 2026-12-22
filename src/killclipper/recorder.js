@@ -7,7 +7,7 @@ const { ipcRenderer } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const mp4 = require('./mp4');
-const { autoMbps, codecs, bestFormats, lowerFps, evenFps, grabFps, evenPicker } = require('./plan');
+const { autoMbps, codecs, bestFormats, roomFps, lowerFps, evenFps, grabFps, evenPicker } = require('./plan');
 
 const KEY_US = 1e6;             // a full picture every second: where a clip can start
 const OVER = 1.25;              // encoders keep up with a bit more than the rate they claim (M5: 144 at "120"); dropBad below steps down if not
@@ -99,6 +99,7 @@ async function start() {
   if (me !== gen) return;
   let fps = evenFps(cfg.fps, cfg.cap, cfg.below);
   if (first && fps > first.framerate * OVER) fps = evenFps(first.framerate, cfg.cap, true);
+  if (first && cfg.speeds) fps = roomFps(fps, cfg.cap, cfg.speeds[first.codec.slice(0, 4)]);
   j.fps = fps;
   j.pick = cfg.cap > 0 && fps >= cfg.cap ? null : evenPicker(fps);   // null: every frame
   const grab = grabFps(fps, cfg.cap);
@@ -143,7 +144,7 @@ async function onFrame(j, f) {
 async function openEncoder(j, w, h) {
   // A new size means a new video: what was recorded so far is finished first.
   if (j.enc) { try { await j.enc.flush(); } catch (e) { /* it reports itself */ } closeEncoder(j); finishAll(j); }
-  const c = await pickEncoder(w, h, j.cfg.fps, j.fails);
+  const c = await pickEncoder(w, h, Math.min(j.cfg.fps, Math.round(j.fps)), j.fails);
   if (j.me !== gen) return false;
   if (!c) {
     j.dead = true;
@@ -343,7 +344,7 @@ setInterval(() => {
   send('stats', { fps: s.cap / dt, enc: s.enc / dt, drop: s.drop, qMax: s.qMax, gapMaxMs: s.gapMax / 1000, mbps: s.bytes * 8 / 1e6 / dt, ringMB: ringBytes / 1048576, ringS: j.ring.length ? (j.newest - j.ring[0].ts) / 1e6 : 0 });
   if (j.enc.state === 'configured' && s.enc) { const r = j.rate; r.bytes += s.bytes; r.secs += dt; if (r.secs >= 4 && !j.rateDone) { fitRate(j, r.bytes, r.secs); r.bytes = r.secs = 0; } }
   // The encoder can't keep this rate: fewer, evenly spaced frames look better than holes.
-  j.dropBad = s.drop > s.cap * 0.02 ? j.dropBad + 1 : 0;
+  j.dropBad = s.drop > s.cap * 0.02 || s.qMax >= 8 ? j.dropBad + 1 : 0;
   Object.assign(s, { cap: 0, enc: 0, drop: 0, bytes: 0, qMax: 0, gapMax: 0, at: now });
   if (j.dropBad >= 3 && lowerFps(j.fps)) {
     j.dropBad = 0;

@@ -47,6 +47,9 @@ module.exports.setup = function setup(d) {
     S = { state, text, ...more };
     for (const w of [gameWin(), launcherWin()]) if (alive(w)) w.webContents.send('mmc:kc-state', publicState());
   }
+  // The game page waits for frames differently while recording (holdUntil in
+  // preload.js). A page that loads after recording began has to hear it too.
+  const tellGame = () => { const w = gameWin(); if (alive(w)) w.webContents.send('mmc:kc-state', publicState()); };
   const toast = (text, bad) => { const w = gameWin(); if (alive(w) && (bad || cfg().kcToast !== false)) w.webContents.send('mmc:kc-toast', text, !!bad); };
 
   // ---- the recorder window ----
@@ -85,7 +88,7 @@ module.exports.setup = function setup(d) {
     const w = gameWin(), c = cfg();
     let size = { width: 1920, height: 1080 };
     if (alive(w)) { const b = w.getContentBounds(), k = d.screenScale(); size = { width: b.width * k, height: b.height * k }; }
-    return { ...clipSize(size.width, size.height, c.kcRes), fps: clipFps(c.kcFps, c.fpsCap, refreshHz()), cap: c.fpsCap, codec: c.kcCodec, order: formats.order, mbps: c.kcMbps, len: c.kcLength, post: c.kcAfter, mode: c.kcMode, dir: lib.dir('killclipper'), testSoftware: soft };
+    return { ...clipSize(size.width, size.height, c.kcRes), fps: clipFps(c.kcFps, c.fpsCap, refreshHz()), cap: c.fpsCap, codec: c.kcCodec, order: formats.order, speeds: Object.fromEntries(formats.tests.map((t) => [t.family, t.speed])), mbps: c.kcMbps, len: c.kcLength, post: c.kcAfter, mode: c.kcMode, dir: lib.dir('killclipper'), testSoftware: soft };
   }
 
   // Switched on: is there a hardware encoder at all? Asked before any recording.
@@ -213,11 +216,12 @@ module.exports.setup = function setup(d) {
       const w = wanted(), wantFps = Math.round(evenFps(w.fps, w.cap));
       log(`killclipper recording ${x.codec} ${x.w}x${x.h} ${x.fps}fps ${x.mbps}Mbps ${x.latency}`);
       setState('recording', '', { codec: /^hvc1/.test(x.codec) ? 'H.265' : 'H.264', w: x.w, h: x.h, fps: x.fps, mbps: x.mbps, mode: cfg().kcMode,
-        note: x.fps < wantFps ? `This computer's encoder can't do ${wantFps} FPS at this size, so clips are ${x.fps} FPS.` : '' });
+        note: x.fps < wantFps ? `${wantFps} FPS is too much for this graphics card's encoder while you play, so clips are ${x.fps} FPS to keep the game smooth.` : '' });
     } else if (what === 'stats') {
       if (!recording) return;
       lastStats = x; tries = 0;
       if (sum && ++statN > 2) { sum.n++; sum.fps += x.fps; sum.drop += x.drop; sum.gap = Math.max(sum.gap, x.gapMaxMs); sum.mbps += x.mbps; }
+      if (statN % 2 === 0) tellGame();
       if (statN % 10 === 0) log(`killclipper fps=${x.fps.toFixed(1)} encoded=${x.enc.toFixed(1)} dropped=${x.drop} queueMax=${x.qMax} gapMaxMs=${x.gapMaxMs.toFixed(1)} mbps=${x.mbps.toFixed(1)} bufferMB=${x.ringMB.toFixed(0)} bufferS=${x.ringS.toFixed(0)}`);
     } else if (what === 'clip') onClip(x).catch((err) => log('killclipper clip not listed: ' + err.message));
     else if (what === 'missed') toast('Nothing recorded yet', true);
