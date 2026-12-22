@@ -1,0 +1,26 @@
+<!doctype html><script>
+window.support = async () => { const o = {};
+  for (const c of ['hvc1.1.6.L156.B0', 'avc1.640034', 'avc1.640033', 'av01.0.13M.08']) for (const [w, h, f] of [[1680, 1080, 60], [1680, 1080, 144], [2560, 1440, 144]])
+    for (const lm of ['quality', 'realtime']) { try { o[`${c} ${h}p${f} ${lm}`] = (await VideoEncoder.isConfigSupported({ codec: c, width: w, height: h, bitrate: 16e6, framerate: f, hardwareAcceleration: 'prefer-hardware', latencyMode: lm })).supported; } catch (e) { o[`${c} ${h}p${f} ${lm}`] = String(e.message); } }
+  return o; };
+let st, enc, res, reader, live;
+window.start = async (cfg) => {
+  res = { cfg, cap: [], out: 0, bytes: 0, key: 0, dropQ: 0, qMax: 0, err: null, fmt: null, ooo: 0 }; live = true;
+  st = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: cfg.fps, max: cfg.fps }, height: { max: cfg.h }, width: { max: 1920 } }, audio: false });
+  const track = st.getVideoTracks()[0]; res.settings = track.getSettings();
+  reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 10 }).readable.getReader();
+  let lastTs = -1, n = 0;
+  (async () => { for (;;) {
+    const { value: v, done } = await reader.read(); if (done || !live) { if (v) v.close(); break; }
+    if (!enc) { res.fmt = `${v.format} ${v.codedWidth}x${v.codedHeight} ${v.displayWidth}x${v.displayHeight}`;
+      enc = new VideoEncoder({ output: (c, m) => { res.out++; res.bytes += c.byteLength; if (c.type === 'key') res.key++; if (c.timestamp < lastTs) res.ooo++; lastTs = c.timestamp; if (m && m.decoderConfig) res.dec = m.decoderConfig.codec; }, error: (e) => { res.err = String(e); } });
+      try { enc.configure({ codec: cfg.codec, width: v.displayWidth & ~1, height: v.displayHeight & ~1, bitrate: cfg.bitrate, framerate: cfg.fps, hardwareAcceleration: 'prefer-hardware', latencyMode: 'quality', ...(cfg.codec.startsWith('avc') ? { avc: { format: 'avc' } } : { hevc: { format: 'hevc' } }) }); } catch (e) { res.err = String(e); } }
+    res.cap.push(v.timestamp);
+    if (enc.state === 'configured') { res.qMax = Math.max(res.qMax, enc.encodeQueueSize); if (enc.encodeQueueSize > 12) res.dropQ++; else enc.encode(v, { keyFrame: n++ % (cfg.fps * 2) === 0 }); }
+    v.close();
+  } })();
+};
+window.stop = async () => { live = false; try { await enc.flush(); } catch (e) { res.err = res.err || String(e); } try { enc.close(); } catch (e) { /* closed already */ } enc = null; st.getTracks().forEach((t) => t.stop());
+  const d = res.cap.slice(1).map((x, i) => (x - res.cap[i]) / 1000).sort((a, b) => a - b), n = d.length, q = (f) => +(d[Math.min(n - 1, Math.floor(n * f))] || 0).toFixed(2);
+  const r = { ...res, cap: res.cap.length, fps: +(1000 * n / d.reduce((a, b) => a + b, 0)).toFixed(1), p50: q(.5), p95: q(.95), p99: q(.99), max: q(1) }; return r; };
+</script>
