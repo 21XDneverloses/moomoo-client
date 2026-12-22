@@ -54,8 +54,8 @@ module.exports.setup = function setup(d) {
     const w = rec;
     w.webContents.on('will-navigate', (e) => e.preventDefault());
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    w.webContents.on('render-process-gone', (_e, x) => { log('killclipper recorder gone: ' + x.reason); if (rec === w) { rec = null; w.destroy(); recording = starting = false; again('the recorder stopped'); } });
-    w.on('closed', () => { if (rec === w) { rec = null; recording = starting = false; } });
+    w.webContents.on('render-process-gone', (_e, x) => { log('killclipper recorder gone: ' + x.reason); if (rec === w) { rec = null; w.destroy(); recording = starting = checking = false; again('the recorder stopped'); } });
+    w.on('closed', () => { if (rec === w) { rec = null; recording = starting = checking = false; } });
     ready = new Promise((r) => { w.kcReady = r; });
     w.loadFile(path.join(__dirname, 'recorder.html')).catch((e) => log('killclipper recorder: ' + e.message));
     return ready;
@@ -70,7 +70,7 @@ module.exports.setup = function setup(d) {
       const t = setTimeout(r, 3000);
       w.kcClosed = () => { clearTimeout(t); r(); };
       w.webContents.send('kc:stop', true);
-    }).then(() => { closing = null; if (alive(w)) w.destroy(); if (rec === w) rec = null; recording = starting = false; liveBytes = 0; sync(); });
+    }).then(() => { closing = null; if (alive(w)) w.destroy(); if (rec === w) rec = null; recording = starting = checking = false; liveBytes = 0; sync(); });
     return closing;
   }
 
@@ -82,14 +82,17 @@ module.exports.setup = function setup(d) {
   }
 
   // Switched on: is there a hardware encoder at all? Asked before any recording.
-  let checked = false, checkN = 0;
+  let recSize = {};
+  let checked = false, checking = false, checkN = 0;
   async function check() {
-    if (checked) return;
+    if (checked || checking) return;
+    checking = true;
     setState('checking', 'Looking for a hardware video encoder…');
     await open();
-    if (alive(rec)) rec.webContents.send('kc:check', wanted());
+    if (alive(rec)) rec.webContents.send('kc:check', wanted()); else checking = false;
   }
   function onChecked(c) {
+    checking = false;
     if (!on()) return sync();
     if (!c) {
       // The graphics process can still be starting: ask a few times before giving up.
@@ -124,7 +127,7 @@ module.exports.setup = function setup(d) {
     starting = true; clearTimeout(retryTimer);
     await open();
     if (!alive(rec) || !starting) return;
-    const s = wanted();
+    const s = recSize = wanted();
     log(`killclipper start ${s.width}x${s.height} fps=${s.fps} codec=${s.codec} mode=${s.mode} length=${s.len}+${s.post}`);
     // (a "user gesture": the capture call needs one)
     rec.webContents.executeJavaScript(`kcStart(${JSON.stringify(s)})`, true).catch((e) => { starting = false; again(e.message); });
@@ -289,7 +292,9 @@ module.exports.setup = function setup(d) {
     close().then(() => app.quit());
   });
 
-  if (on()) setTimeout(sync, 0);
+  // Not before the app has a window of its own: the recorder's would be the only
+  // one, and closing it after the encoder check would quit the app.
+  app.once('browser-window-created', () => setTimeout(sync, 0));
   return {
     state: publicState, lib, finish: () => close(),
     // the game window opened, closed, or was resized
@@ -297,7 +302,7 @@ module.exports.setup = function setup(d) {
       const w = gameWin();
       if (alive(w) && !w.kcWatched) {
         w.kcWatched = true;
-        w.on('resize', () => { clearTimeout(sizeTimer); sizeTimer = setTimeout(restart, 1200); });
+        w.on('resize', () => { clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { const s = wanted(); if (s.width !== recSize.width || s.height !== recSize.height) restart(); }, 1200); });
         w.on('closed', () => { match = false; clearTimeout(lobbyTimer); lobbyTimer = 0; if (S.state === 'full') S.state = 'ready'; setTimeout(sync, 0); });
       }
       sync();
