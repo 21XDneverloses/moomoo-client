@@ -104,7 +104,7 @@ async function openEncoder(j, w, h) {
     send('failed', { why: 'encoder', tried: [...j.fails], text: 'no hardware video encoder' });
     return false;
   }
-  j.w = w; j.h = h; j.conf = c; j.ask = c.bitrate; j.rate = { bytes: 0, secs: 0 }; j.track = null; j.lastKey = -Infinity; j.ring = []; j.newest = 0;
+  j.w = w; j.h = h; j.conf = c; j.ask = c.bitrate; j.rate = { bytes: 0, secs: 0 }; j.lastGot = 0; j.noHelp = 0; j.rateDone = false; j.track = null; j.lastKey = -Infinity; j.ring = []; j.newest = 0;
   const enc = j.enc = new VideoEncoder({
     output: (chunk, meta) => { if (j.enc === enc) onChunk(j, chunk, meta); },
     error: (e) => {
@@ -121,6 +121,12 @@ async function openEncoder(j, w, h) {
 // much as asked), so they are asked for less until the result fits.
 function fitRate(j, bytes, secs) {
   const want = j.conf.bitrate, got = bytes * 8 / secs, off = got / want;
+  // Asked for less and nothing changed: this encoder already packs the picture as
+  // tightly as it can (a very busy scene), so it gets the real number back.
+  if (j.ask < want && j.lastGot && got > j.lastGot * 0.9 && off > 1.2) {
+    if (++j.noHelp >= 2) { j.rateDone = true; j.ask = want; try { j.enc.configure(j.conf); } catch (e) { /* stays as it is */ } send('log', `bitrate can't go lower here: ${(got / 1e6).toFixed(1)} Mbps for ${(want / 1e6).toFixed(1)} wanted`); return; }
+  }
+  j.lastGot = got;
   if (off < 1.2 && !(off < 0.75 && j.ask < want)) return;
   const ask = Math.round(Math.max(want * 0.25, Math.min(want, j.ask / off)));
   if (Math.abs(ask - j.ask) < want * 0.1) return;
@@ -288,7 +294,7 @@ setInterval(() => {
   const s = j.stat, now = performance.now(), dt = (now - s.at) / 1000;
   const ringBytes = j.ring.reduce((a, x) => a + x.size, 0);
   send('stats', { fps: s.cap / dt, enc: s.enc / dt, drop: s.drop, qMax: s.qMax, gapMaxMs: s.gapMax / 1000, mbps: s.bytes * 8 / 1e6 / dt, ringMB: ringBytes / 1048576, ringS: j.ring.length ? (j.newest - j.ring[0].ts) / 1e6 : 0 });
-  if (j.enc.state === 'configured' && s.enc) { const r = j.rate; r.bytes += s.bytes; r.secs += dt; if (r.secs >= 4) { fitRate(j, r.bytes, r.secs); r.bytes = r.secs = 0; } }
+  if (j.enc.state === 'configured' && s.enc) { const r = j.rate; r.bytes += s.bytes; r.secs += dt; if (r.secs >= 4 && !j.rateDone) { fitRate(j, r.bytes, r.secs); r.bytes = r.secs = 0; } }
   // The encoder can't keep this rate: fewer, evenly spaced frames look better than holes.
   j.dropBad = s.drop > s.cap * 0.02 ? j.dropBad + 1 : 0;
   Object.assign(s, { cap: 0, enc: 0, drop: 0, bytes: 0, qMax: 0, gapMax: 0, at: now });

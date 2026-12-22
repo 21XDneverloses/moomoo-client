@@ -45,9 +45,19 @@ async function run(cap, on) {
   if (on && !(await until(() => state().state === 'recording' && state().stats, 15000))) return { cap, on, error: state() };
   await sleep(4000);
   await js(`window.wantFps = ${cap || 0}; reset()`); const c0 = cpu(), at = Date.now();
+  // KC_INPUT=1: like a fight, the mouse moving with the button held, and keys pressed
+  let hands = [];
+  if (process.env.KC_INPUT) {
+    await js("window.keyLate = []; if (!window.keyOn) { window.keyOn = 1; addEventListener('keydown', (e) => keyLate.push(performance.now() - e.timeStamp)); } 0");
+    const wc = game().webContents; let x = 0;
+    wc.sendInputEvent({ type: 'mouseDown', x: 300, y: 300, button: 'left', clickCount: 1 });
+    hands = [setInterval(() => { for (let i = 0; i < 2; i++) { x += 7; wc.sendInputEvent({ type: 'mouseMove', x: 200 + x % 800, y: 300 + (x >> 3) % 200, movementX: 7, movementY: 0, button: 'left', modifiers: ['leftButtonDown'] }); } }, 4),
+      setInterval(() => { wc.sendInputEvent({ type: 'keyDown', keyCode: 'W' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'W' }); }, 73)];
+  }
   const g = [], seen = []; const t = setInterval(() => { if (gpuNow != null) g.push(gpuNow); if (on && state().stats) seen.push(state().stats); }, 1000);
   await sleep(secs * 1000);
-  const dt = (Date.now() - at) / 1000, c = cpu(), f = await js('stats()'); clearInterval(t);
+  const dt = (Date.now() - at) / 1000, c = cpu(), f = await js('stats()'); clearInterval(t); hands.forEach(clearInterval);
+  if (hands.length) { game().webContents.sendInputEvent({ type: 'mouseUp', x: 300, y: 300, button: 'left', clickCount: 1 }); const k = (await js('keyLate')).sort((a, b) => a - b); f.keyMs = [0.5, 0.95, 1].map((p) => +(k[Math.floor(p * (k.length - 1))] || 0).toFixed(1)); }
   for (const k in c) c[k] = (c[k] - (c0[k] || 0)) / dt;
   const r = { cap, on, ...f, cpuCores: +(Object.values(c).reduce((a, b) => a + b, 0)).toFixed(2), cpuBy: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, +v.toFixed(2)])), gpuPct: g.length ? Math.round(g.reduce((a, b) => a + b, 0) / g.length) : null };
   // the client's own once-a-second lines of this run

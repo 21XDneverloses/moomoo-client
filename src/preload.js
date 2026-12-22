@@ -551,14 +551,14 @@ function pageTweaks(cfg, napSync) {
     // too coarse for it. Off until the next restart.
     if (++NAP.pauses >= 6) NAP.off = 'late';
   }
-  function nap(wait) {
+  function nap(wait, step = NAP_STEP) {
     const start = performance.now();
     const end = start + Math.min(NAP_TICK_MAX, wait - NAP_MARGIN - NAP.over);
     for (;;) {
       const now = performance.now(), left = end - now;
       if (left < 1) break;
       if (sched && sched.isInputPending && sched.isInputPending(ipOpts)) break;   // a click / key goes first
-      const ms = Math.min(NAP_STEP, Math.floor(left));
+      const ms = Math.min(step, Math.floor(left));
       try { napSync(ms); } catch (e) { NAP.off = 'error'; break; }
       const back = performance.now(), extra = back - now - ms;
       NAP.naps++;
@@ -575,13 +575,14 @@ function pageTweaks(cfg, napSync) {
   // it (resting, or spinning when rests are off), after one turn for waiting
   // tasks. A click or key press ends the wait at once.
   const HOLD_WAIT_MAX = 17;      // caps of ~60 and up; slower ones sleep on a timer
+  let holdRoom = 0;              // ms that were left to wait in the last frame: is there room for a turn?
   const holding = () => cfg.kcRec === true && !background && !probing;
   function holdUntil(due) {
     for (;;) {
       const left = due - performance.now();
       if (left <= 0.1) return;
       if (sched && sched.isInputPending && sched.isInputPending(ipOpts)) return;
-      if (left >= NAP_MARGIN + 1 + NAP.over && napOn()) nap(left);
+      if (left >= NAP_MARGIN + 1 + NAP.over && napOn()) nap(left, 1);
     }
   }
   let sliceDue = false;   // a game frame was drawn: give waiting tasks one turn
@@ -637,6 +638,7 @@ function pageTweaks(cfg, napSync) {
       paceNow = auto ? autoFps : paced ? Math.min(cap, autoFps) : cap;
       const interval = 1000 / paceNow;
       let wait = lastFrame + interval - t;
+      holdRoom = wait;
       if (wait > 0.2 && wait <= HOLD_WAIT_MAX && holding()) {
         holdUntil(lastFrame + interval);
         t = performance.now(); wait = lastFrame + interval - t;
@@ -694,7 +696,7 @@ function pageTweaks(cfg, napSync) {
     // When every engine frame is a game frame (the computer can't reach the
     // cap) the empty-frame loop above never runs, so the turn is given here.
     const now = performance.now();
-    if (!yieldCb && (now - lastYield >= HOLD_MAX || (sliceDue && holding()))) { takeTurn(tick, now); return 0; }
+    if (!yieldCb && (now - lastYield >= HOLD_MAX || (sliceDue && holding() && roomyFor(holdRoom - 1)))) { takeTurn(tick, now); return 0; }
     return nativeRAF(tick);
   }
 
