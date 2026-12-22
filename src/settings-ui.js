@@ -776,6 +776,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           s = s || {};
           info.textContent = (s.state === 'recording' ? `Recording ${s.w}x${s.h}, ${s.fps} FPS, ${s.codec} (${s.encoder}).${s.note ? ' ' + s.note : ''}`
             : s.text || (state.killclipper ? 'Ready. Recording starts when you join a match.' : 'Off.'))
+            + (s.format ? ` Graphics card: ${s.card || 'unknown'} (${s.encoder}). Format: ${s.format.name}, ${s.format.auto ? 'picked for this card' : 'your choice'}${s.format.speed ? ` (it made ${s.format.speed} frames a second in a test)` : ''}.` : '')
             + ' Your graphics card\'s video encoder does the work and nothing is recorded with the CPU. Clips stay on this computer. No sound is recorded.';
         };
         try { paint(ipcRenderer.sendSync('kc:state')); } catch (e) { paint(null); }
@@ -792,7 +793,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           row('Resolution', 'Never larger than the game itself.', choice('kcRes', [['native', 'Same as the Game'], ['2160', '2160p'], ['1440', '1440p'], ['1080', '1080p'], ['720', '720p'], ['480', '480p']])),
           row('Frame Rate', 'Match FPS Cap records every frame up to 240. If your encoder can\'t do that, the next lower rate is used.', numChoice('kcFps', [[0, 'Match FPS Cap'], ...[240, 165, 144, 120, 60, 30].map((n) => [n, n + ' FPS'])], ' FPS')),
           row('Bitrate', 'Higher = sharper and larger files.', numChoice('kcMbps', [[0, 'Automatic'], ...[4, 8, 12, 16, 20, 30, 40, 60, 80].map((n) => [n, n + ' Mbps'])], ' Mbps')),
-          row('Format', 'H.265 is smaller for the same picture. H.264 plays almost everywhere, for sharing.', choice('kcCodec', [['auto', 'H.265, Else H.264'], ['hevc', 'H.265'], ['h264', 'H.264']])),
+          row('Format', 'Best for This Card tests your graphics card and takes H.265 (sharper for the same size) if the card is fast enough, or else H.264.', choice('kcCodec', [['auto', 'Best for This Card'], ['hevc', 'H.265'], ['h264', 'H.264']])),
           row('Disk Limit', 'The oldest clips in the Killclipper library are deleted first. Clips you move to Saved are never deleted.', numChoice('kcDiskGB', [1, 2, 5, 10, 20, 50, 100].map((n) => [n, n + ' GB']), ' GB')),
           row('Message When Saved', 'A short "Clip saved" at the top of the game.', toggle('kcToast'))];
       } },

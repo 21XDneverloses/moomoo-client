@@ -19,6 +19,9 @@ const registerScheme = (protocol) => protocol.registerSchemesAsPrivileged([{ sch
 const LOBBY_MS = 30000;         // recording rests this long after you leave a match
 const RESTART = ['kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcMode'];   // settings that need a new recording
 const vendorOf = (gpu, platform) => (platform === 'darwin' ? 'VideoToolbox' : /nvidia/i.test(gpu) ? 'NVENC' : /amd|radeon/i.test(gpu) ? 'AMF' : /intel/i.test(gpu) ? 'Quick Sync' : 'hardware');
+const nameOf = (codec) => (/^hvc1/.test(codec) ? 'H.265' : 'H.264');
+// 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Laptop GPU (0x2520) Direct3D11 ..., D3D11)' -> 'NVIDIA GeForce RTX 3060 Laptop GPU'
+const cardName = (s) => { const m = /ANGLE \([^,]*, ([^,]*)/.exec(s); return (m ? m[1].replace(/^ANGLE Metal Renderer: /, '') : s).replace(/\s*\(0x[0-9a-f]+\).*$/i, '').replace(/\s+Direct3D.*$/i, '').trim(); };
 const NO_HW = 'No hardware video encoder was found on this computer, so Killclipper is off. It never records with the CPU, because that would slow the game down. A graphics driver update can help.';
 
 module.exports.registerScheme = registerScheme;
@@ -37,7 +40,9 @@ module.exports.setup = function setup(d) {
 
   const on = () => !!cfg().killclipper && !cfg().plainMode;
   const alive = (w) => !!(w && !w.isDestroyed());
-  const publicState = () => ({ ...S, on: on(), stats: recording ? lastStats : null, encoder: vendorOf(gpuName(), process.platform), limitGB: cfg().kcDiskGB });
+  const publicState = () => ({ ...S, on: on(), stats: recording ? lastStats : null, encoder: vendorOf(gpuName(), process.platform), limitGB: cfg().kcDiskGB,
+    // for the settings: the card, and the format in use with what the test measured
+    card: cardName(gpuName()), format: checked ? formatNow() : null });
   function setState(state, text = '', more = {}) {
     S = { state, text, ...more };
     for (const w of [gameWin(), launcherWin()]) if (alive(w)) w.webContents.send('mmc:kc-state', publicState());
@@ -80,18 +85,24 @@ module.exports.setup = function setup(d) {
     const w = gameWin(), c = cfg();
     let size = { width: 1920, height: 1080 };
     if (alive(w)) { const b = w.getContentBounds(), k = d.screenScale(); size = { width: b.width * k, height: b.height * k }; }
-    return { ...clipSize(size.width, size.height, c.kcRes), fps: clipFps(c.kcFps, c.fpsCap, refreshHz()), cap: c.fpsCap, codec: c.kcCodec, mbps: c.kcMbps, len: c.kcLength, post: c.kcAfter, mode: c.kcMode, dir: lib.dir('killclipper'), testSoftware: soft };
+    return { ...clipSize(size.width, size.height, c.kcRes), fps: clipFps(c.kcFps, c.fpsCap, refreshHz()), cap: c.fpsCap, codec: c.kcCodec, order: formats.order, mbps: c.kcMbps, len: c.kcLength, post: c.kcAfter, mode: c.kcMode, dir: lib.dir('killclipper'), testSoftware: soft };
   }
 
   // Switched on: is there a hardware encoder at all? Asked before any recording.
   let recSize = {};
+  let formats = { order: [], tests: [] };   // what the graphics card's own encoders did in the test
   let checked = false, checking = false, checkN = 0;
   async function check() {
     if (checked || checking) return;
     checking = true;
-    setState('checking', 'Looking for a hardware video encoder…');
+    setState('checking', 'Testing your graphics card\'s video encoder…');
     await open();
     if (alive(rec)) rec.webContents.send('kc:check', wanted()); else checking = false;
+  }
+  function formatNow() {
+    const auto = cfg().kcCodec === 'auto', family = auto ? formats.order[0] : cfg().kcCodec === 'h264' ? 'avc1' : 'hvc1';
+    const t = formats.tests.find((x) => x.family === family);
+    return t ? { name: nameOf(family), auto, speed: t.speed } : null;
   }
   function onChecked(c) {
     checking = false;
@@ -102,6 +113,8 @@ module.exports.setup = function setup(d) {
       return unsupported();
     }
     checked = true; checkN = 0;
+    formats = { order: c.order || [], tests: c.tests || [] };
+    log(`killclipper formats ${formats.tests.map((t) => `${nameOf(t.family)}=${t.speed}fps@${t.fps}${t.why ? ' (' + t.why + ')' : ''}`).join(' ') || 'none'} card="${gpuName().trim()}"`);
     log(`killclipper encoder ok ${vendorOf(gpuName(), process.platform)} ${c.codec} ${c.fps}fps ${c.mbps}Mbps`);
     setState('ready', 'Ready. Recording starts when you join a match.');
     sync();

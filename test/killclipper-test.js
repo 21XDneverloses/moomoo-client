@@ -117,6 +117,12 @@ function plan() {
   { const pick = P.evenPicker(60), got = []; for (let i = 0; i < 60; i++) { const t = i * 1e6 / 120 + (i % 3) * 1000; if (pick(t)) got.push(i); }
     ok(got.length === 30 && got.every((v, i) => v === i * 2), 'half the frames: every second one, even with jitter'); }
   ok(P.codecs('auto', 1920, 1080, 120)[0].startsWith('hvc1') && P.codecs('auto', 1920, 1080, 120)[1].startsWith('avc1') && P.codecs('h264', 1920, 1080, 60).every((c) => c.startsWith('avc1')), 'H.265 first, then H.264');
+  { const t = (h, a) => P.bestFormats([h && { family: 'hvc1', fps: h[0], speed: h[1] }, a && { family: 'avc1', fps: a[0], speed: a[1] }].filter(Boolean)).join();
+    ok(t([144, 400], [144, 600]) === 'hvc1,avc1', 'both fast enough: H.265');
+    ok(t([144, 150], [144, 500]) === 'avc1,hvc1', 'H.265 too slow for the clip: H.264');
+    ok(t([60, 300], [144, 500]) === 'avc1,hvc1', 'H.264 can do the higher rate: H.264');
+    ok(t([120, 0], [120, 300]) === 'avc1' && t(null, [120, 300]) === 'avc1' && t(null, null) === '', 'a format that failed is left out');
+    ok(t([144, 100], [144, 90]) === 'hvc1,avc1', 'both slow: the faster one'); }
   console.log('     automatic: 1080p60 ' + P.autoMbps(1920, 1080, 60, true) + ', 1080p120 ' + P.autoMbps(1920, 1080, 120, true) + ', 1080p144 H.264 ' + P.autoMbps(1920, 1080, 144, false) + ', 1440p144 ' + P.autoMbps(2560, 1440, 144, true) + ' Mbps');
 }
 

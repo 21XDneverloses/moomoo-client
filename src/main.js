@@ -386,7 +386,7 @@ const DEFAULTS = {
   kcRes: '1080',            // 'native' | '2160' | '1440' | '1080' | '720' | '480': clip height, never scaled up
   kcFps: 0,                 // 0 = the Match FPS Cap
   kcMbps: 0,                // 0 = automatic
-  kcCodec: 'auto',          // 'auto' = H.265, else H.264 | 'hevc' | 'h264'
+  kcCodec: 'auto',          // 'auto' = tested on this graphics card, H.265 if it is fast enough | 'hevc' | 'h264'
   kcDiskGB: 2,              // the Killclipper library's limit, oldest deleted first
   kcToast: true,
 };

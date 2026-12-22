@@ -7,7 +7,7 @@ const { ipcRenderer } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const mp4 = require('./mp4');
-const { autoMbps, codecs, lowerFps, evenFps, grabFps, evenPicker } = require('./plan');
+const { autoMbps, codecs, bestFormats, lowerFps, evenFps, grabFps, evenPicker } = require('./plan');
 
 const KEY_US = 1e6;             // a full picture every second: where a clip can start
 const OVER = 1.25;              // encoders keep up with a bit more than the rate they claim (M5: 144 at "120"); dropBad below steps down if not
@@ -30,9 +30,56 @@ async function supported(codec, w, h, fps, bitrate) {
   }
   return null;
 }
+// The automatic format: what the test below found best on this graphics card goes first.
+const inOrder = (list) => {
+  const o = setup.codec === 'auto' && setup.order || [], at = (c) => { const i = o.indexOf(c.slice(0, 4)); return i < 0 ? 9 : i; };
+  return list.map((c, i) => [c, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map((x) => x[0]);
+};
+// What a driver says it can do and what it does are two things, so each format the
+// card offers encodes a short moving test picture at the clip's size. -> frames a second
+const TEST_FRAMES = 48, TEST_WARM = 12, TEST_MS = 3000;
+async function speedOf(conf) {
+  const w = conf.width, h = conf.height, pics = [];
+  for (let n = 0; n < 4; n++) {
+    const b = new Uint8Array(w * h * 3 / 2);
+    for (let y = 0; y < h; y++) b.fill(40 + ((y + n * 12) >> 4) % 12 * 14, y * w, (y + 1) * w);
+    for (let i = 0; i < w * h; i += 97) b[(i + n * 1531) % (w * h)] = i & 255;
+    b.fill(128, w * h);
+    pics.push(b);
+  }
+  let out = 0, bytes = 0, from = 0, to = 0, bad = null, key = false;
+  const enc = new VideoEncoder({ error: (e) => { bad = e; }, output: (c, m) => {
+    if (++out === TEST_WARM) from = performance.now(); to = performance.now(); bytes += c.byteLength;
+    if (m && m.decoderConfig && m.decoderConfig.description) key = true;
+  } });
+  const limit = performance.now() + TEST_MS;
+  try {
+    enc.configure(conf);
+    for (let i = 0; i < TEST_FRAMES && !bad && performance.now() < limit; i++) {
+      while (enc.encodeQueueSize > 4 && !bad && performance.now() < limit) await new Promise((r) => setTimeout(r, 1));
+      const f = new VideoFrame(pics[i % 4], { format: 'I420', codedWidth: w, codedHeight: h, timestamp: Math.round(i * 1e6 / conf.framerate) });
+      enc.encode(f, { keyFrame: !i }); f.close();
+    }
+    await Promise.race([enc.flush(), new Promise((r) => setTimeout(r, Math.max(100, limit - performance.now())))]);
+  } catch (e) { bad = bad || e; }
+  try { enc.close(); } catch (e) { /* closed by its error */ }
+  if (bad || !key || !bytes || out <= TEST_WARM) return { speed: 0, why: bad ? String(bad.message || bad) : 'too slow' };
+  return { speed: Math.round((out - TEST_WARM) * 1000 / Math.max(1, to - from)) };
+}
+async function testFormats(s) {
+  const tests = [], n = gen;
+  for (const family of ['hvc1', 'avc1']) {
+    const skip = new Set(['hvc1', 'avc1'].filter((x) => x !== family));
+    const c = await pickEncoder(s.width, s.height, s.fps, skip);
+    if (!c) continue;
+    if (n !== gen) break;                       // a recording started: it needs the encoder now
+    tests.push({ family, fps: c.framerate, ...(await speedOf(c)) });
+  }
+  return tests;
+}
 async function pickEncoder(w, h, fps, skip) {
   for (let f = fps; f; f = lowerFps(f)) {
-    for (const codec of codecs(setup.codec, w, h, f)) {
+    for (const codec of inOrder(codecs(setup.codec, w, h, f))) {
       if (skip.has(codec.slice(0, 4))) continue;
       const mbps = setup.mbps > 0 ? setup.mbps : autoMbps(w, h, f, codec.startsWith('hvc1'));
       const c = await supported(codec, w, h, f, Math.round(mbps * 1e6));
@@ -308,9 +355,13 @@ setInterval(() => {
 }, 1000);
 
 ipcRenderer.on('kc:check', async (_e, s) => {
-  setup = s;
-  const c = await pickEncoder(s.width, s.height, s.fps, new Set());
-  send('checked', c && { codec: c.codec, fps: c.framerate, mbps: c.bitrate / 1e6 });
+  setup = { ...s, codec: 'auto', order: null };
+  const tests = await testFormats(s), order = bestFormats(tests);
+  setup = { ...s, order };
+  // A format that failed the test is still tried last if nothing passed.
+  const failed = new Set(order.length ? tests.filter((t) => !t.speed).map((t) => t.family) : []);
+  const c = await pickEncoder(s.width, s.height, s.fps, failed) || await pickEncoder(s.width, s.height, s.fps, new Set());
+  send('checked', c && { codec: c.codec, fps: c.framerate, mbps: c.bitrate / 1e6, tests, order });
 });
 window.kcStart = (s) => { setup = s; return stop().then(() => { start(); }); };
 ipcRenderer.on('kc:clip', (_e, ev) => clip(ev));

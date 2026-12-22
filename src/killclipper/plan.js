@@ -53,7 +53,19 @@ function codecs(pick, w, h, fps) {
   const avc = ['avc1.6400' + l, 'avc1.4d00' + l];
   return pick === 'h264' ? avc : pick === 'hevc' ? [hevc] : [hevc, ...avc];
 }
+// Automatic format: which of the tested encoders to use. tests = one per format,
+// [{ family: 'hvc1'|'avc1', fps, speed }], speed = frames a second it really made.
+// H.265 looks better for the same size, so it wins if it has room to spare at the
+// clip's rate; otherwise the format that can do the higher rate, then the faster one.
+const FORMAT_ORDER = ['hvc1', 'avc1'], ROOM = 1.5;
+function bestFormats(tests) {
+  const top = Math.max(0, ...tests.map((t) => t.fps));
+  const good = (t) => t.fps >= top && t.speed >= t.fps * ROOM;
+  const real = (t) => Math.min(t.fps, t.speed / ROOM);
+  return tests.filter((t) => t.speed > 0).sort((a, b) => (good(b) - good(a)) || (good(a)
+    ? FORMAT_ORDER.indexOf(a.family) - FORMAT_ORDER.indexOf(b.family) : real(b) - real(a))).map((t) => t.family);
+}
 // Rates to fall back to when the encoder can't do the wanted one.
 const lowerFps = (fps) => [165, 144, 120, 90, 60, 30].find((f) => f < fps) || 0;
 
-if (typeof module !== 'undefined') module.exports = { clipSize, clipFps, evenFps, grabFps, evenPicker, autoMbps, codecs, lowerFps, MAX_FPS };
+if (typeof module !== 'undefined') module.exports = { clipSize, clipFps, evenFps, grabFps, evenPicker, autoMbps, codecs, bestFormats, lowerFps, MAX_FPS };
