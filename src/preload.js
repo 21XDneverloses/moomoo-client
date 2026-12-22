@@ -591,6 +591,15 @@ function pageTweaks(cfg, napSync) {
   // after a real stall (level 2+), when network and input go first, but never
   // while the game is already at or below the screen's refresh rate.
   const roomyFor = (slack) => slack > Math.max(1, hopEst * 1.5 + 0.5);
+  // A mouse move makes the engine draw a frame of its own. When that falls into
+  // a turn, no frame of ours is waiting, so it came out empty, and one empty
+  // frame drops the frame clock to 60 FPS: a ~17 ms gap (found 2026-12-22; an
+  // M5 at cap 120 fell to 110 with the mouse moving). So that frame gets the
+  // poke too. The turn itself goes on.
+  // The same goes for a frame loop asleep on its timer (caps of 60 to 100).
+  let asleep = false;
+  const fillFrame = () => { if (yieldCb || asleep) keepClockRunning(); };
+  for (const k of ['mousemove', 'mousedown', 'mouseup', 'keydown', 'keyup', 'wheel']) window.addEventListener(k, fillFrame, { capture: true, passive: true });
   function takeTurn(tick, now) {
     sliceDue = false; lastYield = now; hopAt = now; yieldCb = tick;
     yieldPort.port2.postMessage(0); diag.yields++;
@@ -677,12 +686,13 @@ function pageTweaks(cfg, napSync) {
         const hooks = window[FRAME_HOOKS];
         if (hooks) for (const h of hooks) { try { h(t); } catch (e) { /* never break the game loop */ } }
         diag.frames++;
-      } else if (!auto && wait > SLEEP_OVER_MS) {
+      } else if (!auto && wait > SLEEP_OVER_MS && !(wait <= HOLD_WAIT_MAX && holding())) {
         // Capped and the next frame is far away (60 FPS lobby / menus): sleep on
         // a timer instead of spinning through ~10,000 empty browser frames a
         // second, each repainting the 1-pixel "poke" (measured). Wake a few ms
         // early and spin again so the frame clock is awake and on time.
-        setTimeout(() => { keepClockRunning(); nativeRAF(tick); }, wait - WAKE_MS);
+        asleep = true;
+        setTimeout(() => { asleep = false; keepClockRunning(); nativeRAF(tick); }, wait - WAKE_MS);
       } else {
         // CPU Saver: rest here (no CPU) until the next game frame is close.
         let slack = wait;

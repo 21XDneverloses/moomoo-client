@@ -51,8 +51,9 @@ async function run(cap, on) {
     await js("window.keyLate = []; if (!window.keyOn) { window.keyOn = 1; addEventListener('keydown', (e) => keyLate.push(performance.now() - e.timeStamp)); } 0");
     const wc = game().webContents; let x = 0;
     wc.sendInputEvent({ type: 'mouseDown', x: 300, y: 300, button: 'left', clickCount: 1 });
-    hands = [setInterval(() => { for (let i = 0; i < 2; i++) { x += 7; wc.sendInputEvent({ type: 'mouseMove', x: 200 + x % 800, y: 300 + (x >> 3) % 200, movementX: 7, movementY: 0, button: 'left', modifiers: ['leftButtonDown'] }); } }, 4),
-      setInterval(() => { wc.sendInputEvent({ type: 'keyDown', keyCode: 'W' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'W' }); }, 73)];
+    const only = process.env.KC_INPUT;      // 'keys' or 'moves': only those
+    hands = [setInterval(() => { if (only !== 'keys') for (let i = 0; i < 2; i++) { x += 7; wc.sendInputEvent({ type: 'mouseMove', x: 200 + x % 800, y: 300 + (x >> 3) % 200, movementX: 7, movementY: 0, button: 'left', modifiers: ['leftButtonDown'] }); } }, 4),
+      setInterval(() => { if (only !== 'moves') wc.sendInputEvent({ type: 'keyDown', keyCode: 'W' }); if (only !== 'moves') wc.sendInputEvent({ type: 'keyUp', keyCode: 'W' }); }, 73)];
   }
   const g = [], seen = []; const t = setInterval(() => { if (gpuNow != null) g.push(gpuNow); if (on && state().stats) seen.push(state().stats); }, 1000);
   await sleep(secs * 1000);
