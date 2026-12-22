@@ -719,21 +719,30 @@ function updateTitle() {
 }
 
 function sendCap() {
+  lastSent = capKey();
   if (win && !win.isDestroyed()) win.webContents.send('mmc:cap', activeCap(), inMatch, usingAltCap, !!bgState());
   updateTitle();
 }
+const capKey = () => `${activeCap()} ${bgState()} ${inMatch} ${usingAltCap}`;
 function pushCap() {
   sendCap();
   buildMenu();
 }
 // Focus / minimize changes: only the cap changes (no menu rebuild).
-let lastBg = null;
-function onBgChange() {
-  const bg = bgState();
-  if (bg === lastBg) return;
-  lastBg = bg;
-  sendCap();
+// lastSent is what the page was really told last, by any route. The events can
+// come before the window's own state has changed (Windows, quick alt-tabs), so
+// it is looked at again shortly after, and twice a second as a safety net:
+// otherwise the game could stay at the background cap after coming back.
+let lastSent = '', bgTimers = [];
+function checkCap() {
+  if (win && !win.isDestroyed() && capKey() !== lastSent) sendCap();
 }
+function onBgChange() {
+  checkCap();
+  bgTimers.forEach(clearTimeout);
+  bgTimers = [30, 150].map((ms) => setTimeout(checkCap, ms));
+}
+setInterval(checkCap, 500);
 
 function setSetting(key, value, { reload = false } = {}) {
   config[key] = value;
@@ -960,7 +969,7 @@ function createWindow() {
 
   win.on('page-title-updated', (e) => e.preventDefault());
   // Unfocused / Minimized Cap follow the window.
-  lastBg = null;
+  lastSent = '';
   setWinTimer(wantWinTimer());
   for (const ev of ['focus', 'blur', 'minimize', 'restore', 'hide', 'show']) win.on(ev, onBgChange);
 

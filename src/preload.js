@@ -168,14 +168,18 @@ function pageTweaks(cfg, napSync) {
     } else if (cfg.renderScale > 0) {
       Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => cfg.renderScale * ((Number(cfg.zoom) || 100) / 100) });
     }
-    let resTimer = 0;
+    let resTimer = 0, scaled = false;
     window.addEventListener('message', (e) => {
       const d = e.data;
       if (e.source !== window || !d || d.__mmc !== 'cfg' || (d.key !== 'renderPct' && d.key !== 'zoom')) return;
       // after the zoom has been applied (the window resizes first) and once a slider stops
+      // Render Scaling needs the game's Native Resolution, so moving that slider
+      // turns it on; a zoom change leaves the player's own choice alone.
+      if (d.key === 'renderPct') { scaled = pct() < 100; if (scaled) { try { localStorage.setItem('native_resolution', 'true'); } catch (err) { /* storage blocked */ } } }
       clearTimeout(resTimer);
       resTimer = setTimeout(() => {
-        try { if (typeof window.__mmcNative === 'function') window.__mmcNative(pct() < 100); } catch (err) { /* the game's own setting stays */ }
+        const on = scaled; scaled = false;
+        try { if (typeof window.__mmcNative === 'function') window.__mmcNative(on); } catch (err) { /* the game's own setting stays */ }
       }, 120);
     });
   }
@@ -200,8 +204,13 @@ function pageTweaks(cfg, napSync) {
   });
 
   try {
-    if (cfg.renderScale > 0) localStorage.setItem('native_resolution', 'true');
-    localStorage.setItem('show_fps', 'true');
+    // Only the starting values: after that the player's own choice in the
+    // game's settings stays (it used to be switched back on at every load).
+    if (!localStorage.getItem('mmc_gamedefs')) {
+      localStorage.setItem('mmc_gamedefs', '1');
+      localStorage.setItem('show_fps', 'true');
+      if (cfg.renderScale > 0) localStorage.setItem('native_resolution', 'true');
+    }
     if (cfg.hideGrid) localStorage.setItem('show_grid', 'false');
   } catch (e) { /* storage blocked: the game keeps its defaults */ }
 
@@ -301,14 +310,20 @@ function pageTweaks(cfg, napSync) {
     if (bg && !background && pacerMode === 'auto') resumeAuto = autoFps;
     // Back in front: lateness seen in the background doesn't count.
     if (!bg && background && NAP.off !== 'error') { NAP.off = ''; NAP.pauses = 0; NAP.late = 0; NAP.pauseUntil = -1e9; }
+    // Switching windows makes a hitch of its own (Windows, the other app's
+    // drawing). That is not the graphics card's limit: a stall waiting for its
+    // verdict is dropped, and the next 1.5 s don't count (lastTick = 0).
+    if (bg !== background) { pendingStall = null; lastTick = 0; recentFrames = []; calmSince = performance.now(); }
+    // Stall Guard starts again from the full cap.
+    if (!bg && background && pacerMode.startsWith('guard')) pacerMode = '';
     background = bg;
   }
 
   const TAG = String(cfg.pacerTag || '');
-  const LEARN_KEY = 'mmc_gpu1';
+  const LEARN_KEY = 'mmc_gpu2';   // 2 (1.0.62): limits learned before could come from alt-tab hitches
   let learned = null;   // { limit, matchLimit?, probedAt?, tag }
   try {
-    for (const k of ['mmc_auto3', 'mmc_auto4', 'mmc_auto5']) localStorage.removeItem(k);
+    for (const k of ['mmc_auto3', 'mmc_auto4', 'mmc_auto5', 'mmc_gpu1']) localStorage.removeItem(k);
     const s = JSON.parse(localStorage.getItem(LEARN_KEY) || 'null');
     if (s && s.tag === TAG && s.limit >= AUTO_MIN) {
       // Older versions tested up to 2000; anything above the top just means
@@ -664,8 +679,10 @@ function pageTweaks(cfg, napSync) {
         diag.lastFrameAt = t;
         if (paced) {
           recentFrames.push(t);
-          if (recentFrames.length > 4000 || t - recentFrames[0] > 1500) {
-            recentFrames = recentFrames.filter((f) => t - f <= 1500);
+          if (recentFrames.length > 6000 || t - recentFrames[0] > 3000) {
+            // Longer than the 2 s Stall Guard counts over: with 1.5 s kept, it
+            // never saw more than 75% of its pace and so never climbed back.
+            recentFrames = recentFrames.filter((f) => t - f <= 2200);
           }
         }
         // Keep the timing steady instead of drifting a little late every frame.

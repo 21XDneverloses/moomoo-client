@@ -791,7 +791,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           row('Seconds Before', 'How much of the time before the moment is in the clip. Longer uses more memory.', numChoice('kcLength', secs([10, 15, 20, 30, 45, 60, 90, 120]), ' s')),
           row('Seconds After', 'Another kill in that time goes into the same clip.', numChoice('kcAfter', secs([0, 1, 2, 3, 5, 8, 10, 15]), ' s')),
           row('Resolution', 'Never larger than the game itself.', choice('kcRes', [['native', 'Same as the Game'], ['2160', '2160p'], ['1440', '1440p'], ['1080', '1080p'], ['720', '720p'], ['480', '480p']])),
-          row('Frame Rate', 'Match FPS Cap records every frame up to 240. If your encoder can\'t do that, the next lower rate is used.', numChoice('kcFps', [[0, 'Match FPS Cap'], ...[240, 165, 144, 120, 60, 30].map((n) => [n, n + ' FPS'])], ' FPS')),
+          row('Frame Rate', 'Match FPS Cap records every frame up to 240. Other rates are rounded to an even share of your cap (cap 144: 144, 72 or 48), so clips don\'t judder. If your encoder can\'t do that, the next lower rate is used.', numChoice('kcFps', [[0, 'Match FPS Cap'], ...[240, 165, 144, 120, 60, 30].map((n) => [n, n + ' FPS'])], ' FPS')),
           row('Bitrate', 'Higher = sharper and larger files.', numChoice('kcMbps', [[0, 'Automatic'], ...[4, 8, 12, 16, 20, 30, 40, 60, 80].map((n) => [n, n + ' Mbps'])], ' Mbps')),
           row('Format', 'Best for This Card tests your graphics card and takes H.265 (sharper for the same size) if the card is fast enough, or else H.264.', choice('kcCodec', [['auto', 'Best for This Card'], ['hevc', 'H.265'], ['h264', 'H.264']])),
           row('Disk Limit', 'The oldest clips in the Killclipper library are deleted first. Clips you move to Saved are never deleted.', numChoice('kcDiskGB', [1, 2, 5, 10, 20, 50, 100].map((n) => [n, n + ' GB']), ' GB')),
@@ -1153,7 +1153,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     // The game's own settings, one card each. Their switches are the game's
     // real checkboxes (worked through a <label>, so the game takes the click
     // as yours); Social / Shop Layout / Keys are the game's own links.
-    gameMod('g-native', 'Native Resolution', 'screen', ['performance'], 'The game draws at your screen\'s full resolution.', 'nativeResolution'),
+    gameMod('g-native', 'Native Resolution', 'screen', ['performance'], 'The game draws at your screen\'s full resolution. Render Scaling only works while this is on.', 'nativeResolution'),
     gameMod('g-ping', 'Ping Display', 'ping', ['hud'], 'The game\'s own ping readout, top left.', 'showPing'),
     gameMod('g-fps', 'Game FPS Counter', 'gauge', ['hud'], 'The game\'s own FPS readout.', 'showFps'),
     gameMod('g-cps', 'CPS Counter', 'cursor', ['hud'], 'The game\'s clicks-per-second readout.', 'showCps'),
