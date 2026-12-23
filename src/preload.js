@@ -270,8 +270,10 @@ function pageTweaks(cfg, napSync) {
   //     stores that rate. Pressing Play keeps what it reached so far. A hitch in the lobby
   //     costs nothing. Going into a match ends the test at once.
   //   - If frames still pile up in a match (a busy fight costs more than the
-  //     menu), the limit is lowered to that rate, and later lobby tests may
-  //     raise it again by at most 5% at a time.
+  //     menu), the pace drops to what the graphics card really finished. Late
+  //     frames that cost no frames overall (Windows, another program) never
+  //     lower it for long: see onGpuStall. The lower limit climbs back 5%
+  //     after every 2 calm minutes, and with every lobby test.
   //   - The limit survives updates; it is forgotten only when the graphics
   //     backend, GPU choice or render % changes (cfg.pacerTag).
   // Fixed caps above 120 (Stall Guard) keep their own per-session pacing.
@@ -320,10 +322,10 @@ function pageTweaks(cfg, napSync) {
   }
 
   const TAG = String(cfg.pacerTag || '');
-  const LEARN_KEY = 'mmc_gpu2';   // 2 (1.0.62): limits learned before could come from alt-tab hitches
+  const LEARN_KEY = 'mmc_gpu3';   // 3 (1.0.64): limits learned before could come from any hitch, each one 15% lower than the last
   let learned = null;   // { limit, matchLimit?, probedAt?, tag }
   try {
-    for (const k of ['mmc_auto3', 'mmc_auto4', 'mmc_auto5', 'mmc_gpu1']) localStorage.removeItem(k);
+    for (const k of ['mmc_auto3', 'mmc_auto4', 'mmc_auto5', 'mmc_gpu1', 'mmc_gpu2']) localStorage.removeItem(k);
     const s = JSON.parse(localStorage.getItem(LEARN_KEY) || 'null');
     if (s && s.tag === TAG && s.limit >= AUTO_MIN) {
       // Older versions tested up to 2000; anything above the top just means
@@ -339,14 +341,15 @@ function pageTweaks(cfg, napSync) {
   const safeCeiling = () => {
     if (!learned) return START_FPS;
     if (learned.limit >= UNL_MAX && !learned.matchLimit) return UNL_MAX;
-    return unlClamp(learned.limit * budget());
+    return unlClamp(Math.min(learned.limit, learned.matchLimit || Infinity) * budget());
   };
   function saveLearned() { try { localStorage.setItem(LEARN_KEY, JSON.stringify(learned)); } catch (e) { /* ignore */ } }
 
   let pacerMode = '';
   function resetPacer(mode) {
     pacerMode = mode;
-    pendingStall = null; calmSince = ceilingCalmSince = performance.now();
+    pendingStall = null; calmSince = ceilingCalmSince = matchCalmSince = performance.now();
+    cut = AUTO_MAX; prevStall = null; cuts = cutRate = 0; piledUp = false; ignoreUntil = -1e9;
     if (mode === 'auto') { ceiling = safeCeiling(); autoFps = Math.min(Math.max(START_FPS, resumeAuto), ceiling); resumeAuto = 0; }
     else { ceiling = AUTO_MAX; autoFps = Math.min(AUTO_MAX, Math.max(AUTO_MIN, cap)); }
   }
@@ -379,41 +382,73 @@ function pageTweaks(cfg, napSync) {
       probeNote = why;
       return;
     }
-    let limit = Math.min(UNL_MAX, Math.round(rate));
+    const limit = Math.min(UNL_MAX, Math.round(rate));
     let matchLimit = learned && learned.matchLimit;
     // A match already showed a lower limit: raise it by at most 5% per test.
-    if (matchLimit) { limit = Math.min(limit, Math.round(matchLimit * 1.05)); matchLimit = limit; }
+    if (matchLimit) { matchLimit = Math.round(matchLimit * 1.05); if (matchLimit >= limit) matchLimit = 0; }
     learned = { limit, matchLimit: matchLimit || undefined, probedAt: partial ? (learned && learned.probedAt) : Date.now(), tag: TAG };
     if (partial) probeRetryAt = 0;
     saveLearned();
     probeNote = why + '@' + Math.round(rate);
   }
-  // A real GPU pile-up (not a script hitch) at `rate` frames a second.
-  function onGpuStall(rate, t) {
-    if (probing) { endProbe(rate, 'stall'); return; }
-    if (pacerMode === 'auto') {
-      const limit = Math.min(UNL_MAX, Math.max(AUTO_MIN, Math.round(rate)));
-      learned = { limit: learned ? Math.min(learned.limit, limit) : limit, matchLimit: limit,
-        probedAt: learned && learned.probedAt, tag: TAG };
-      saveLearned();
-      ceiling = safeCeiling(); autoFps = Math.min(autoFps, ceiling);
-      probeNote = 'match-stall@' + limit;
-    } else {
-      // Stall Guard (fixed caps): one hitch (Windows, alt-tab, a stray GC) is
-      // not the GPU limit, so only a second stall within 20 s lowers the pace,
-      // and only a little; the cap comes back within about half a minute.
-      if (t - guardStallAt > 20000) { guardStallAt = t; calmSince = t; return; }
-      guardStallAt = t;
-      autoFps = Math.max(AUTO_MIN, Math.round(rate * 0.85));
-      ceiling = Math.max(AUTO_MIN, Math.round(rate * 0.9));
-      ceilingCalmSince = t;
+  // A late frame that no script caused, `p`: when it began (from), the frame
+  // rate just before it (rate), and up to then the game frames drawn (frames)
+  // and the time that was not spent in late frames (busyMs).
+  // One alone says nothing about the graphics card (Windows, another program,
+  // a stray GC), so only a second one within 20 s counts. The time lost from
+  // one to the next tells what to do:
+  //   - 8% or more: frames pile up faster than the card can finish them. The
+  //     pace goes just under what it did finish, waiting included.
+  //   - less: probably not the pace. It drops 10%.
+  // If late frames keep coming at three lower paces in a row, the pace is not
+  // the cause: it goes back to full, and for 2 minutes only heavy pile-ups (10%
+  // of the time lost) count. (Until
+  // 1.0.63 every one lowered it again, down to the screen's refresh rate: "FPS
+  // keeps dropping as I play".) After a drop, half a minute of calm brings
+  // the full pace back.
+  function onGpuStall(p, t) {
+    if (probing) { endProbe(p.rate, 'stall'); return; }
+    calmSince = matchCalmSince = t;
+    const prev = prevStall, auto = pacerMode === 'auto';
+    prevStall = p;
+    if (!prev || p.from - prev.from > 20000) { cuts = cutRate = 0; piledUp = false; return; }
+    const took = p.from - prev.from, lost = 1 - (p.busyMs - prev.busyMs) / took;
+    if (t < ignoreUntil && lost < 0.1) return;
+    // Late again near the pace that was late before: that can be the limit.
+    cuts = p.rate < cutRate * 0.95 ? cuts + 1 : 1;
+    if (cuts > 3) {
+      // a limit learned just now was wrong; one from before stays
+      if (auto && piledUp && learned && learned.matchLimit) { learned.matchLimit = undefined; saveLearned(); }
+      cuts = cutRate = 0; piledUp = false; prevStall = null; ignoreUntil = t + 120000;
+      cut = AUTO_MAX; ceiling = topPace(); autoFps = Math.min(ceiling, fullPace());
+      probeNote = 'not-gpu';
+      return;
     }
-    calmSince = t;
+    let to = p.rate * 0.9;
+    if (lost > 0.08) {
+      const finished = (p.frames - prev.frames) * 1000 / took;
+      to = finished * 0.92;
+      if (!piledUp) { piledUp = true; cutRate = finished; }
+      if (auto) {
+        const limit = Math.min(UNL_MAX, Math.max(AUTO_MIN, Math.round(finished)));
+        learned = { limit: learned ? learned.limit : START_FPS, matchLimit: limit, probedAt: learned && learned.probedAt, tag: TAG };
+        saveLearned();
+        probeNote = 'match-stall@' + limit;
+      }
+    } else cutRate = Math.max(cutRate, p.rate);
+    autoFps = Math.max(AUTO_MIN, Math.min(autoFps, Math.round(to)));
+    cut = Math.round(autoFps * 1.05);
+    ceiling = Math.min(topPace(), cut);
+    ceilingCalmSince = t;
   }
+  // The most the pacer may ever ask for, and the pace it starts from.
+  const topPace = () => (pacerMode === 'auto' ? safeCeiling() : AUTO_MAX);
+  const fullPace = () => (pacerMode === 'auto' ? safeCeiling() : Math.max(AUTO_MIN, cap));
 
   let autoSince = 0;
   let pendingStall = null, lastBlockedAt = -1e9, stallsIgnored = 0;
-  let guardStallAt = -1e9;   // Stall Guard: when the last stall at a fixed cap was seen
+  let cut = AUTO_MAX;            // temporary ceiling after a stall, grows back
+  let prevStall = null, cuts = 0, cutRate = 0, piledUp = false, busyMs = 0, ignoreUntil = -1e9, matchCalmSince = 0;   // see onGpuStall
   let lastInputBurst = 0, inputWindowStart = 0, inputWindowMoves = 0;
   // Checked once per frame from the shared move counter (no listener of its own).
   function checkInputBurst(now) {
@@ -441,14 +476,20 @@ function pageTweaks(cfg, napSync) {
     if (pendingStall && performance.now() - pendingStall.at >= 300) {
       const p = pendingStall; pendingStall = null;
       if (lastBlockedAt >= p.from - 5) stallsIgnored++;
-      else { onGpuStall(p.rate, t); return; }
+      else { onGpuStall(p, t); return; }
     }
     if (gap > STALL_MS && t - lastStall > 2000 && !inputBusy) {
       lastStall = t;
-      // Rate actually achieved over the last second, ignoring the stall itself.
       const before = t - gap;
-      const achieved = recentFrames.filter((f) => f > before - 1000).length || autoFps;
-      pendingStall = { at: performance.now(), from: before, rate: Math.min(autoFps, achieved) };
+      // The rate between stalls: the last second's frames, without the waits
+      // that are stalls themselves (this one, or others just before it).
+      let n = 0, ms = 0;
+      for (let i = recentFrames.length - 1; i > 0 && recentFrames[i] > before - 1000; i--) {
+        const d = recentFrames[i] - recentFrames[i - 1];
+        if (d <= STALL_MS) { n++; ms += d; }
+      }
+      const achieved = ms > 0 ? n * 1000 / ms : autoFps;
+      pendingStall = { at: performance.now(), from: before, rate: Math.min(autoFps, achieved), frames: gameFrames, busyMs };
       calmSince = t;
       return;
     }
@@ -469,21 +510,20 @@ function pageTweaks(cfg, napSync) {
       if (t - probeStart > PROBE_MAX_MS) endProbe(probeBest, 'time');
       return;
     }
-    if (pacerMode === 'auto') {
-      // Climb to the GPU Budget share (85% by default) of the measured
-      // limit; never test above it in a match. The budget applies live.
-      ceiling = safeCeiling(); if (autoFps > ceiling) autoFps = ceiling;
-      if (autoFps < ceiling && reachedRate >= autoFps * 0.8) autoFps = Math.min(ceiling, Math.round(autoFps * 1.1));
-      return;
+    // After a stall: every 5 s without another one allow 10% more.
+    if (cut < AUTO_MAX && t - ceilingCalmSince >= 5000) { cut = Math.min(AUTO_MAX, Math.round(cut * 1.1)); ceilingCalmSince = t; }
+    if (pacerMode === 'auto' && learned && learned.matchLimit && t - matchCalmSince >= 120000) {
+      // One heavy fight doesn't set the limit for good.
+      matchCalmSince = t;
+      const up = Math.round(learned.matchLimit * 1.05);
+      learned.matchLimit = up < learned.limit ? up : undefined;
+      saveLearned();
     }
-    // Stall Guard (fixed caps above 120): creep up 5% every 2 s while the
-    // rate is (nearly) reached; every 5 s without a stall allow 10% more,
-    // back up to the cap.
-    if (reachedRate >= autoFps * 0.9) autoFps = Math.min(ceiling, Math.round(autoFps * 1.05));
-    if (t - ceilingCalmSince >= 5000) {
-      ceiling = Math.min(AUTO_MAX, Math.round(ceiling * 1.1));
-      ceilingCalmSince = t;
-    }
+    // No Limit climbs to the GPU Budget share (85% by default) of the measured
+    // limit, 10% a second, and never tests above it in a match (the budget
+    // applies live). Stall Guard (fixed caps) climbs 5% every 2 s to the cap.
+    ceiling = Math.min(topPace(), cut); if (autoFps > ceiling) autoFps = ceiling;
+    if (reachedRate >= autoFps * 0.8) autoFps = Math.min(ceiling, Math.round(autoFps * (pacerMode === 'auto' ? 1.1 : 1.05)));
   }
 
   const AFTER_FRAME = Symbol.for('mmc.afterFrame');
@@ -677,6 +717,7 @@ function pageTweaks(cfg, napSync) {
         moveGivenThisFrame = false;   // the game may take one more mouse move
         gameFrames++; sliceDue = true;
         quickInputCheck(t);
+        if (diag.lastFrameAt && t - diag.lastFrameAt <= STALL_MS) busyMs += t - diag.lastFrameAt;
         if (diag.lastFrameAt) { diag.frameMsSum += t - diag.lastFrameAt; diag.frameN++; }
         diag.lastFrameAt = t;
         if (paced) {
@@ -697,13 +738,16 @@ function pageTweaks(cfg, napSync) {
           for (const ts of inLat.pending) { const d = done - ts; inLat.frameMax = Math.max(inLat.frameMax, d); inLat.frameSum += d; inLat.frameN++; }
           inLat.pending.length = 0;
         }
-        diag.frameMax = Math.max(diag.frameMax, performance.now() - t0);
+        const t1 = performance.now();
+        diag.frameMax = Math.max(diag.frameMax, t1 - t0);
+        diag.drawSum += t1 - t0;
         const after = window[AFTER_FRAME];
         if (after) { try { after(t); } catch (e) { /* visuals must never break the game loop */ } }
         // Overlays that draw once per game frame (not on every engine tick, which
         // runs thousands of times a second with FPS unlock).
         const hooks = window[FRAME_HOOKS];
         if (hooks) for (const h of hooks) { try { h(t); } catch (e) { /* never break the game loop */ } }
+        diag.hookSum += performance.now() - t1;
         diag.frames++;
       } else if (!auto && wait > SLEEP_OVER_MS && !(wait <= HOLD_WAIT_MAX && holding())) {
         // Capped and the next frame is far away (60 FPS lobby / menus): sleep on
@@ -733,7 +777,7 @@ function pageTweaks(cfg, napSync) {
   // Tells apart "the app was too busy" from "the network or server was slow"
   // when the game's ping (ms) jumps.
   const diag = { inputs: 0, total: 0, frames: 0, lastRaf: 0, gapMax: 0, frameMax: 0, taskMax: 0, msgs: 0, lastMsg: 0, msgGapMax: 0,
-    yields: 0, ipYields: 0, ticks: 0, lastFrameAt: 0, frameMsSum: 0, frameN: 0, longMax: 0, longN: 0, loaf: null };
+    yields: 0, ipYields: 0, ticks: 0, lastFrameAt: 0, frameMsSum: 0, frameN: 0, drawSum: 0, hookSum: 0, longMax: 0, longN: 0, loaf: null };
   // Shared with the Stats box (read 2-4 times a second).
   const STATS = window[Symbol.for('mmc.stats')] = { fps: 0, cap: 0, pace: 0, auto: false, frameMs: 0, taskMax: 0, longMax: 0, longSrc: '',
     moves: 0, coalesced: 0, held: false, heldMs: 0, ping: null, ups: 0, sys: null };
@@ -805,13 +849,20 @@ function pageTweaks(cfg, napSync) {
       const capText = `cap=${cap} pace=${paced ? (auto ? autoFps : Math.min(cap, autoFps)) : '-'} auto=${auto ? autoFps : 'off'} ceil=${ceiling} limit=${learned ? learned.limit : '-'} probe=${probing ? 1 : 0}${probeNote ? ' probeEnd=' + probeNote : ''} hitchesIgnored=${stallsIgnored}`;
       probeNote = '';
       autoSecond({ heldMoves: inputStats.heldMoves, frames: diag.frames, taskMax: diag.taskMax, longN: diag.longN, gapMax: paced ? diag.gapMax : 0 });
+      // What a frame costs, and what could make it cost more as time goes on:
+      // drawAvg = the game's own drawing, hookAvg = the client's overlays (ms
+      // per frame; the rest of the frame is the browser's), els / frames / cvs =
+      // page elements, iframes, canvases, known = objects / players / animals.
+      const gd = window[Symbol.for('mmc.gameData')], tags = (n) => document.getElementsByTagName(n).length, per = (v) => (v / Math.max(1, diag.frames)).toFixed(2);
+      const cost = ` drawAvg=${per(diag.drawSum)} hookAvg=${per(diag.hookSum)} els=${tags('*')} frames=${tags('iframe')} cvs=${tags('canvas')}` +
+        (gd ? ` known=${gd.objects.size}/${gd.players.size}/${gd.animals.size}` : '') + ` win=${innerWidth}x${innerHeight}`;
       const loaf = diag.loaf ? ` longFrame=${diag.loaf.ms}ms@${diag.loaf.src}` : '';
       window.postMessage({ __mmc: 'diag', line:
         `fps=${diag.frames} ${capText} gapMax=${r(diag.gapMax)} frameMax=${r(diag.frameMax)}` +
         ` taskMax=${r(diag.taskMax)} longTasks=${diag.longN} longMax=${r(diag.longMax)} srvMsgs=${diag.msgs} srvGapMax=${r(diag.msgGapMax)}` +
         ` ping=${window.pingTime ?? '-'} heapMB=${mem} hidden=${document.hidden ? 1 : 0} focus=${document.hasFocus() ? 1 : 0}${winFocus.blurs || winFocus.focuses ? ' winBlur=' + winFocus.blurs + ' winFocus=' + winFocus.focuses : ''}` +
         ` moves=${inputStats.moves} downs=${inputStats.downs} keys=${inputStats.keys} wheel=${inputStats.wheel} heldMs=${r(inputStats.heldMs)}` +
-        ` batched=${inputStats.coalesced} yields=${diag.yields} ${autoText()}${loaf}` +
+        ` batched=${inputStats.coalesced} yields=${diag.yields} ${autoText()}${cost}${loaf}` +
         ` ticks=${diag.ticks} naps=${NAP.naps} napMs=${r(NAP.ms)}${NAP.lateN ? ' napLate=' + NAP.lateN : ''}${now < NAP.pauseUntil ? ' napPaused=' + NAP.pauses : ''}${NAP.off ? ' napOff=' + NAP.off : ''}${background ? ' bg=1' : ''}` +
         (inLat.n ? ` inN=${inLat.n} inWaitMed=${inLat.waits.slice().sort((a, b) => a - b)[Math.floor((inLat.waits.length - 1) / 2)].toFixed(1)} inWaitAvg=${(inLat.waits.reduce((x, y) => x + y, 0) / Math.max(1, inLat.waits.length)).toFixed(1)} inSlow=${inLat.waits.filter((x) => x > 8).length} inKeyMax=${inLat.keyMax.toFixed(1)} inClickMax=${inLat.clickMax.toFixed(1)} inAfterMove=${inLat.movedRecently} inDispatchMax=${inLat.dispatchMax.toFixed(1)} inFrameAvg=${(inLat.frameSum / Math.max(1, inLat.frameN)).toFixed(1)} inFrameMax=${inLat.frameMax.toFixed(1)}` : '') }, '*');
       if (inLat.n) Object.assign(STATS, { inAvg: inLat.frameSum / Math.max(1, inLat.frameN), inMax: inLat.frameMax, inQueue: inLat.dispatchMax, inAt: now });
@@ -824,7 +875,7 @@ function pageTweaks(cfg, napSync) {
       inputStats.heldMoves = inputStats.moves = inputStats.downs = inputStats.keys = inputStats.wheel = inputStats.coalesced = inputStats.heldMs = 0;
       diag.gapMax = diag.frameMax = diag.taskMax = diag.msgGapMax = 0;
       NAP.naps = NAP.ms = NAP.lateN = diag.ticks = 0;
-      diag.msgs = diag.frames = diag.yields = diag.ipYields = diag.longN = diag.longMax = diag.frameMsSum = diag.frameN = 0;
+      diag.msgs = diag.frames = diag.yields = diag.ipYields = diag.longN = diag.longMax = diag.frameMsSum = diag.frameN = diag.drawSum = diag.hookSum = 0;
       diag.loaf = null;
     }, 1000);
   }
@@ -892,7 +943,11 @@ function pageTweaks(cfg, napSync) {
   window.addEventListener('message', (e) => {
     if (e.source === window && e.data && e.data.__mmc === 'cap') {
       cap = Number(e.data.cap) || 0;
-      if ('match' in e.data) inMatch = !!e.data.match;
+      if ('match' in e.data) {
+        // Stall Guard starts every match from the full cap.
+        if (e.data.match && !inMatch && pacerMode.startsWith('guard')) pacerMode = '';
+        inMatch = !!e.data.match;
+      }
       if ('alt' in e.data) altCap = !!e.data.alt;
       if ('bg' in e.data) setBackground(!!e.data.bg);
       lastFrame = 0;

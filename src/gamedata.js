@@ -644,7 +644,8 @@ module.exports = function gameDataPage(initial) {
       for (const [entity, l] of labels) {
         if (l.used) continue;
         if (l.shown) { l.el.style.display = 'none'; l.shown = false; }
-        if (labels.size > 80 && !players.has(entity.sid) && !animals.has(entity.sid)) { l.el.remove(); labels.delete(entity); }
+        // someone who left or respawned is a new entity (with the same sid): the old label goes
+        if (players.get(entity.sid) !== entity && animals.get(entity.sid) !== entity) { l.el.remove(); labels.delete(entity); }
       }
     }
     let drawn = true;   // something is on the layer (so it needs clearing)

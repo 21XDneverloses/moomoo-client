@@ -21,6 +21,7 @@ const T = [
   ['name-map-test.js', (out) => /all passed/.test(out)],
   ['live-settings-test.js', (out) => /all passed/.test(out)],
   ['killclipper-test.js', (out) => /all passed/.test(out)],
+  ['pacer-drift-test.js', (out) => /all passed/.test(out)],
   ['extras-1058-test.js', (out) => /all passed/.test(out)],
 ];
 let hasJsdom = true;

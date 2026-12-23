@@ -113,6 +113,19 @@ const linkFromArgv = (argv) => (argv || []).map(linkToGameUrl).find(Boolean) || 
 
 let pendingUrl = null;    // a link that arrived before the window existed
 
+// The settings that aren't at their default, for diagnostics.log (one line per
+// match). Not the profiles, HUD positions, servers or anything typed in.
+function changedSettings() {
+  const out = {};
+  for (const k in DEFAULTS) {
+    const v = config[k];
+    if (/^(profiles|activeProfile|hudLayout|pickServer|updatePin|keybinds|configVersion)$/.test(k) || (typeof v === 'object' && v) || JSON.stringify(v) === JSON.stringify(DEFAULTS[k])) continue;
+    if (typeof v === 'string' && v.length > 40) continue;
+    out[k] = v;
+  }
+  return JSON.stringify(out).slice(0, 4000);
+}
+
 function logLine(text) {
   try {
     fs.appendFileSync(path.join(app.getPath('userData'), 'diagnostics.log'),
@@ -1095,7 +1108,7 @@ ipcMain.on('mmc:diag', (_e, line) => {
   try {
     const p = diagPath();
     try { if (fs.statSync(p).size > 2 * 1024 * 1024) fs.renameSync(p, p + '.old'); } catch { /* new file */ }
-    fs.appendFileSync(p, `${new Date().toISOString()} ${String(line).slice(0, 600)} ads=${adsBlocked}${sysLine()}\n`);
+    fs.appendFileSync(p, `${new Date().toISOString()} ${String(line).slice(0, 900)} ads=${adsBlocked}${sysLine()}\n`);
   } catch { /* never let logging break the app */ }
 });
 
@@ -1673,6 +1686,7 @@ ipcMain.on('mmc:in-match', (_e, value) => {
   if (next !== inMatch) {
     inMatch = next;
     pushCap();
+    if (next) logLine('settings ' + changedSettings());
     if (next) logLine(`match-start ${groupsLine()} fpsCap=${config.fpsCap} lobbyCap=${config.lobbyCap} altCap=${config.altCap}${usingAltCap ? ' (F8 cap in use)' : ''} refreshHz=${refreshHz()} directToScreen=${config.directToScreen ? directState : 'off'}`);
   }
 });

@@ -809,6 +809,8 @@ module.exports = function hudModsPage(initial) {
   }
 
   // overlay fallback: the client's copy of the game state, its own camera
+  const near = [];
+  let nearAt = -1e9, nearCount = -1, nearX = 0, nearY = 0;
   function drawWorld(G, now) {
     const vp = G.viewport, cam = G.camera, me = G.self;
     const vw = innerWidth, vh = innerHeight;
@@ -818,8 +820,15 @@ module.exports = function hudModsPage(initial) {
     const sc = vp.scale, hw = vw / 2, hh = vh / 2, pad = 260;
     const minX = cam.x - hw / sc - pad, maxX = cam.x + hw / sc + pad, minY = cam.y - hh / sc - pad, maxY = cam.y + hh / sc + pad;
     K = sc; AX = hw - cam.x * sc; AY = hh - cam.y * sc;
+    // Every object seen so far stays known (thousands after a while), so the
+    // ones around the screen are picked out only when something was placed or
+    // broken, or every 100 ms (nobody crosses 200 units in that time).
+    if (now - nearAt >= 100 || nearCount !== G.objects.size || Math.abs(cam.x - nearX) > 200 || Math.abs(cam.y - nearY) > 200) {
+      nearAt = now; nearCount = G.objects.size; nearX = cam.x; nearY = cam.y; near.length = 0;
+      for (const o of G.objects.values()) if (o.x > minX - 200 && o.x < maxX + 200 && o.y > minY - 200 && o.y < maxY + 200) near.push(o);
+    }
     worldDrawn = paintWorld(wctx, G, {
-      live: false, objects: G.objects.values(), players: G.players.values(), animals: G.animals.values(),
+      live: false, objects: near, players: G.players.values(), animals: G.animals.values(),
       out: (x, y) => x < minX || x > maxX || y < minY || y > maxY,
     }, now) || worldDrawn;
   }
