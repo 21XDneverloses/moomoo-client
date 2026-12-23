@@ -43,9 +43,10 @@ function post(api, file, bytes, onProgress) {
 }
 const fromHost = (link, api) => { const h = new URL(link).hostname; return h === api.hostname || h.endsWith('.' + api.hostname); };
 
-module.exports = function createShare({ api, BrowserWindow, session, ipcMain, log, testSoftware }) {
-  let busy = false;
-  // An H.264 copy in the temp folder, made by the graphics card in its own window.
+module.exports = function createShare({ api, BrowserWindow, session, ipcMain, log }) {
+  let busy = false, held = false, converter = null;
+  // An H.264 copy in the temp folder, made in its own window: by the graphics card,
+  // or by the processor if the card can't.
   async function convert(from, onProgress) {
     const to = path.join(os.tmpdir(), `kc-share-${process.pid}-${Date.now()}.mp4`);
     const ses = session.fromPartition('killclipper-convert');
@@ -60,39 +61,42 @@ module.exports = function createShare({ api, BrowserWindow, session, ipcMain, lo
         listen = (e, what, x) => {
           if (w.isDestroyed() || e.sender !== w.webContents) return;
           alive();
-          if (what === 'ready') w.webContents.send('kc:convert', { from, to, maxBytes: MAX_BYTES, testSoftware });
+          if (what === 'ready') { converter = w; w.webContents.send('kc:hold', held); }
+          if (what === 'ready') w.webContents.send('kc:convert', { from, to, maxBytes: MAX_BYTES, ways: process.env.MMC_KC_WAYS ? process.env.MMC_KC_WAYS.split(',') : undefined });
           else if (what === 'progress') onProgress(x);
-          else { clearTimeout(timer); if (what === 'done') resolve(x); else reject(new Error(x)); }
+          else { clearTimeout(timer); if (what === 'done') { log(`killclipper share copy ${x.by} ${x.codec} ${x.fps}fps frames=${x.frames}/${x.of}${x.why.length ? ' (' + x.why.join('; ') + ')' : ''}`); resolve(x); } else reject(new Error(x)); }
         };
         ipcMain.on('kc:convert', listen); alive();
         w.webContents.on('render-process-gone', () => reject(new Error('converting stopped')));
         w.loadFile(path.join(__dirname, 'convert.html')).catch(reject);
       });
       return to;
-    } catch (e) { fs.promises.rm(to, { force: true }).catch(() => {}); throw e; } finally { ipcMain.removeListener('kc:convert', listen); if (!w.isDestroyed()) w.destroy(); }
+    } catch (e) { await fs.promises.rm(to, { force: true }).catch(() => {}); throw e; } finally { converter = null; ipcMain.removeListener('kc:convert', listen); if (!w.isDestroyed()) w.destroy(); }
   }
   return {
     on: !!api,
-    // -> the link
+    // a match started or ended: converting on the processor waits for its end
+    hold(v) { held = v; if (converter && !converter.isDestroyed()) converter.webContents.send('kc:hold', v); },
+    // -> { url, original }; original: the clip's own H.265 file was sent
     async upload(clip, file, onProgress) {
       if (busy) throw Object.assign(new Error('Another clip is being shared. Wait for it to finish.'), { plain: true });
       if (clip.durMs > MAX_MS) throw Object.assign(new Error('That recording is too long for a link (3 minutes at most). Share a clip instead.'), { plain: true });
       busy = true;
-      let tmp = null;
+      let tmp = null, original = false;
       try {
         let send = file, bytes = (await fs.promises.stat(file)).size;
         if (clip.codec === 'H.265' || bytes > MAX_BYTES) {
           try { tmp = await convert(file, (p) => onProgress('convert', p)); } catch (e) {
             log('killclipper share convert failed: ' + e.message);
-            throw Object.assign(new Error('Couldn\'t make a copy that plays in every browser. Set Format to H.264 for clips you want to share.'), { plain: true });
+            original = clip.codec === 'H.265';          // still a link: most browsers play it
           }
-          send = tmp; bytes = (await fs.promises.stat(tmp)).size;
+          if (tmp) { send = tmp; bytes = (await fs.promises.stat(tmp)).size; }
         }
         if (bytes > MAX_BYTES) throw Object.assign(new Error('That clip is too large for a link.'), { plain: true });
         onProgress('upload', 0);
         const url = await post(api, send, bytes, (p) => onProgress('upload', p));
         log(`killclipper shared ${(bytes / 1e6).toFixed(1)}MB converted=${tmp ? 1 : 0}`);
-        return url;
+        return { url, original };
       } finally { busy = false; if (tmp) fs.promises.rm(tmp, { force: true }).catch(() => {}); }
     },
   };

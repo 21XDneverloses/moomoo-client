@@ -128,7 +128,7 @@
       if (!c.share) { if (sharing) { say('Another clip is being shared. Wait for it to finish.', true); return; } sharing = { id: c.id, text: 'Starting…' }; onShare(c.id); }
       const r = await act('share', c.id);
       if (!c.share) sharing = null;
-      if (r) say('Link copied: ' + r.url);
+      if (r) say('Link copied: ' + r.url + (r.original ? '. It\'s an H.265 video, so a few older browsers may not play it.' : ''));
       load(); if (!r) onShare(c.id);
     }
     function onShare(id, stage, p) {

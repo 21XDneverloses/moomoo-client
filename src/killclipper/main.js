@@ -28,7 +28,7 @@ module.exports.registerScheme = registerScheme;
 module.exports.setup = function setup(d) {
   const { ipcMain, BrowserWindow, session, protocol, shell, clipboard, app, cfg, set, log, gameWin, launcherWin, refreshHz, gpuName, sandbox, openLibrary } = d;
   const lib = createLibrary(path.join(app.getPath('userData'), 'clips'), log);
-  const share = createShare({ api: d.shareUrl, BrowserWindow, session, ipcMain, log, testSoftware: !!process.env.MMC_KC_SOFTWARE_TEST });
+  const share = createShare({ api: d.shareUrl, BrowserWindow, session, ipcMain, log });
   const token = crypto.randomBytes(12).toString('hex');       // part of every clip address, new each start
   const soft = !!process.env.MMC_KC_SOFTWARE_TEST;            // automated tests on machines without a graphics card
   if (soft) log('killclipper TEST MODE: software encoder allowed');
@@ -300,11 +300,11 @@ module.exports.setup = function setup(d) {
         if (!share.on) return { error: 'Links are not set up in this version.' };
         if (match && !c.share) return { error: 'Leave your match first. Making a link uses the graphics card and your connection.' };
         if (!c.share) {
-          const url = await share.upload(c, lib.fileOf(l, id), (stage, p) => { if (alive(w)) w.webContents.send('mmc:kc-share', id, stage, p); });
+          const { url, original } = await share.upload(c, lib.fileOf(l, id), (stage, p) => { if (alive(w)) w.webContents.send('mmc:kc-share', id, stage, p); });
           await clipboard.writeText(url);
           // moved to the other library meanwhile: the link belongs to the clip, wherever it is
           await lib.setShare(lib.get(l, id) ? l : l === 'saved' ? 'killclipper' : 'saved', id, { url });
-          return { url };
+          return { url, original };
         }
         await clipboard.writeText(c.share.url); return { url: c.share.url };
       }
@@ -358,13 +358,13 @@ module.exports.setup = function setup(d) {
       if (alive(w) && !w.kcWatched) {
         w.kcWatched = true;
         w.on('resize', () => { clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { if (!alive(w) || w.isMinimized()) return; const s = wanted(); if (s.width !== recSize.width || s.height !== recSize.height) restart(); }, 1200); });
-        w.on('closed', () => { match = false; clearTimeout(lobbyTimer); lobbyTimer = 0; if (S.state === 'full') S.state = 'ready'; setTimeout(sync, 0); });
+        w.on('closed', () => { match = false; share.hold(false); clearTimeout(lobbyTimer); lobbyTimer = 0; if (S.state === 'full') S.state = 'ready'; setTimeout(sync, 0); });
       }
       sync();
     },
     inMatch(v) {
       if (v === match) return;
-      match = v; clearTimeout(lobbyTimer); lobbyTimer = 0;
+      match = v; share.hold(v); clearTimeout(lobbyTimer); lobbyTimer = 0;
       if (v) { spawnAt = Date.now(); if (S.state === 'full' && cfg().kcMode !== 'live') S.state = 'ready'; }
       // Live mode keeps one recording for the whole session; the rolling buffer rests in the menu.
       else if (cfg().kcMode === 'live') lobbyTimer = 1;

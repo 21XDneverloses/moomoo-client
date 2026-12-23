@@ -1,27 +1,45 @@
 'use strict';
 // Makes an H.264 copy of an H.265 clip for a shared link, because not every
-// browser plays H.265. Its own hidden window, only while a clip is being shared;
-// the graphics card decodes and encodes. Every frame keeps its time.
+// browser plays H.265. Its own hidden window, only while a clip is being shared.
+// The graphics card (built-in ones and Macs too) encodes if it can; if it can't,
+// the processor does, which only happens here, never while recording, and rests
+// during a match. Every frame keeps its time.
 const { ipcRenderer } = require('electron');
 const fs = require('fs');
 const mp4 = require('./mp4');
 const { read } = require('./mp4read');
-const { codecs } = require('./plan');
+const { codecs, lowerFps } = require('./plan');
 
-async function convert({ from, to, maxBytes, testSoftware }) {
-  const hw = testSoftware ? 'no-preference' : 'prefer-hardware';
+let hold = false;               // a match is running: the processor's work waits
+ipcRenderer.on('kc:hold', (_e, v) => { hold = v; });
+// The encoder setup to use. The frame rate is only a hint to the encoder (the times
+// in the file are the clip's own), but many cards refuse one above 120: say less then.
+async function pick(src, fps, budget, hw) {
+  for (let f = fps; f; f = lowerFps(f)) {
+    const bitrate = Math.round(Math.min(12e6, budget * f / fps));
+    for (const codec of codecs('h264', src.width, src.height, f)) {
+      const c = { codec, width: src.width, height: src.height, framerate: f, bitrate, bitrateMode: 'variable', latencyMode: 'quality', hardwareAcceleration: hw, avc: { format: 'avc' } };
+      try { if ((await VideoEncoder.isConfigSupported(c)).supported) return c; } catch { /* next */ }
+    }
+  }
+  return null;
+}
+async function convert(job) {
+  const why = [];
+  for (const hw of job.ways || ['prefer-hardware', 'prefer-software']) {
+    try { return { ...await attempt(job, hw), by: hw, why }; } catch (e) { why.push(hw.slice(7) + ': ' + (e && e.message || e)); }
+  }
+  throw new Error(why.join('; '));
+}
+async function attempt({ from, to, maxBytes }, hw) {
   const src = await read(from), S = src.samples;
   const secs = Math.max(1, (S[S.length - 1].ts - S[0].ts) / 1e6), fps = Math.min(240, Math.max(1, Math.round(S.length / secs)));
   const fh = await fs.promises.open(from, 'r'), out = [];
   let track = null, err = null, dec, enc;
   // Encoders can overshoot: aim well under the limit.
-  const bitrate = Math.round(Math.min(12e6, maxBytes * 8 * 0.55 / secs));
+  const budget = maxBytes * 8 * 0.55 / secs;
   try {
-    let conf = null;
-    for (const codec of codecs('h264', src.width, src.height, fps)) {
-      const c = { codec, width: src.width, height: src.height, framerate: fps, bitrate, bitrateMode: 'variable', latencyMode: 'quality', hardwareAcceleration: hw, avc: { format: 'avc' } };
-      try { if ((await VideoEncoder.isConfigSupported(c)).supported) { conf = c; break; } } catch { /* next */ }
-    }
+    const conf = await pick(src, fps, budget, hw);
     if (!conf) throw new Error('no H.264 encoder');
     enc = new VideoEncoder({ error: (e) => { err = e; }, output: (chunk, meta) => {
       const d = meta && meta.decoderConfig && meta.decoderConfig.description;
@@ -37,6 +55,7 @@ async function convert({ from, to, maxBytes, testSoftware }) {
     dec.configure({ codec: src.string, codedWidth: src.width, codedHeight: src.height, description: src.description, hardwareAcceleration: 'no-preference' });
     for (let i = 0; i < S.length; i++) {
       while (!err && (dec.decodeQueueSize > 8 || enc.encodeQueueSize > 8)) await new Promise((r) => setTimeout(r, 2));
+      while (hold && hw === 'prefer-software') { ipcRenderer.send('kc:convert', 'progress', i / S.length); await new Promise((r) => setTimeout(r, 1000)); }
       if (err) throw err;
       const data = Buffer.allocUnsafe(S[i].size); await fh.read(data, 0, S[i].size, S[i].at);
       dec.decode(new EncodedVideoChunk({ type: S[i].key ? 'key' : 'delta', timestamp: S[i].ts, data }));
@@ -47,7 +66,7 @@ async function convert({ from, to, maxBytes, testSoftware }) {
     if (!track || out.length < 2) throw new Error('nothing came out');
     const head = mp4.clipHeader(track, out), w = await fs.promises.open(to, 'w');
     try { await w.write(head); for (let i = 0; i < out.length; i += 500) await w.writev(out.slice(i, i + 500).map((s) => s.data)); } finally { await w.close(); }
-    return { frames: out.length, of: S.length };
+    return { frames: out.length, of: S.length, codec: conf.codec, fps: conf.framerate };
   } finally {
     await fh.close();
     for (const c of [dec, enc]) try { if (c && c.state !== 'closed') c.close(); } catch { /* closed */ }
