@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const { createPresence } = require('./discord-presence');
 const { createOnline } = require('./online');
+const createFrameTrace = require('./frametrace');
 const promptDialog = require('./prompt/main');
 const servers = require('./servers');
 const killclipper = require('./killclipper/main');
@@ -1002,7 +1003,7 @@ function createWindow() {
   win.webContents.once('did-finish-load', () => readGpuInfo('game'));
   win.on('closed', () => { win = null; matchKnown = false; presence.stop(); setWinTimer(false); });
 
-  win.webContents.on('did-navigate', (_e, url) => { logLine(`page ${url}`); updateTitle(); });
+  win.webContents.on('did-navigate', (_e, url) => { frameTrace.reset(); logLine(`page ${url}`); updateTitle(); });
   const presenceSite = (_e, url) => { try { presence.set({ sandbox: isSandboxHost(new URL(url).hostname) }); } catch { /* ignore */ } };
   win.webContents.on('did-navigate', presenceSite);
   win.webContents.on('did-navigate-in-page', presenceSite);
@@ -1104,7 +1105,14 @@ setInterval(() => { sysTick++; if (config.statsBox || sysTick % 2 === 0) sampleS
 
 // Diagnostics: one line per second from the page, kept to the last ~2 MB.
 const diagPath = () => path.join(app.getPath('userData'), 'diagnostics.log');
-ipcMain.on('mmc:diag', (_e, line) => {
+// Beta channel, in a match: records which browser step grows when frames get slower (frametrace.js).
+const frameTrace = createFrameTrace({
+  wanted: () => config.betaChannel === true && !config.plainMode && matchKnown && inMatch,
+  target: () => (netAttached() ? { dbg: win.webContents.debugger, pid: win.webContents.getOSProcessId() } : null),
+  log: logLine,
+});
+ipcMain.on('mmc:diag', (e, line) => {
+  if (win && !win.isDestroyed() && e.sender === win.webContents) frameTrace.line(String(line));
   try {
     const p = diagPath();
     try { if (fs.statSync(p).size > 2 * 1024 * 1024) fs.renameSync(p, p + '.old'); } catch { /* new file */ }
