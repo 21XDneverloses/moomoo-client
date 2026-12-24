@@ -10,9 +10,14 @@
 // have become 1.5x slower, at most 6 times per page load. Comparing the
 // summaries shows the step that grew.
 //
-// Only step names and times are kept: no page content, addresses or messages.
-// Nothing is sent anywhere, and nothing in the page is touched.
-const LENGTH = 250, FIRST = 20, WINDOW = 10, GROWTH = 1.5, MAX = 6, TOP = 12;
+// It also counts what the page is holding (elements, listeners, observers...).
+// When frames have got slower it clears unused memory once, counts again, and
+// logs the time per frame over the next seconds. If that drops back, leftover
+// objects are the cause; if it doesn't, they aren't.
+//
+// Only step names, counts and times are kept: no page content, addresses or messages.
+// Nothing is sent anywhere, and the page's own data isn't changed.
+const LENGTH = 250, FIRST = 20, WINDOW = 10, GROWTH = 1.5, MAX = 6, TOP = 12, AFTER = 5;
 const CATEGORIES = ['toplevel', 'blink', 'cc', 'gpu', 'v8', 'devtools.timeline', 'disabled-by-default-devtools.timeline'];
 
 // Time spent in each step itself (without the steps inside it), per frame.
@@ -66,25 +71,45 @@ async function record(dbg, pid) {
   return summarize(events, pid);
 }
 
+// Everything Chromium counts for this page (not its times), as "Nodes=1400 ...".
+// '' if Chromium won't say; the timings are still worth having then.
+async function counts(dbg) {
+  try {
+    await dbg.sendCommand('Performance.enable');
+    const { metrics } = await dbg.sendCommand('Performance.getMetrics');
+    return metrics.filter((m) => m.value > 0 && !/Duration$|Time$|^Timestamp$|^DomContentLoaded$|^NavigationStart$|^FirstMeaningfulPaint$/.test(m.name))
+      .map((m) => `${m.name}=${Math.round(m.value)}`).join(' ');
+  } catch { return ''; } finally { await dbg.sendCommand('Performance.disable').catch(() => {}); }
+}
+const median = (list) => list.slice().sort((a, b) => a - b)[list.length >> 1];
+
 // wanted() = allowed right now; target() = { dbg, pid } or null; log(text)
 module.exports = function createFrameTrace({ wanted, target, log }) {
-  let recent = [], seconds = 0, last = 0, count = 0, busy = false, failed = false, page = 0;
-  const reset = () => { recent = []; seconds = 0; last = 0; count = 0; failed = false; page++; };
+  let recent = [], seconds = 0, last = 0, count = 0, busy = false, failed = false, page = 0, cleared = null;
+  const reset = () => { recent = []; seconds = 0; last = 0; count = 0; failed = false; cleared = null; page++; };
   // One diagnostics line a second comes through here.
   async function line(text) {
     const m = / ticks=(\d+)/.exec(text);
-    if (!m || busy || failed || count >= MAX) return;
-    if (!wanted() || !/ focus=1/.test(text) || / bg=1/.test(text)) { recent = []; return; }
+    if (!m || busy || failed || (count >= MAX && !cleared)) return;
+    if (!wanted() || !/ focus=1/.test(text) || / bg=1/.test(text)) { recent = []; cleared = null; return; }
     seconds++;
+    if (cleared) {
+      cleared.list.push(1000 / Math.max(1, Number(m[1])));
+      // The first second still has the pause from clearing in it.
+      if (cleared.list.length <= AFTER) return;
+      log(`frame-trace ${cleared.n} memory cleared: msPerFrame ${cleared.before.toFixed(2)} -> ${median(cleared.list.slice(1)).toFixed(2)}`);
+      cleared = null; recent = [];
+      return;
+    }
     recent.push(1000 / Math.max(1, Number(m[1])));
     if (recent.length > WINDOW) recent.shift();
     if (recent.length < WINDOW || seconds < FIRST) return;
-    const ms = recent.slice().sort((a, b) => a - b)[WINDOW >> 1];
+    const ms = median(recent);
     if (last && ms < last * GROWTH) return;
     const t = target();
     if (!t) return;
+    const mine = page, grown = last > 0;
     busy = true; recent = [];
-    const mine = page;
     try {
       const s = await record(t.dbg, t.pid);
       if (mine !== page) return;   // the page was reloaded meanwhile
@@ -92,7 +117,16 @@ module.exports = function createFrameTrace({ wanted, target, log }) {
       const head = `frame-trace ${count} after=${seconds}s msPerFrame=${ms.toFixed(2)} frames=${s.frames}`;
       if (s.main) log(`${head} main ${s.main}`);
       if (s.compositor) log(`${head} compositor ${s.compositor}`);
-      if (!s.main) { failed = true; log(`${head} no data`); }
+      if (!s.main) { failed = true; log(`${head} no data`); return; }
+      const held = await counts(t.dbg);
+      if (mine !== page) return;
+      log(`${head} holds ${held || '?'}`);
+      if (!grown) return;
+      await t.dbg.sendCommand('HeapProfiler.collectGarbage');
+      const left = await counts(t.dbg);
+      if (mine !== page) return;
+      log(`${head} holds after clearing ${left || '?'}`);
+      cleared = { n: count, before: ms, list: [] };
     } catch (e) { if (mine === page) { failed = true; log('frame-trace unavailable: ' + e.message); } } finally { busy = false; }
   }
   return { line, reset };
