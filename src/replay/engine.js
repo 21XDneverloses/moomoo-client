@@ -155,6 +155,79 @@
     return { duration: end, players: seenPlayers, me, animals: animals.filter((b) => b.track.t.length), objects, shots, texts, events, kinds, turrets, damaged, kills };
   }
 
+  // What another player saw as numbers: their healing, and the damage they did.
+  // The server only sent you your own numbers, but it sent everyone's health,
+  // swings, shots and buildings. A health loss goes to whoever's swing, shot or
+  // spike explains it; one that nothing explains (poison, off screen) is left out.
+  // -> [{ t, x, y, v }] like R.texts: v > 0 damage, v < 0 healing
+  const REACH = [65, 70, 75, 110, 118, 142, 110, 65, 70, 0, 75, 0, 0, 0, 125, 0], BODY = 35, HALF = Math.PI / 2.6 + 0.35;
+  const BOWS = new Set([9, 12, 13, 15]), SPIKES = new Set([6, 7, 8, 9]), TURRET_ITEM = 17, TURRET_HAT = 53, BULLET = 1;
+  const off = (a, b) => Math.abs(turn(0, b - a, 1));
+  function hitsOf(R) {
+    if (R.dealt) return R.dealt;
+    const dealt = R.dealt = new Map(), p = { x: 0, y: 0, d: 0 }, v = { x: 0, y: 0, d: 0 };
+    const mates = (a, b) => a === b || (!!a.team && a.team === b.team);
+    const spikes = R.objects.filter((o) => SPIKES.has(o.id) && o.owner >= 0), guns = R.objects.filter((o) => o.id === TURRET_ITEM && o.owner >= 0);
+    const bySid = (sid, t) => R.players.filter((q) => q.sid === sid && q.spawns[0] <= t).pop() || null;     // (an sid is used again)
+    // who fired each shot: an arrow starts two body widths in front of its owner, who holds a bow
+    const shooter = (s) => {
+      if (s.by !== undefined) return s.by;
+      let best = null, bd = 100;
+      for (const q of R.players) {
+        if (!q.track.seenAt(s.t)) continue;
+        const L = q.look.at(s.t); if (s.type === BULLET ? L.hat !== TURRET_HAT : !(L.build < 0 && BOWS.has(L.weapon))) continue;
+        q.track.at(s.t, p); const ahead = s.type === BULLET ? 0 : 2 * q.scale, d = Math.hypot(s.x - p.x - ahead * Math.cos(s.dir), s.y - p.y - ahead * Math.sin(s.dir)); if (d < bd) { bd = d; best = q; }
+      }
+      if (s.type === BULLET) for (const o of guns) if (o.from <= s.t && o.to >= s.t) { const d = Math.hypot(s.x - o.x, s.y - o.y); if (d < bd) { bd = d; best = bySid(o.owner, s.t); } }
+      return (s.by = best);
+    };
+    const shotT = R.shots.map((s) => s.t);
+    function give(u, t, amount, size, slack) {
+      u.track.at(t, v);
+      const mine = u.look ? u.look.at(t) : { team: '' };
+      let best = null, bs = Infinity;
+      const offer = (q, score) => { if (q && q !== u && !mates(q.look.at(t), mine) && score < bs) { bs = score; best = q; } };
+      for (const q of R.players) {
+        for (let i = last(q.hits.t, t + 60); i >= 0 && q.hits.t[i] >= t - slack; i--) {
+          const reach = REACH[q.hits.weapon[i]] || 0;
+          if (!q.hits.hit[i] || !reach) continue;
+          q.track.at(q.hits.t[i], p);
+          const d = Math.hypot(v.x - p.x, v.y - p.y), a = off(Math.atan2(v.y - p.y, v.x - p.x), p.d);
+          if (d <= reach + size + 45 && (a <= HALF || d < size + BODY)) offer(q, a + Math.abs(t - q.hits.t[i]) / 200);
+        }
+      }
+      for (let i = last(shotT, t); i >= 0 && shotT[i] > t - 2500; i--) {
+        const s = R.shots[i], dx = v.x - s.x, dy = v.y - s.y, along = dx * Math.cos(s.dir) + dy * Math.sin(s.dir), side = Math.abs(dy * Math.cos(s.dir) - dx * Math.sin(s.dir));
+        if (along < -size || along > s.range + size || side > size + 35) continue;
+        if (Math.abs(along - s.speed * (t - s.t)) > size + s.speed * 130) continue;     // not there yet, or past
+        offer(shooter(s), 0.5 + side / 100);
+      }
+      if (u.look) for (const o of spikes) if (o.from <= t && o.to >= t - 60) { const d = Math.hypot(v.x - o.x, v.y - o.y) - o.scale - size; if (d < 30) offer(bySid(o.owner, t), 1 + Math.max(0, d) / 50); }
+      if (!best) return;
+      if (!dealt.has(best)) dealt.set(best, []);
+      dealt.get(best).push({ t, x: v.x, y: v.y, v: amount });
+    }
+    // was off screen in between: their health may have changed unseen
+    const watched = (u, a, b) => u.track.seenAt(a) && last(u.track.seen, a) === last(u.track.seen, b);
+    for (const u of R.players) for (let k = 1; k < u.hp.t.length; k++) {
+      const t = u.hp.t[k], drop = Math.round(u.hp.v[k - 1] - u.hp.v[k]);
+      if (drop > 0 && !u.spawns.includes(t) && (u.hp.v[k - 1] >= u.maxHp || u.me || watched(u, u.hp.t[k - 1], t - 1))) give(u, t, drop, u.scale, 130);
+    }
+    for (const b of R.animals) { const kind = R.kinds.get(b.type); for (let k = 1; k < b.hp.t.length; k++) { const drop = Math.round(b.hp.v[k - 1] - b.hp.v[k]); if (drop > 0 && watched(b, b.hp.t[k - 1], b.hp.t[k] - 1)) give(b, b.hp.t[k], drop, kind ? kind.scale : 70, 240); } }
+    return dealt;
+  }
+  function numbers(R, q) {
+    if (!q || q.me) return R.texts;
+    if (q.numbers) return q.numbers;
+    const list = (hitsOf(R).get(q) || []).slice(), at = { x: 0, y: 0, d: 0 };
+    for (let k = 1; k < q.hp.t.length; k++) {
+      const t = q.hp.t[k], up = Math.round(q.hp.v[k] - q.hp.v[k - 1]);
+      if (!(up > 0) || !(q.hp.v[k - 1] > 0) || q.spawns.includes(t) || !q.track.seenAt(t) || last(q.track.seen, q.hp.t[k - 1]) !== last(q.track.seen, t)) continue;
+      q.track.at(t, at); list.push({ t, x: at.x, y: at.y, v: -up });
+    }
+    return (q.numbers = list.sort((a, b) => a.t - b.t));
+  }
+
   // A file's bytes (already unpacked): [u32 json length][json padded to 4][u32 float count][floats] ...
   function parse(bytes) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -180,6 +253,6 @@
     out.set(new Uint8Array(floats.buffer, floats.byteOffset, floats.byteLength), 8 + j.length + pad);
     return out;
   }
-  const api = { OP, LEN, EACH, build, parse, pack, last, Track, Steps };
+  const api = { OP, LEN, EACH, build, parse, pack, last, numbers, Track, Steps };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ReplayEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

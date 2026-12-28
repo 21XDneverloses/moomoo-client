@@ -96,6 +96,7 @@ async function main() {
   const p = await v(`(() => { const q = R.players.find((x) => x.name === 'bob'), s = q.track.at(t, {}), k = base() * cam.z; return [(s.x - cam.x) * k + map.clientWidth / 2, (s.y - cam.y) * k + map.clientHeight / 2]; })()`).then((a) => a.map(Math.round));
   for (const type of ['mouseDown', 'mouseUp']) V.webContents.sendInputEvent({ type, x: p[0], y: p[1], button: 'left', clickCount: 1 });
   await sleep(700); ok(await v(`follow && follow.name`) === 'bob', 'clicking a player follows them'); await shot(V, 'viewer-follow');
+  const nums = await v(`ReplayEngine.numbers(R, follow).map((x) => x.v).join()`); ok(/^(?=.*-)/.test(nums), 'his healing shows as numbers: ' + nums); await v(`seek(ReplayEngine.numbers(R, follow).find((x) => x.v < 0).t + 120); 1`); await shot(V, 'viewer-his-numbers');
   const err = await v(`(() => { const s = follow.track.at(t, {}); return Math.hypot(s.x - cam.x, s.y - cam.y); })()`); ok(err < 2, 'the camera is on them');
   await v(`setFollow(R.players.find((q) => q.name === 'tim')); seek(1000); 1`); await sleep(500);
   ok(/off your screen/.test(await v(`$('follow').textContent`)) && !(await v(`$('jump').hidden`)), 'someone not on your screen: it says so, with a skip to when they are'); await shot(V, 'viewer-away');

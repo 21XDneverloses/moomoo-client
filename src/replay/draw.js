@@ -201,8 +201,10 @@
         }
         if (o.bars !== false) for (const [b, pos, kind] of beasts) bar(pos, kind.scale, b.hp.at(t), kind.health || 100, false);
       }
-      if (!o.noTexts) for (let i = E.last(textTimes, t); i >= 0; i--) {
-        const x = R.texts[i], age = t - x.t;
+      // the numbers of whoever you follow (yours otherwise)
+      const texts = o.noTexts ? [] : E.numbers(R, o.follow);
+      for (let i = last(texts, t); i >= 0; i--) {
+        const x = texts[i], age = t - x.t;
         if (age > 500 || k < 0.16) break;
         words(String(Math.round(Math.abs(x.v))), X(x.x), Y(x.y - 0.18 * age), Math.max(13, Math.min(60, 50 * k)), x.v >= 0 ? '#fff' : '#8ecc51');
       }
@@ -216,7 +218,7 @@
         g.globalAlpha = 1;
       }
     }
-    const textTimes = R.texts.map((x) => x.t);
+    const times = new Map(), last = (list, t) => { let ts = times.get(list); if (!ts) times.set(list, ts = list.map((x) => x.t)); return E.last(ts, t); };
     return { draw, toWorld: (x, y) => ({ x: (x - W / 2) / k + cx, y: (y - H / 2) / k + cy }),
       // the player under the pointer
       hit(x, y) { let best = null, bd = 1e9; for (const q of R.players) { if (!q.track.seenAt(T) || !(q.hp.at(T) > 0)) continue; q.track.at(T, p0); const d = Math.hypot(X(p0.x) - x, Y(p0.y) - y); if (d < Math.max(14, q.scale * 1.3 * k) && d < bd) { bd = d; best = q; } } return best; } };

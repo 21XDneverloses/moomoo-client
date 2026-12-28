@@ -91,6 +91,30 @@ const chunksOf = (list) => list.filter((m) => m.type === 'data').map((m) => ({ s
   ok(near(at(cow, 111 * 11).d, Math.PI / 2, 0.01), 'an animal faces the way it walks (the game sends its direction x100)');
   ok(R.animals.length === 1 && cow.track.t.length === 2, 'an animal standing still costs nothing');
 
+  // ---- another player's numbers (their healing, the damage they did) ----
+  {
+    set(false); out = []; run('config', { animals: [{ id: 0, src: 'cow_1', name: 'Cow', scale: 72, health: 500 }] }); set(true); clock += 100;
+    run('objects', [50, 2000, 2090, 0, 49, null, 6, 7]);                                                     // bob's spikes
+    for (const [id, sid, name, x, y] of [['a', 5, 'me', 1000, 1000], ['b', 7, 'bob', 1500, 1500], ['c', 8, 'zoe', 1600, 1500], ['d', 9, 'mate', 1580, 1560], ['e', 10, 'kim', 1900, 1500], ['f', 11, 'gil', 2000, 2010]]) run('spawn', [id, sid, name, x, y, 0, 100, 100, 35, 0], sid === 5);
+    run('move', [5, 1000, 1000, 0, 7, 1500, 1500, 0, 8, 1600, 1500, 3.14, 9, 1580, 1560, 0, 10, 1900, 1500, 3.14, 11, 2000, 2010, 0],
+      [...look(5, {}), ...look(7, { weapon: 4, team: 'AB' }), ...look(8, { weapon: 9 }), ...look(9, { team: 'AB' }), ...look(10, {}), ...look(11, {})], []);
+    const step = (ms = 400) => { clock += ms; run('move', [5, 1000, 1000, 0], [], []); };
+    step(); run('attack', 7, 1, 4); run('health', 8, 60); run('health', 9, 80);                            // hits zoe; the clan mate's loss is not his
+    step(); run('health', 7, 70);                                                                          // nobody did that
+    step(); run('health', 7, 90);                                                                          // he heals
+    step(); run('attack', 7, 0, 4); run('health', 8, 55);                                                  // a swing that hit nothing, poison
+    step(); run('attack', 7, 1, 4); run('health', 10, 50);                                                 // out of reach
+    step(); run('health', 11, 80);                                                                         // on his spikes
+    step(); run('projectile', 1530, 1500, 0, 1000, 1.6, 0, 1, 9); step(200); run('health', 10, 25);         // an arrow, but he holds a sword
+    step(); run('projectile', 1570, 1500, 3.14, 1000, 1.6, 0, 1, 10); step(60); run('health', 7, 65);       // zoe's arrow hits him
+    run('text', 1000, 1000, 11, 1); step(2500); say({ __mmc: 'cfg', key: 'replayOn', value: false });
+    const Q = E.build(chunksOf(out)), of = (name) => E.numbers(Q, Q.players.find((q) => q.name === name)).map((x) => x.v).join();
+    ok(of('bob') === '40,-20,20', 'following bob: his hit, his healing, his spikes, and nothing that isn\'t his (' + of('bob') + ')');
+    ok(of('zoe') === '25' && of('kim') === '' && of('mate') === '', 'an arrow counts for the one who shot it (' + of('zoe') + ')');
+    ok(E.numbers(Q, Q.me) === Q.texts && E.numbers(Q, null) === Q.texts && of('me') === '11', 'following yourself: your own numbers, as the game showed them');
+    out = [];
+  }
+
   // ---- switched on in the middle of a life; the server starts over ----
   set(false); out = []; join(); clock += 3000; set(true); ok(!out.length, 'switched on mid-match: waits for the next update');
   run('move', [5, 1010, 3000, 0], look(5, { weapon: 3 }), []); clock += 2500; run('move', [5, 1020, 3000, 0], [], []);
