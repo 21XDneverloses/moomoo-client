@@ -96,7 +96,7 @@
           for (let k = 0; k < count; k++, p += 7) {
             const sid = d[p]; let b = beast.get(sid);
             if (!b || b.type !== d[p + 1]) { if (b) b.track.hide(t); b = { sid, type: d[p + 1], track: new Track(), hp: new Steps(), state: new Steps() }; beast.set(sid, b); animals.push(b); }
-            b.track.add(t, d[p + 2], d[p + 3], d[p + 4]);
+            b.track.add(t, d[p + 2], d[p + 3], d[p + 4] / 100);      // the game sends an animal's direction x100 (a player's is as is)
             if (!b.hp.t.length || b.hp.v[b.hp.v.length - 1] !== d[p + 5]) b.hp.add(t, d[p + 5]);
             if (!b.state.t.length || b.state.v[b.state.v.length - 1] !== d[p + 6]) b.state.add(t, d[p + 6]);
           }
@@ -168,7 +168,7 @@
       i += jl + pad;
       const n = dv.getUint32(i, true); i += 4;
       if (i + n * 4 > u8.length) break;
-      out.push({ strings, data: new Float32Array(u8.slice(i, i + n * 4).buffer) });
+      out.push({ strings, data: new Float32Array(Uint8Array.prototype.slice.call(u8, i, i + n * 4).buffer)   /* a real copy, also of a Node Buffer */ });
       i += n * 4;
     }
     return out;
@@ -180,6 +180,6 @@
     out.set(new Uint8Array(floats.buffer, floats.byteOffset, floats.byteLength), 8 + j.length + pad);
     return out;
   }
-  const api = { OP, build, parse, pack, last, Track, Steps };
+  const api = { OP, LEN, EACH, build, parse, pack, last, Track, Steps };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ReplayEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

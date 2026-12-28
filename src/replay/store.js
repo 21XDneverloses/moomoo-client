@@ -1,14 +1,22 @@
 'use strict';
 // Match Replay's library on disk. No Electron in here.
-//   <root>/<id>.mmr    the recording: [u32 length][deflated piece] ... (engine.js parse() reads the unpacked pieces)
+//   <root>/<id>.mmr    the recording. While it runs: [u32 length][deflated piece] ...
+//                      Once finished it is rewritten much smaller (compact.js).
 //   <root>/<id>.json   what the list shows, and the markers
 // Pieces are added every 2 seconds, so a crash loses 2 seconds at most.
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { promisify } = require('util');
-const deflate = promisify(zlib.deflateRaw), inflate = promisify(zlib.inflateRaw);
+const { Worker } = require('worker_threads');
+const deflate = promisify(zlib.deflateRaw);
 const { pack } = require('./engine');
+
+// Reading and shrinking a file happens in a worker (compact.js), never on the client's own thread.
+const work = (job) => new Promise((res, rej) => {
+  const w = new Worker(path.join(__dirname, 'compact.js'), { workerData: { mmcReplay: true, ...job } });
+  w.once('message', res); w.once('error', rej); w.once('exit', (c) => rej(new Error('worker ended (' + c + ')')));
+});
 
 const ID = /^[a-z0-9]{8,24}$/;
 const COLORS = ['#f0c94b', '#5aa7ff', '#7ee559', '#ff6b6b', '#c58bff'];
@@ -29,6 +37,7 @@ function createStore(root, log = () => {}) {
     fs.mkdirSync(root, { recursive: true });
     list = [];
     for (const f of fs.readdirSync(root)) {
+      if (f.endsWith('.mmr.tmp')) { fs.rmSync(path.join(root, f), { force: true }); continue; }
       const m = /^([a-z0-9]{8,24})\.json$/.exec(f);
       if (!m) continue;
       try {
@@ -39,6 +48,7 @@ function createStore(root, log = () => {}) {
           marks: (Array.isArray(j.marks) ? j.marks : []).slice(0, MAX_MARKS).map(cleanMark) };
         list.push(r);
         if (j.live) save(r);
+        if (!small(file(r.id, '.mmr'))) shrink(r);          // closed before it was made small
       } catch (e) { log('replay ' + m[1] + ' unreadable: ' + e.message); }
     }
     return list;
@@ -47,6 +57,8 @@ function createStore(root, log = () => {}) {
     const text = JSON.stringify({ version: 1, ...r, live: isLive ? true : undefined }), p = file(r.id, '.json');
     return queue(async () => { await fs.promises.writeFile(p + '.tmp', text); await fs.promises.rename(p + '.tmp', p); });
   }
+  const small = (p) => { const b = Buffer.alloc(4), f = fs.openSync(p, 'r'); try { fs.readSync(f, b, 0, 4, 0); } finally { fs.closeSync(f); } return b.toString('latin1') === 'MMR2'; };
+  const shrink = (r) => queue(async () => { r.bytes = (await work({ compact: file(r.id, '.mmr') })).bytes; }).catch(() => {});   // on failure the first file stays
   const get = (id) => (ID.test(id) ? load().find((r) => r.id === id) || null : null);
 
   return {
@@ -93,20 +105,13 @@ function createStore(root, log = () => {}) {
       await chain;
       if (!r.bytes || (r.durMs < minMs && !r.marks.length && !r.kills)) { await queue(async () => { for (const e of ['.mmr', '.json']) await fs.promises.rm(file(id, e), { force: true }); }); return null; }
       load(); if (!get(id)) list.push(r);
-      await save(r);
+      await save(r); await shrink(r);
       return r;
     },
     async read(id) {
       const r = get(id);
       if (!r) return null;
-      const all = await fs.promises.readFile(file(id, '.mmr')), out = [];
-      for (let i = 0; i + 4 <= all.length;) {
-        const n = all.readUInt32LE(i); i += 4;
-        if (i + n > all.length) break;                  // cut off by a crash: everything before it is fine
-        try { out.push(await inflate(all.subarray(i, i + n), { maxOutputLength: 32 << 20 })); } catch { break; }
-        i += n;
-      }
-      return Buffer.concat(out);
+      return Buffer.from((await work({ read: file(id, '.mmr') })).data);
     },
     async change(id, x) {
       const r = get(id);

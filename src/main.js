@@ -405,7 +405,7 @@ const DEFAULTS = {
   // 1.0.67: Match Replay (replay/, live): records each match as data and plays it back in its own window
   replayOn: false,
   replayMarkKey: 'F7',      // drops a marker while you play
-  replayDiskMB: 500,        // oldest deleted first; kept replays don't count
+  replayDiskMB: 100,        // oldest deleted first; kept replays don't count
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };

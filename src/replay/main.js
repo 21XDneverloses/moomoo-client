@@ -16,7 +16,7 @@ module.exports = function setup(d) {
   const changed = () => { const w = launcherWin(); if (alive(w)) w.webContents.send('mmc:rp-changed'); };
   const toast = (text, bad) => { const w = gameWin(); if (alive(w)) w.webContents.send('mmc:rp-toast', text, !!bad); };
   const server = () => { try { return new URL(gameWin().webContents.getURL()).searchParams.get('server') || ''; } catch { return ''; } };
-  const limit = () => Math.max(10, Number(cfg().replayDiskMB) || 500) * 1e6;
+  const limit = () => Math.max(10, Number(cfg().replayDiskMB) || 100) * 1e6;
 
   async function finish(id, t) {
     const r = await store.end(id, t, MIN_MS);

@@ -31,7 +31,7 @@ window.play = () => {
   timer = setInterval(() => {
     i++; const a = me(), b = bob(), c = zoe(), d = tim(), alive = i < 95;
     run('move', [5, ...a, ang(a, b), ...(alive ? [7, ...b, ang(b, a)] : []), 9, ...c, 0, ...(i > 40 && i < 70 ? [11, ...d, -1.57] : [])], i === 1 ? looks : [], [...(i === 95 ? [7] : []), ...(i === 70 ? [11] : [])]);
-    run('animals', [50, 0, 4700 + i * 2, 6900, 0, 500, null, 0, 51, 3, 5900 - i * 3, 5700, 3.1, 1500 - i * 5, null, 0], []);
+    run('animals', [50, 0, 4700 + i * 2, 6900, 0, 500, null, 0, 51, 3, 5900 - i * 3, 5700, 314, 1500 - i * 5, null, 0], []);
     if (i % 5 === 0) run('attack', 5, 1, 4); if (i % 7 === 0) run('attack', 7, 0, 5);
     if (i % 5 === 0 && alive) { run('text', b[0], b[1], 40, 1); run('health', 7, Math.max(10, 100 - (i % 25) * 4)); }
     if (i % 12 === 0) run('projectile', ...c, 0.3, 1400, 3.6, 5, 1, i);

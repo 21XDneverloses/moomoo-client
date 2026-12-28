@@ -43,7 +43,7 @@ const chunksOf = (list) => list.filter((m) => m.type === 'data').map((m) => ({ s
   for (let i = 1; i <= 40; i++) {
     clock += 111;
     run('move', i <= 20 ? [5, 1000 + i * 10, 3000, 0.1 * i, 7, 1500 - i * 5, 3000, 3] : [5, 1200 + (i - 20) * 10, 3000, 0], [], []);
-    run('animals', [30, 0, 2000, 3000 + (i > 10 ? 50 : 0), 0, 500, null, 0], []);
+    run('animals', [30, 0, 2000, 3000 + (i > 10 ? 50 : 0), 157, 500, null, 0], []);
   }
   run('projectile', 1200, 3000, 0, 1000, 1.6, 0, 1, 9); run('objects', [3, 1300, 3000, 0, 45, null, 10, 5]); run('objects', [2, 900, 3000, 0.5, 50, null, 3, 5]);
   clock += 111; run('killObject', 2); run('attack', 5, 1, 4);
@@ -67,7 +67,7 @@ const chunksOf = (list) => list.filter((m) => m.type === 'data').map((m) => ({ s
   const meta = await S.end(id, out[out.length - 1].t, 10000);
   ok(meta && meta.kills === 1 && meta.died && meta.marks.length === 1 && meta.marks[0].text === 'Marker 1', 'list entry: kills, death, marker');
   const R = E.build(E.parse(new Uint8Array(await S.read(id))));
-  const mem = E.build(chunksOf(out));
+  const mem = E.build(chunksOf(out)), first = out;
   ok(!R.damaged && R.duration === mem.duration && R.objects.length === mem.objects.length && R.players.length === mem.players.length, 'the file reads back the same as what was recorded');
 
   // ---- playing it back ----
@@ -88,6 +88,7 @@ const chunksOf = (list) => list.filter((m) => m.type === 'data').map((m) => ({ s
   ok(wall.length === 1 && near(wall[0].to, 41 * 111, 2) && mill.from > 0 && mill.to <= R.duration, 'buildings appear and go when they did; one sent twice is one');
   ok(R.shots.length === 1 && near(R.shots[0].ms, 625, 1) && R.texts[0].v === 60 && R.kinds.get(0).src === 'cow_1', 'shots, damage numbers, animal kinds');
   const cow = R.animals[0];
+  ok(near(at(cow, 111 * 11).d, Math.PI / 2, 0.01), 'an animal faces the way it walks (the game sends its direction x100)');
   ok(R.animals.length === 1 && cow.track.t.length === 2, 'an animal standing still costs nothing');
 
   // ---- switched on in the middle of a life; the server starts over ----
@@ -107,10 +108,17 @@ const chunksOf = (list) => list.filter((m) => m.type === 'data').map((m) => ({ s
   for (const m of out) if (m.type === 'data') S2.add(id2, m.strings, m.buf, m.t);
   const big = await S2.end(id2, 1, 0), t1 = Date.now(), RB = E.build(E.parse(new Uint8Array(await S2.read(id2)))), built = Date.now() - t1;
   console.log(`     1 hour, 13 moving players: ${(big.bytes / 1e6).toFixed(1)} MB on disk, ${us.toFixed(1)} us per server update (9 a second), opens in ${built} ms`);
-  ok(us < 200 && big.bytes < 60e6 && near(RB.duration, N * 111, 200), 'light to record');
+  ok(us < 200 && big.bytes < 1.5e6 && near(RB.duration, N * 111, 200), 'light to record');
 
   // ---- library ----
-  const cut = path.join(dir, id + '.mmr'), all = fs.readFileSync(cut);
+  const cut = path.join(dir, id + '.mmr');
+  // as it is on disk while a match runs: 2-second pieces
+  const S4 = createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'rp4-')));
+  S4.start('livematch1', { title: 'x' }); for (const c of chunksOf(first)) S4.add('livematch1', c.strings, c.data.buffer, 5); await S4.idle();
+  const small = fs.readFileSync(cut), all = fs.readFileSync(path.join(S4.root, 'livematch1.mmr'));
+  ok(small.subarray(0, 4).toString() === 'MMR2' && small.length < all.length, `a finished replay is rewritten smaller (${all.length} -> ${small.length} bytes)`);
+  const again = E.build(E.parse(new Uint8Array(await S.read(id))));
+  ok(JSON.stringify(again.objects) === JSON.stringify(mem.objects) && again.players.every((q, k) => q.track.x.every((v, i) => near(v, mem.players[k].track.x[i], 0.51)) && q.track.d.every((v, i) => near(v, mem.players[k].track.d[i], 0.0051)) && JSON.stringify(q.look) === JSON.stringify(mem.players[k].look) && JSON.stringify(q.hp) === JSON.stringify(mem.players[k].hp)), 'and nothing is lost: buildings, places, directions, gear, health');
   fs.writeFileSync(cut, all.subarray(0, all.length - 7));
   const half = E.build(E.parse(new Uint8Array(await S.read(id))));
   ok(half.me && half.duration > 0, 'a file cut off by a crash still plays up to there'); fs.writeFileSync(cut, all);
