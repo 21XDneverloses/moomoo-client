@@ -219,7 +219,8 @@
     // was off screen in between: their health may have changed unseen
     const watched = (u, a, b) => u.track.seenAt(a) && last(u.track.seen, a) === last(u.track.seen, b);
     for (const u of R.players) for (let k = 1; k < u.hp.t.length; k++) {
-      const t = u.hp.t[k], drop = Math.round(u.hp.v[k - 1] - u.hp.v[k]);
+      const t = u.hp.t[k], drop = Math.round(Math.max(0, u.hp.v[k - 1]) - Math.max(0, u.hp.v[k]));      // (your death is 0, then the server's own number below 0)
+     
       if (drop > 0 && !u.spawns.includes(t) && (u.hp.v[k - 1] >= u.maxHp || u.me || watched(u, u.hp.t[k - 1], t - 1))) give(u, t, drop, u.scale, 130, u.hp.v[k]);
     }
     for (const b of R.animals) { const kind = R.kinds.get(b.type); for (let k = 1; k < b.hp.t.length; k++) { const drop = Math.round(b.hp.v[k - 1] - b.hp.v[k]); if (drop > 0 && watched(b, b.hp.t[k - 1], b.hp.t[k] - 1)) give(b, b.hp.t[k], drop, kind ? kind.scale : 70, 240, b.hp.v[k]); } }
