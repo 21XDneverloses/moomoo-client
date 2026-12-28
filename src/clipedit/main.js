@@ -39,14 +39,14 @@ module.exports = function setup(d) {
     if (!c.match) return null;
     try { return Buffer.from((await work({ read: lib.dataOf(l, c.id) })).data); } catch (e) { log('clip editor match data: ' + e.message); return null; }
   }
-  const stageLoad = (data, settings) => ({ data, sets: textures() || {}, cfg: { ...cfg(), ...settings } });
+  const stageLoad = (data, settings, c) => ({ from: c.match.fromMs, to: c.match.toMs, data, sets: textures() || {}, cfg: { ...cfg(), ...settings } });
 
   // ---- the finished video ----
   const hidden = (more, partition) => new BrowserWindow({ show: false, width: 200, height: 100, skipTaskbar: true, focusable: false, title: 'Killclipper', ...more,
     webPreferences: { session: session.fromPartition(partition), backgroundThrottling: false, nodeIntegration: true, contextIsolation: false, sandbox: false, spellcheck: false, ...(more && more.webPreferences) } });
 
   // A window nobody sees that draws the match again. -> { frame(ms) -> { data, width, height }, close() }
-  async function camera(data, settings, from, to, view, W, H) {
+  async function camera(c, data, settings, from, to, view, W, H) {
     // No window can be larger than the screen, so it is a small one with 2 to 4 pixels to each of its points.
     let k = 1; while (k < 4 && (W / k > 1000 || H / k > 600)) k++;
     const w = hidden({ width: Math.ceil(W / k), height: Math.ceil((H + STRIP) / k), useContentSize: true, frame: false, webPreferences: { offscreen: { deviceScaleFactor: k } } }, 'clip-editor-shoot');
@@ -72,7 +72,7 @@ module.exports = function setup(d) {
       await w.loadFile(path.join(__dirname, 'shoot.html')); await ready;
       wc.setZoomFactor(Math.max(0.25, W / view.w / k));
       await new Promise((r) => setTimeout(r, 150));        // (the page lays itself out at the new size)
-      const loaded = heard('loaded'); wc.send('ce:load', { strip: STRIP, w: W, h: H, stage: stageLoad(data, settings) }); await loaded;
+      const loaded = heard('loaded'); wc.send('ce:load', { strip: STRIP, w: W, h: H, stage: stageLoad(data, settings, c) }); await loaded;
       const times = []; for (let t = from; t < to + 500; t += 500) times.push(Math.min(t, to));
       const warm = heard('warm', 60000); wc.send('ce:warm', times.slice(0, 200)); await warm;
     } catch (e) { close(); throw e; }
@@ -102,7 +102,7 @@ module.exports = function setup(d) {
         const data = await matchOf(l, c); if (!data) return { error: 'This clip has no match data, so its mods can\'t be changed.' };
         const used = edit.pieces;
         const view = await viewOf(data, c);
-        cam = await camera(data, ED.settingsOf(edit.mods, cfg()), Math.max(0, c.match.fromMs + Math.min(...used.map((p) => p.from))), Math.max(0, c.match.fromMs + Math.max(...used.map((p) => p.to))), view, W, H);
+        cam = await camera(c, data, ED.settingsOf(edit.mods, cfg()), Math.max(0, c.match.fromMs + Math.min(...used.map((p) => p.from))), Math.max(0, c.match.fromMs + Math.max(...used.map((p) => p.to))), view, W, H);
       }
       if (job.cancelled) return { cancelled: true };
       const fps = edit.redraw ? REDRAW_FPS : Math.min(VIDEO_FPS, Math.max(15, Math.round(c.fps) || 60));
@@ -151,7 +151,7 @@ module.exports = function setup(d) {
         const at = clip(); if (!at) return { error: 'That clip is gone.' };
         const { l, c } = at, data = await matchOf(l, c);
         win.setTitle(c.title + ' · Clip Editor');
-        return { clip: { id: c.id, title: c.title, durMs: c.durMs, w: c.w, h: c.h, fps: c.fps, atMs: c.atMs, match: data ? c.match : null, view: data ? await viewOf(data, c) : null }, url: urlOf(l, c.id), mods: ED.modsOf(cfg()), cfg: cfg(), stage: data ? stageLoad(data, {}) : null, theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent } };
+        return { clip: { id: c.id, title: c.title, durMs: c.durMs, w: c.w, h: c.h, fps: c.fps, atMs: c.atMs, match: data ? c.match : null, view: data ? await viewOf(data, c) : null }, url: urlOf(l, c.id), mods: ED.modsOf(cfg()), cfg: cfg(), stage: data ? stageLoad(data, {}, c) : null, theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent } };
       }
       if (action === 'export') return await save(e, x);
       if (action === 'cancel') { if (job) job.cancel(); return { ok: true }; }

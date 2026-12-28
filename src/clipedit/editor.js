@@ -23,13 +23,22 @@ function fit() {
   if (info.view) { stage.style.width = info.view.w + 'px'; stage.style.height = info.view.h + 'px'; stage.style.transform = `scale(${w / info.view.w},${h / info.view.h})`; }
   show();
 }
+// One picture at a time: the next is asked for when the last one is drawn, always for the newest moment.
+let asked = 0, wish = -1;
+function ask(ms) {
+  const now = performance.now();
+  if (asked && now - asked < 2000) { wish = ms; return; }
+  asked = now; wish = -1;
+  const zoom = Math.max(1, ED.locate(edit, T).piece.zoom), px = Math.min(devicePixelRatio, Math.round(shot.clientWidth * zoom * devicePixelRatio / info.view.w * 20) / 20);
+  stage.contentWindow.postMessage({ t: ms, px }, '*');
+}
 const matchMs = (src) => Math.max(0, info.match.fromMs + src);
 function show() {
   if (!edit) return;
   const L = ED.locate(edit, T), c = ED.crop(L.piece), W = shot.clientWidth, H = shot.clientHeight;
   $('view').style.transform = `scale(${1 / c.w}) translate(${-c.x * W}px,${-c.y * H}px)`;
   shot.classList.toggle('pan', L.piece.zoom > 1);
-  if (edit.redraw) { if (stageState === 'loaded') stage.contentWindow.postMessage({ t: matchMs(L.src) }, '*'); }
+  if (edit.redraw) { if (stageState === 'loaded') ask(matchMs(L.src)); }
   else if (!playing) seek(L.src);
   const g = $('words').getContext('2d'); g.clearRect(0, 0, g.canvas.width, g.canvas.height);
   ED.drawTexts(g, edit, T, g.canvas.width, g.canvas.height);
@@ -76,7 +85,8 @@ function sendMods() { if (stageState === 'loaded') { stage.contentWindow.postMes
 window.addEventListener('message', (e) => {
   if (e.source !== stage.contentWindow || !e.data) return;
   if (e.data.stage === 'ready') { stageState = 'ready'; stage.contentWindow.postMessage({ load: { ...stageData, cfg: { ...stageData.cfg, ...ED.settingsOf(edit.mods, cfg) } } }, '*'); }
-  else if (e.data.stage === 'loaded') { stageState = 'loaded'; paint(); }
+  else if (e.data.stage === 'drawn') { asked = 0; if (wish >= 0 && edit && edit.redraw) ask(wish); }
+  else if (e.data.stage === 'loaded') { asked = 0; wish = -1; stageState = 'loaded'; paint(); }
 });
 function useStage() { if (edit.redraw && !stageState && stageData) { stageState = 'opening'; stage.src = 'stage.html'; } }
 $('source').onclick = (e) => { const v = e.target.dataset.v; if (!v || !edit) return; stop(); change(() => { edit.redraw = v === 'redraw' && !!stageData; }); };

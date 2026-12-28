@@ -532,6 +532,7 @@ module.exports = function gameDataPage(initial) {
     // estimate gets wrong from one real match.
     const RES_SHORT = { food: 'F', wood: 'W', stone: 'S', points: 'G' };
     function xpLog(line) {
+      if (cfg.clipStage) return;
       try { if (typeof window.postMessage === 'function') window.postMessage({ __mmc: 'diag', line: 'wxp ' + line }, '*'); } catch { /* never break the game */ }
     }
     function addXp(weapon, amount, res, why) {
@@ -659,7 +660,7 @@ module.exports = function gameDataPage(initial) {
       const dt = Math.min(100, Math.max(0, now - lastFrame)); lastFrame = now;
       attachCanvas(); attachLabels();
       updateViewport();
-      if (player && camera) {
+      if (player && camera && !cfg.clipStage) {      // (the clip editor puts the camera where it was)
         const blend = Math.min(1, 0.01 * dt); camera.x += (player.x - camera.x) * blend; camera.y += (player.y - camera.y) * blend;
         if (player.alive && cameraLocked()) { camera.x = player.x; camera.y = player.y; }
       }
