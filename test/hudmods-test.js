@@ -441,6 +441,16 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
     const blk = { sid: 952, active: true, x: 1500 + 320, y: spotY, scale: 45, id: 21, isItem: true, colDiv: 0.7, blocker: 300, owner: { sid: OTHER } };
     pc = placeGl([blk]);
     ok(pc.some((c) => c[3] === 49 && red(c)) && pc.some((c) => c[3] === 300 && red(c)), 'blocker 320 away: blocked by its 300 radius');
+    // drawn where you are drawn (smooth, every frame); yes / no from where the server has you
+    {
+      const w2 = { sid: 953, active: true, x: 1500, y: spotY + 120, scale: 50, id: 3, isItem: true, colDiv: 1, owner: { sid: OTHER } };
+      gMe.x2 = 1500; gMe.y2 = 1700 + 30;   // the server has you 30 further down: the spot is 90 from the wall there
+      pc = placeGl([w2]);
+      ok(pc.some((c) => c[3] === 49 && Math.abs(c[2] - (spotY - 1500)) < 0.01 && red(c)), 'held circle drawn at your drawn spot (moves every frame), red from the server\'s spot (90 < 99)');
+      gMe.y2 = 1700 - 30; pc = placeGl([w2]);
+      ok(pc.some((c) => c[3] === 49 && Math.abs(c[2] - (spotY - 1500)) < 0.01 && green(c)), 'server spot 150 from the wall: green, still drawn at your drawn spot');
+      delete gMe.x2; delete gMe.y2;
+    }
     const riverMe = { ...gMe, y: 7200 - 100 };
     gl.calls = []; window.__mmcWorldDraw(gl, 1000, 7000, [riverMe], [], {});
     ok(gl.calls.some((c) => c[0] === 'circle' && c[3] === 49 && red(c)), 'in the river: blocked');
@@ -453,9 +463,9 @@ const update = (sid, x, y, weapon, variant = 0, team = null, skin = 0) => run(H.
     ok(!pc.some((c) => c[3] === Math.round(50 * 0.95)), 'ownership Dot: no ring');
     send('ownStyle', 'both'); pc = placeGl([w1]);
     const rim = (list) => list.filter((c) => c[3] > 48 && c[3] <= 51 && /^rgba\(0,0,0/.test(c[6])).length;
-    ok(pc.some((c) => c[3] === 10 && c[4] === true) && pc.some((c) => c[3] === Math.round(50 * 0.95)) && rim(pc) === 1, 'ownership Both: dot + ring, with a thin dark rim just outside the ring');
+    ok(pc.some((c) => c[3] === 10 && c[4] === true && c[5] === true) && pc.some((c) => c[3] === Math.round(50 * 0.95)) && rim(pc) === 0, 'ownership Both: dot (with its dark edge in the same call) + ring, no extra rim circle');
     send('ownOutline', false); pc = placeGl([w1]);
-    ok(pc.some((c) => c[3] === Math.round(50 * 0.95)) && rim(pc) === 0, 'Dark Outline off: no rim');
+    ok(pc.some((c) => c[3] === 10 && c[4] === true && c[5] === false), 'Dark Outline off: the dot has no edge');
     send('ownRings', false); send('ownStyle', 'ring'); send('ownOutline', true);
   }
   gMe.buildIndex = 10; gMe.lockDir = true;

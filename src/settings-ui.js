@@ -995,7 +995,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Opacity', '', slider('ownOpacity', 5, 100, 5, (v) => v + '%')),
         row('Style', 'Ring around the building, a dot in its middle, or both.', choice('ownStyle', [['ring', 'Ring'], ['dot', 'Dot'], ['both', 'Both']])),
         row('Dot Size', 'Only with Dot or Both.', slider('ownDotSize', 3, 30, 1, (v) => v)),
-        row('Dark Outline', 'A thin dark edge around rings and dots so they stand out on grass, snow and sand.', toggle('ownOutline')),
+        row('Dark Outline', 'A thin dark edge around the dots so they stand out on grass, snow and sand.', toggle('ownOutline')),
         row('Thickness', '100% = the normal ring.', slider('ownWidth', 30, 400, 10, (v) => v + '%'))] },
     { id: 'hitboxes', name: 'Hitboxes', icon: 'aim', cats: ['visual', 'combat'], desc: 'Collision circles for players, buildings, resources and animals.',
       key: 'hitboxes',

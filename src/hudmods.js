@@ -316,10 +316,14 @@ module.exports = function hudModsPage(initial) {
     // Q (lock direction) freezes the aim, so the preview freezes too
     if (!p.lockDir || heldDir == null) heldDir = aimDir != null ? aimDir : (p.dir || 0);
     const d = (p.scale || PLAYER_R) + ITEM_SIZE[id] + (ITEM_PLACE[id] != null ? ITEM_PLACE[id] : -5);
-    // from where the server has you (x2 / y2, the newest update), not the
-    // smoothed spot you are drawn at: that is where the server places it
+    // Drawn from where the game draws you (smooth, like your health bar), so
+    // it moves with you every frame. The yes / no is worked out from where
+    // the server has you (x2 / y2, its newest update, ~9 a second): that is
+    // where the server places it. 1.0.59 drew it there too, so the circle
+    // only moved ~9 times a second and looked laggy.
+    const cx = Math.cos(heldDir) * d, cy = Math.sin(heldDir) * d;
     const ox = Number.isFinite(p.x2) ? p.x2 : p.x, oy = Number.isFinite(p.y2) ? p.y2 : p.y;
-    return { id, x: ox + d * Math.cos(heldDir), y: oy + d * Math.sin(heldDir), r: ITEM_SIZE[id] * (COLDIV[id] || 1), s: ITEM_SIZE[id] };
+    return { id, x: p.x + cx, y: p.y + cy, sx: ox + cx, sy: oy + cy, r: ITEM_SIZE[id] * (COLDIV[id] || 1), s: ITEM_SIZE[id] };
   }
   // Placement (1.0.59), the game's own check (checkItemLocation): a held item
   // of size s can't go where any active object's centre is closer than
@@ -360,7 +364,8 @@ module.exports = function hudModsPage(initial) {
   // and dashes / partial arcs are short lines.
   const isGameRenderer = (ctx) => typeof ctx.circle === 'function' && typeof ctx.line === 'function' && typeof ctx.stroke !== 'function';
   function glArc(ctx, x, y, r, a0, a1, dashed) {
-    const n = Math.max(8, Math.min(96, Math.round(Math.abs(a1 - a0) * r / (dashed ? 7 : 5))));
+    // few segments: each is one draw call of the game's renderer, every frame
+    const n = Math.max(8, Math.min(dashed ? 24 : 32, Math.round(Math.abs(a1 - a0) * r / (dashed ? 9 : 6))));
     let px = x + Math.cos(a0) * r, py = y + Math.sin(a0) * r;
     for (let i = 1; i <= n; i++) {
       const a = a0 + (a1 - a0) * i / n, nx = x + Math.cos(a) * r, ny = y + Math.sin(a) * r;
@@ -440,10 +445,12 @@ module.exports = function hudModsPage(initial) {
       }
     }
     const placing = !!(held && cfg.hbPlace !== false);
-    let blocked = placing && held.id !== 18 && inRiver(held.y);
+    let blocked = placing && held.id !== 18 && inRiver(held.sy);
     // 1 px safety: the game rounds your aim and position before the server
     // checks, so a spot with under 1 px to spare can go either way: red
-    const blocks = (o, ps) => { const dx = o.x - held.x, dy = o.y - held.y, r = held.s + ps + 1; return dx * dx + dy * dy < r * r; };
+    // close enough to matter for this spot (blocking, or nearly)
+    const nearHeld = (o, ps) => { const dx = o.x - held.sx, dy = o.y - held.sy, r = held.s + ps + 90; return dx * dx + dy * dy < r * r; };
+    const blocks = (o, ps) => { const dx = o.x - held.sx, dy = o.y - held.sy, r = held.s + ps + 1; return dx * dx + dy * dy < r * r; };
     if (rings || hbBuild || hbRes || tDots || placing) {
       for (const o of src.objects) {
         if (src.live && !o.active) continue;
@@ -459,10 +466,10 @@ module.exports = function hudModsPage(initial) {
               if (dotOn) dots.push(wx * K + AX, wy * K + AY, dotR * K, ownCol[cat], 'own');
             }
           }
-          if (placing) {
-            // while you hold a structure: every building at its placement size,
-            // the ones in the way of the held one in red
-            const ps = objPlace(o);
+          const ps = placing ? objPlace(o) : 0;
+          if (placing && nearHeld(o, ps)) {
+            // while you hold a structure: the buildings around the spot at
+            // their placement size, the ones in the way in red
             if (blocks(o, ps)) { blocked = true; arcTo('hbBlock', o.x, o.y, ps); }
             else if (hbBuild) arcTo('hbBuild', o.x, o.y, ps);
           } else if (hbBuild && !NO_BODY[o.id]) {
@@ -473,7 +480,7 @@ module.exports = function hudModsPage(initial) {
             const d = src.live ? G.objects.get(o.sid) : o;
             if (d && d.shotAt && now - d.shotAt < TURRET_RATE) turretArcs.push(o.x, o.y, (now - d.shotAt) / TURRET_RATE, o.scale);
           }
-        } else if (placing) {
+        } else if (placing && nearHeld(o, objPlace(o))) {
           const ps = objPlace(o);
           if (blocks(o, ps)) { blocked = true; arcTo('hbBlock', o.x, o.y, ps); }
           else if (hbRes) arcTo('hbRes', o.x, o.y, ps);
@@ -568,9 +575,11 @@ module.exports = function hudModsPage(initial) {
     for (const [k, color, alpha, lw] of strokes) {
       if (!used[k]) continue;
       const w = Math.max(1, lw * K);
-      // a thin dark rim just outside the ownership rings and the placement
-      // circles, so they read on grass, snow and sand alike
-      const edge = ((k === 'self' || k === 'tribe' || k === 'enemy') && ownOutline) || k === 'hbOk' || k === 'hbNo' || k === 'hbBlock';
+      // a thin dark rim just outside the placement circles, so they read on
+      // grass, snow and sand alike (only a few circles; ownership rings get
+      // none: one more circle per building every frame was too costly, the
+      // dots carry their dark edge in the same call)
+      const edge = k === 'hbOk' || k === 'hbNo' || k === 'hbBlock';
       if (edge) {
         ctx.strokeStyle = 'rgba(0,0,0,' + (alpha * 0.6).toFixed(3) + ')';
         ctx.lineWidth = Math.max(1, 1.5 * K);
