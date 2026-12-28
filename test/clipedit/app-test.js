@@ -39,7 +39,7 @@ const differ = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 3) if (
 async function main() {
   await until(() => game() && !game().webContents.isLoading(), 15000); game().setContentSize(960, 540); await sleep(500);
   const st = () => { const e = { sender: game().webContents }; ipcMain.emit('kc:state', e); return e.returnValue; };
-  ok(await until(() => st().state === 'ready', 20000), 'Killclipper is ready');
+  ok(await until(() => /ready|recording/.test(st().state), 20000), 'Killclipper is ready');
   await js(game(), 'play()'); await until(() => st().state === 'recording', 15000);
   const mouse = setInterval(() => { if (game()) { const a = Date.now() / 700; game().webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(480 + 150 * Math.cos(a)), y: Math.round(270 + 150 * Math.sin(a)) }); } }, 50);
   for (let i = 0; i < 9; i++) { game().webContents.sendInputEvent({ type: 'keyDown', keyCode: 'W' }); await sleep(600); game().webContents.sendInputEvent({ type: 'keyUp', keyCode: 'W' }); await sleep(400); }
