@@ -837,7 +837,7 @@ module.exports = function hudModsPage(initial) {
       for (const o of G.objects.values()) if (o.x > minX - 200 && o.x < maxX + 200 && o.y > minY - 200 && o.y < maxY + 200) near.push(o);
     }
     worldDrawn = paintWorld(wctx, G, {
-      live: false, objects: near, players: G.players.values(), animals: G.animals.values(),
+      live: false, objects: near, players: [...G.players.values()], animals: [...G.animals.values()],   // (looped over more than once)
       out: (x, y) => x < minX || x > maxX || y < minY || y > maxY,
     }, now) || worldDrawn;
   }

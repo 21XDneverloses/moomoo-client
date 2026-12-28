@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://moomoo.io">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hammersmith+One&display=swap">
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1013; }
+#gameCanvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+*, *::before, *::after { transition: none !important; animation: none !important; }
+</style>
+<title>Clip</title>
+</head>
+<body class="hud">
+<canvas id="gameCanvas"></canvas>
+<input type="checkbox" id="cameraLock" hidden>
+<script src="clock.js"></script>
+<script src="../hud.js"></script><script src="keep.js" data-name="hud"></script>
+<script src="../keystrokes.js"></script><script src="keep.js" data-name="keystrokes"></script>
+<script src="../gamedata.js"></script><script src="keep.js" data-name="gamedata"></script>
+<script src="../hudmods.js"></script><script src="keep.js" data-name="hudmods"></script>
+<script src="nomodule.js"></script>
+<script src="../replay/engine.js"></script>
+<script src="../replay/draw.js"></script>
+<script src="stage.js"></script>
+</body>
+</html>

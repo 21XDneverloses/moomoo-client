@@ -3,8 +3,8 @@
 // at any moment. Everything becomes a track over time, so jumping anywhere costs
 // the same as playing. No drawing in here; runs in the viewer page and in Node.
 (function (root) {
-  const OP = { PLAYER: 1, MOVES: 2, LOOK: 3, GONE: 4, HP: 5, ATTACK: 6, ANIMALS: 7, AGONE: 8, SHOT: 9, OBJ: 10, OBJDEL: 11, OBJOWNER: 12, TEXT: 13, KILLS: 14, DEATH: 15, LEFT: 16, KIND: 17, TURRET: 18 };
-  const LEN = { 1: 10, 3: 10, 5: 2, 6: 3, 9: 7, 11: 1, 12: 1, 13: 3, 14: 1, 15: 0, 16: 1, 17: 7, 18: 2 };   // values after [op, t]
+  const OP = { PLAYER: 1, MOVES: 2, LOOK: 3, GONE: 4, HP: 5, ATTACK: 6, ANIMALS: 7, AGONE: 8, SHOT: 9, OBJ: 10, OBJDEL: 11, OBJOWNER: 12, TEXT: 13, KILLS: 14, DEATH: 15, LEFT: 16, KIND: 17, TURRET: 18, VALUE: 19, RAW: 20, KEY: 21, MOUSE: 22, WHEEL: 23, FPS: 24, VIEW: 25 };
+  const LEN = { 1: 10, 3: 10, 5: 2, 6: 3, 9: 7, 11: 1, 12: 1, 13: 3, 14: 1, 15: 0, 16: 1, 17: 7, 18: 2, 19: 2, 20: 1, 21: 2, 22: 2, 23: 1, 24: 1, 25: 2 };   // values after [op, t]
   const EACH = { 2: 4, 4: 1, 7: 7, 8: 1, 10: 8 };                                                     // values per entry, after [op, t, count]
   const TICK = 111;           // the server's update (9 a second)
 

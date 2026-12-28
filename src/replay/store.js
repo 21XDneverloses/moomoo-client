@@ -78,7 +78,7 @@ function createStore(root, log = () => {}) {
       if (!r || r.id !== id || !(buf instanceof ArrayBuffer || ArrayBuffer.isView(buf)) || buf.byteLength > MAX_PIECE || buf.byteLength % 4) return false;
       const ab = buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
       r.durMs = Math.max(r.durMs, num(t));
-      const raw = pack((Array.isArray(strings) ? strings : []).slice(0, 5000).map((s) => clean(s, 60)), new Float32Array(ab));
+      const raw = pack((Array.isArray(strings) ? strings : []).slice(0, 5000).map((s) => clean(s, 4000)), new Float32Array(ab));
       queue(async () => {
         const z = await deflate(raw), h = Buffer.alloc(4);
         h.writeUInt32LE(z.length);
@@ -113,6 +113,8 @@ function createStore(root, log = () => {}) {
       if (!r) return null;
       return Buffer.from((await work({ read: file(id, '.mmr') })).data);
     },
+    // A clip's part of a match (the running one too), written to `to`.
+    slice: (id, to, until) => queue(() => work({ slice: file(id, '.mmr'), to, until })),
     async change(id, x) {
       const r = get(id);
       if (!r) return null;
@@ -138,4 +140,4 @@ function createStore(root, log = () => {}) {
     },
   };
 }
-module.exports = { createStore, COLORS };
+module.exports = { createStore, COLORS, work };

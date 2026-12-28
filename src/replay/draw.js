@@ -145,6 +145,7 @@
     }
 
     // o: { x, y, scale (screen px per world unit), follow, trail, screen, names, marks }
+    // The clip editor also gives: place(unit, isAnimal) -> { x, y, d } (where the overlay mods have them), bars, noTexts
     function draw(t, o) {
       dpr = root.devicePixelRatio || 1; W = canvas.clientWidth; H = canvas.clientHeight;
       const pw = Math.round(W * dpr), ph = Math.round(H * dpr);
@@ -153,9 +154,9 @@
       T = t; k = o.scale; cx = o.x; cy = o.y;
       ground();
       const here = [];
-      for (const q of R.players) if (q.track.seenAt(t) && q.hp.at(t) > 0) { const pos = q.track.at(t, { x: 0, y: 0, d: 0 }); if (inView(pos.x, pos.y, 160)) here.push([q, pos, q.look.at(t)]); }
+      for (const q of R.players) if (q.track.seenAt(t) && q.hp.at(t) > 0) { const pos = (o.place && o.place(q, false)) || q.track.at(t, { x: 0, y: 0, d: 0 }); if (inView(pos.x, pos.y, 160)) here.push([q, pos, q.look.at(t)]); }
       const beasts = [];
-      for (const b of R.animals) if (b.track.seenAt(t) && b.hp.at(t) > 0) { const pos = b.track.at(t, { x: 0, y: 0, d: 0 }), kind = R.kinds.get(b.type) || { scale: 60, src: '', mlt: 1, health: 100 }; if (inView(pos.x, pos.y, kind.scale * 2)) beasts.push([b, pos, kind]); }
+      for (const b of R.animals) if (b.track.seenAt(t) && b.hp.at(t) > 0) { const pos = (o.place && o.place(b, true)) || b.track.at(t, { x: 0, y: 0, d: 0 }), kind = R.kinds.get(b.type) || { scale: 60, src: '', mlt: 1, health: 100 }; if (inView(pos.x, pos.y, kind.scale * 2)) beasts.push([b, pos, kind]); }
       for (const x of layers[0]) drawObject(x, t);
       if (o.follow && o.trail) trail(o.follow, t);
       for (const x of here) if (!(x[2].layer > 0)) drawPlayer(x[0], x[1], t);
@@ -192,15 +193,15 @@
         if (!seen) { g.globalAlpha = 0.4; drawPlayer(q, { x: p0.x, y: p0.y, d: p0.d }, t); g.globalAlpha = 1; words(E.last(q.track.t, t) < 0 ? 'first seen here later' : 'last seen here', X(p0.x), Y(p0.y) + Math.max(14, 60 * k), 14, '#fff'); }
         g.strokeStyle = '#7ee559'; g.lineWidth = 2.5; g.beginPath(); g.arc(X(p0.x), Y(p0.y), Math.max(11, (q.scale + 22) * k), 0, TAU); g.stroke();
       }
-      if (o.names) {
+      if (o.names || o.bars) {
         for (const [q, pos, L] of here) {
           const good = q.me || (!!mine && L.team === mine), size = Math.max(11, Math.min(34, 30 * k));
-          words((L.team ? '[' + L.team + '] ' : '') + (q.name || 'unknown'), X(pos.x), Y(pos.y) - Math.max(16, (q.scale + 34) * k), size, '#fff');
-          bar(pos, q.scale, q.hp.at(t), q.maxHp || 100, good);
+          if (o.names) words((L.team ? '[' + L.team + '] ' : '') + (q.name || 'unknown'), X(pos.x), Y(pos.y) - Math.max(16, (q.scale + 34) * k), size, '#fff');
+          if (o.bars !== false) bar(pos, q.scale, q.hp.at(t), q.maxHp || 100, good);
         }
-        for (const [b, pos, kind] of beasts) bar(pos, kind.scale, b.hp.at(t), kind.health || 100, false);
+        if (o.bars !== false) for (const [b, pos, kind] of beasts) bar(pos, kind.scale, b.hp.at(t), kind.health || 100, false);
       }
-      for (let i = E.last(textTimes, t); i >= 0; i--) {
+      if (!o.noTexts) for (let i = E.last(textTimes, t); i >= 0; i--) {
         const x = R.texts[i], age = t - x.t;
         if (age > 500 || k < 0.16) break;
         words(String(Math.round(Math.abs(x.v))), X(x.x), Y(x.y - 0.18 * age), Math.max(13, Math.min(60, 50 * k)), x.v >= 0 ? '#fff' : '#8ecc51');

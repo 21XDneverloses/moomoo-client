@@ -562,7 +562,9 @@ module.exports = function gameDataPage(initial) {
       }
       return invoke(originalApply, this, [thisArg, args]);
     }
-    Function.prototype.apply = dispatchApply;
+    // The clip editor plays recorded messages (clipedit/stage.js); there is no game to listen to there.
+    if (cfg.clipStage) window[Symbol.for('mmc.gameFeed')] = observe;
+    else Function.prototype.apply = dispatchApply;
     cleanups.push(() => { if (Function.prototype.apply === dispatchApply) Function.prototype.apply = originalApply; });
 
     function project(x, y) { return { x: (x - camera.x) * viewport.scale + viewport.width / 2, y: (y - camera.y) * viewport.scale + viewport.height / 2 }; }

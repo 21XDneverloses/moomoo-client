@@ -18,7 +18,7 @@ const MAX_RAW = 512 << 20;
 // how finely each value is kept, per kind (1 = whole numbers, 100 = two decimals)
 const FINE = {
   [OP.PLAYER]: [1, 1, 1, 1, 100, 10, 10, 10, 1, 1], [OP.MOVES]: [1, 1, 1, 100], [OP.HP]: [1, 10], [OP.ANIMALS]: [1, 1, 1, 1, 1, 10, 1],
-  [OP.SHOT]: [1, 1, 1000, 10, 1000, 1, 1], [OP.OBJ]: [1, 10, 10, 100, 10, 1, 1, 1], [OP.TEXT]: [1, 1, 10], [OP.KIND]: [1, 1, 1, 10, 1, 1000, 1], [OP.TURRET]: [1, 100],
+  [OP.SHOT]: [1, 1, 1000, 10, 1000, 1, 1], [OP.OBJ]: [1, 10, 10, 100, 10, 1, 1, 1], [OP.TEXT]: [1, 1, 10], [OP.KIND]: [1, 1, 1, 10, 1, 1000, 1], [OP.TURRET]: [1, 100], [OP.VALUE]: [1, 10],
 };
 const OWN = new Set([OP.PLAYER, OP.MOVES, OP.LOOK, OP.HP, OP.ATTACK, OP.ANIMALS, OP.TURRET]);   // first value = whose it is
 
@@ -54,7 +54,8 @@ function memory() {
   };
 }
 
-function encode(chunks) {
+// until: leaves out what came later (a clip's part of a match)
+function encode(chunks, until = Infinity) {
   const cols = new Map(), col = (k) => { let c = cols.get(k); if (!c) cols.set(k, c = new Out()); return c; };
   const M = memory(), ops = col('op'), times = col('t'), strings = [];
   let t0 = 0, count = 0;
@@ -66,6 +67,7 @@ function encode(chunks) {
       if (size === undefined) break;
       const n = each ? d[i + 2] : 1, p = i + (each ? 3 : 2);
       if (!(n >= 0) || p + n * size > d.length) break;
+      if (t > until) { i = p + n * size; continue; }
       ops.put(op); times.put(t - t0); t0 = t; count++;
       if (each) col(op + 'n').put(n);
       const fine = FINE[op] || [];
@@ -137,11 +139,19 @@ function compactFile(file) {
   fs.writeFileSync(file + '.tmp', small); fs.renameSync(file + '.tmp', file);
   return small.length;
 }
-module.exports = { encode, decode, unpackFile, compactFile };
+// A clip's part of a match: everything up to `until`, as one small file.
+function sliceFile(from, to, until) {
+  const body = encode(parse(unpackFile(fs.readFileSync(from))), until);
+  const small = Buffer.concat([MAGIC, zlib.brotliCompressSync(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9, [zlib.constants.BROTLI_PARAM_LGWIN]: 24 } })]);
+  fs.writeFileSync(to + '.tmp', small); fs.renameSync(to + '.tmp', to);
+  return small.length;
+}
+module.exports = { encode, decode, unpackFile, compactFile, sliceFile };
 
 // as a worker: { compact: file } or { read: file }
 const { isMainThread, parentPort, workerData } = require('worker_threads');
 if (!isMainThread && parentPort && workerData && workerData.mmcReplay) {
   if (workerData.compact) parentPort.postMessage({ bytes: compactFile(workerData.compact) });
+  else if (workerData.slice) parentPort.postMessage({ bytes: sliceFile(workerData.slice, workerData.to, workerData.until) });
   else { const u = unpackFile(fs.readFileSync(workerData.read)), b = new Uint8Array(u); parentPort.postMessage({ data: b }, [b.buffer]); }
 }
