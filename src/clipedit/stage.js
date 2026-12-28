@@ -59,6 +59,7 @@
     if (me && Array.isArray(s.weapons)) me.weapons = s.weapons.slice();
     feed('team', s.team == null ? null : s.team);
     for (const sid of s.tribe || []) g.tribe.add(sid);
+    document.getElementById('cameraLock').checked = !!s.lock;
     Object.assign(g.itemCounts, s.counts);
     Object.assign(g.wxp.xp, s.xp); Object.assign(g.wxp.res, s.res); Object.assign(g.wxp.tier, s.tier);
   }
@@ -123,7 +124,6 @@
     cfg = { ...x.cfg, clipStage: true, hpInCanvas: false, fxInCanvas: false, bcLayout: x.cfg.bcLayout === 'hotbar' ? 'vertical' : x.cfg.bcLayout, mapDetail: false, mapExpand: false };
     if (!started) { started = true; for (const m of ['hud', 'keystrokes', 'gamedata', 'hudmods']) stageMods[m](cfg); }
     else mods(cfg);
-    document.getElementById('cameraLock').checked = !!x.cameraLock;
     draw = ReplayDraw(canvas, R, x.sets, () => dirty());
     if (typeof draw !== 'function') draw = draw.draw;
     time = -1;
@@ -136,13 +136,13 @@
   // ---- inside the editor (an iframe there) ----
   if (window.parent !== window) {
     let waiting = 0;
-    dirty = () => { if (!waiting) waiting = setTimeout(() => { waiting = 0; again(); }, 60); };
+    dirty = () => { window.parent.postMessage({ stage: 'pictures' }, '*'); if (!waiting) waiting = setTimeout(() => { waiting = 0; again(); }, 60); };
     window.addEventListener('message', (e) => {
       if (e.source !== window.parent || !e.data) return;
       const m = e.data;
       if (m.load) window.parent.postMessage({ stage: 'loaded', ...load(m.load) }, '*');
       if (m.mods) { mods(m.mods); if (time >= 0) again(); }
-      if (Number.isFinite(m.t)) frame(m.t);
+      if (Number.isFinite(m.t)) { frame(m.t); window.parent.postMessage({ stage: 'drawn', n: m.n }, '*'); }
     });
     window.addEventListener('resize', () => dirty());
     window.parent.postMessage({ stage: 'ready' }, '*');

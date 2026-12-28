@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; media-src mmcclip:; frame-src 'self' file:">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hammersmith+One&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="editor.css">
+<title>Clip Editor</title>
+</head>
+<body>
+<main id="room">
+  <div id="shot">
+    <div id="view"><video id="video" muted preload="auto"></video><iframe id="stage" title="The clip, drawn again" hidden></iframe></div>
+    <canvas id="words"></canvas>
+  </div>
+  <div class="load" id="load">Opening the clip…</div>
+</main>
+<aside>
+  <section>
+    <h2>Picture</h2>
+    <div class="seg" id="source" role="group" aria-label="Picture"><button data-v="video">Real video</button><button data-v="redraw">Choose mods</button></div>
+    <p class="note" id="srcNote"></p>
+    <div id="mods"></div>
+  </section>
+  <section id="pieceBox">
+    <h2 id="pieceName">Piece</h2>
+    <label class="line">Speed <select id="speed"></select></label>
+    <label class="line">Zoom <input type="range" id="zoom" min="1" max="4" step="0.05"><output id="zoomOut"></output></label>
+    <p class="note" id="zoomNote">Drag the picture to choose what is in view.</p>
+  </section>
+  <section id="textBox" hidden>
+    <h2>Text</h2>
+    <textarea id="tText" rows="2" maxlength="200" aria-label="Text"></textarea>
+    <label class="line">Size <input type="range" id="tSize" min="0.03" max="0.25" step="0.005"></label>
+    <div class="dots" id="tColors" role="group" aria-label="Colour"></div>
+    <div class="line"><button id="tFrom" title="It appears at the playhead">Start here</button><button id="tTo" title="It disappears at the playhead">End here</button><button id="tDel" class="warn">Delete</button></div>
+    <p class="note">Drag the text on the picture to move it.</p>
+  </section>
+</aside>
+<footer>
+  <div class="ctl">
+    <button class="play" id="play" title="Play / pause (Space)" aria-label="Play">▶</button>
+    <span class="time" id="time">0:00.0 / 0:00.0</span>
+    <button id="split" title="Cut the piece in two at the playhead (S)">Split</button>
+    <button id="del" title="Delete the selected piece (Delete)">Delete piece</button>
+    <button id="addText" title="Add text at the playhead (T)">Add text</button>
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+    <span class="grow"></span>
+    <span class="len" id="len"></span>
+    <button class="save" id="save">Save as new clip</button>
+  </div>
+  <div id="track" role="slider" tabindex="0" aria-label="Time in the video"><div id="pieces"></div><div id="texts"></div><div id="head"></div></div>
+</footer>
+<div class="over" id="over" hidden><div class="box" role="dialog" aria-live="polite"><b id="oText"></b><div class="bar" id="oBar"><i></i></div><div class="btns"><button id="oShow" hidden>Show file</button><button id="oClose">Cancel</button></div></div></div>
+<script src="edit.js"></script>
+<script src="editor.js"></script>
+</body>
+</html>

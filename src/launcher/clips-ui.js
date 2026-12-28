@@ -105,6 +105,7 @@
         if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Delete it?'; b.classList.add('sure'); setTimeout(() => { delete b.dataset.sure; b.textContent = 'Delete'; b.classList.remove('sure'); }, 3000); return; }
         if (await act('delete', c.id)) load();
       });
+      if (c.type !== 'session') acts.append(btn('go', 'Edit', () => act('edit', c.id), c.match ? 'Trim, cut, speed, zoom, text, and which overlay mods are on' : 'Trim, cut, speed, zoom and text'));
       acts.append(btn('', 'Rename', () => rename(c, title)), btn('', lib === 'saved' ? 'To Killclipper' : 'Keep in Saved', async () => { if (await act('move', c.id)) { say(`Moved to ${LIBS[lib === 'saved' ? 'killclipper' : 'saved']}.`); load(); } }, lib === 'saved' ? 'Move back to the Killclipper library (its disk limit applies again)' : 'Move to the Saved library: the disk limit never deletes it there'),
         btn('', 'Show file', () => act('show', c.id)), del);
       if (data.canShare && c.type !== 'session') {

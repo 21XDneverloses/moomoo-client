@@ -10,6 +10,7 @@ const { Readable } = require('stream');
 const { createLibrary, LIBS } = require('./library');
 const { recover } = require('./recover');
 const createShare = require('./share');
+const createEditor = require('../clipedit/main');
 const { clipSize, gameSize, clipFps, evenFps } = require('./plan');
 
 const SCHEME = 'mmcclip';
@@ -221,10 +222,24 @@ module.exports.setup = function setup(d) {
       map: m.map || mapName(''), server: m.server || serverName(), title: titleOf(info.type, kills.length, m, at) }, file, bytes);
     log(`killclipper saved ${c.type} ${(c.durMs / 1000).toFixed(1)}s ${c.fps}fps gapMaxMs=${info.gapMaxMs} ${c.codec} ${(bytes / 1e6).toFixed(1)}MB method=${c.method || '-'} weapon=${c.weapon || '-'}`);
     if (info.type === 'session') liveBytes = 0;
-    else toast(`Clip saved: ${c.title}`);
+    else { toast(`Clip saved: ${c.title}`); addMatch(c, info).catch((e) => log('killclipper match data: ' + e.message)); }
     await enforce(c.id);
     changedClips();
   }
+  // The clip's part of the match as data, for the clip editor's mod choices.
+  async function addMatch(c, info) {
+    const ev = info.events.find((e) => Number.isFinite(e.wall)), r = d.replay && d.replay();
+    if (!ev || !r) return;
+    try {
+      const from = ev.wall - ev.atMs, tmp = path.join(lib.dir('killclipper'), c.id + '.mmr');
+      const m = cfg().kcMods === false ? null : await r.cut(ev.wall, from, from + c.durMs, tmp);
+      if (!m) return;
+      const at = LIBS.find((l) => lib.get(l, c.id));      // moved or deleted meanwhile
+      if (at !== 'killclipper') { if (at) await fs.promises.rename(tmp, lib.dataOf(at, c.id)); else { await fs.promises.rm(tmp, { force: true }); return; } }
+      await lib.setMatch(at, c.id, m); changedClips();
+    } finally { for (const e of info.events) { const free = pinned.get(e.wall); if (free) { free(); pinned.delete(e.wall); } } }
+  }
+  const pinned = new Map();
   ipcMain.on('kc:rec', (e, what, x) => {
     if (!alive(rec) || e.sender !== rec.webContents) return;
     if (what === 'ready') rec.kcReady();
@@ -278,7 +293,15 @@ module.exports.setup = function setup(d) {
     if (!recording) { toast('Killclipper isn\'t recording right now', true); return; }
     pass({ type: 'manual', ago: 0, method: '', weapon: '', victim: '', matchMs: spawnAt ? Date.now() - spawnAt : 0, map: mapName(''), server: serverName() });
   });
-  function pass(ev) { if (recording && alive(rec)) rec.webContents.send('kc:clip', ev); }
+  function pass(ev) {
+    if (!recording || !alive(rec)) return;
+    ev.wall = Date.now() - ev.ago;
+    const r = d.replay && d.replay(); if (r && cfg().kcMods !== false) { pinned.set(ev.wall, r.pin(ev.wall)); if (pinned.size > 50) pinned.delete(pinned.keys().next().value); }
+    rec.webContents.send('kc:clip', ev);
+  }
+
+  const editor = createEditor({ ipcMain, BrowserWindow, session, cfg, log, lib, enforce, launcherWin, textures: () => (d.replay && d.replay() ? d.replay().textures() : null), changedClips: () => changedClips(),
+    urlOf: (l, id) => `${SCHEME}://${token}/${l}/${id}.mp4`, inMatch: () => match, reveal: (f) => shell.showItemInFolder(f) });
 
   // ---- launcher tab / settings card ----
   const isUi = (e) => [gameWin(), launcherWin()].some((w) => alive(w) && e.sender === w.webContents);
@@ -292,6 +315,7 @@ module.exports.setup = function setup(d) {
       if (action === 'folder') { fs.mkdirSync(lib.dir(LIBS.includes(l) ? l : 'killclipper'), { recursive: true }); await shell.openPath(lib.dir(LIBS.includes(l) ? l : 'killclipper')); return { ok: true }; }
       if (!lib.get(l, id)) return { error: 'That clip is gone.' };
       if (action === 'show') { shell.showItemInFolder(lib.fileOf(l, id)); return { ok: true }; }
+      if (action === 'edit') return editor.open(l, id);
       if (action === 'delete') { await lib.remove(l, id); return { ok: true }; }
       if (action === 'rename') return { clip: await lib.rename(l, id, x) };
       if (action === 'move') { const clip = await lib.move(l, id); await enforce(id); return { clip }; }
@@ -351,7 +375,7 @@ module.exports.setup = function setup(d) {
   // one, and closing it after the encoder check would quit the app.
   app.once('browser-window-created', () => setTimeout(sync, 0));
   return {
-    state: publicState, lib, finish: () => close(),
+    state: publicState, lib, editor, finish: () => close(),
     // the game window opened, closed, or was resized
     game() {
       const w = gameWin();

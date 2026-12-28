@@ -797,6 +797,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           row('Bitrate', 'Higher = sharper and larger files.', numChoice('kcMbps', [[0, 'Automatic'], ...[4, 8, 12, 16, 20, 30, 40, 60, 80].map((n) => [n, n + ' Mbps'])], ' Mbps')),
           row('Format', 'Best for This Card tests your graphics card and takes H.265 (sharper for the same size) if the card is fast enough, or else H.264.', choice('kcCodec', [['auto', 'Best for This Card'], ['hevc', 'H.265'], ['h264', 'H.264']])),
           row('Disk Limit', 'The oldest clips in the Killclipper library are deleted first. Clips you move to Saved are never deleted.', numChoice('kcDiskGB', [1, 2, 5, 10, 20, 50, 100].map((n) => [n, n + ' GB']), ' GB')),
+          row('Mod Choices in Clips', 'Each clip also keeps its part of the match as data (very small), so the clip editor can switch overlay mods on or off afterwards. That includes the keys the Keystrokes overlay shows, never what you type in chat.', toggle('kcMods')),
           row('Message When Saved', 'A short "Clip saved" at the top of the game.', toggle('kcToast'))];
       } },
     { id: 'replay', name: 'Match Replay', icon: 'replay', cats: ['hud', 'combat'], desc: 'Records every match so you can watch it again: zoom, follow anyone who was on your screen, and add markers.',

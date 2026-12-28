@@ -402,6 +402,7 @@ const DEFAULTS = {
   kcCodec: 'auto',          // 'auto' = tested on this graphics card, H.265 if it is fast enough | 'hevc' | 'h264'
   kcDiskGB: 2,              // the Killclipper library's limit, oldest deleted first
   kcToast: true,
+  kcMods: true,             // 1.0.68: clips keep their part of the match as data, so the clip editor can switch overlay mods
   // 1.0.67: Match Replay (replay/, live): records each match as data and plays it back in its own window
   replayOn: false,
   replayMarkKey: 'F7',      // drops a marker while you play
@@ -1177,7 +1178,7 @@ function setupKillclipper() {   // after loadConfig()
   try {
     kc = killclipper.setup({ ipcMain, BrowserWindow, session, protocol, shell, clipboard, shareUrl: SHARE_URL, app, cfg: () => config, log: logLine,
       set: (k, v) => applySetting(k, v), gameWin: () => win, launcherWin: () => launcher, refreshHz, screenScale,
-      gpuName: () => (gpuSummary ? gpuSummary.name + ' ' + gpuSummary.vendor : ''), sandbox: currentSandbox,
+      gpuName: () => (gpuSummary ? gpuSummary.name + ' ' + gpuSummary.vendor : ''), sandbox: currentSandbox, replay: () => replay,
       openLibrary: () => { const open = launcher && !launcher.isDestroyed(); libraryFirst = open ? '' : 'clips'; createLauncher(); if (open) launcher.webContents.send('mmc:kc-show'); } });
   } catch (e) { logLine('killclipper unavailable: ' + e.message); }
 }
@@ -1494,6 +1495,7 @@ const PANEL_KEYS = {
   kcCodec: { type: 'string', values: ['auto', 'hevc', 'h264'] },
   kcDiskGB: { type: 'number', min: 0.5, max: 200 },
   kcToast: { type: 'boolean' },
+  kcMods: { type: 'boolean' },
   replayOn: { type: 'boolean' },
   replayMarkKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
   replayDiskMB: { type: 'number', min: 50, max: 20000, int: true },
@@ -1552,7 +1554,7 @@ function applySetting(key, value, save = true) {
   if (key === 'showOnlineCount') applyOnline();
   if (key === 'cpuSaver' || key === 'plainMode') setWinTimer(wantWinTimer());
   if (kc && (key === 'killclipper' || key === 'plainMode' || key === 'fpsCap' || key.startsWith('kc'))) kc.changed(key);
-  if (replay && (key === 'replayOn' || key === 'plainMode' || key === 'replayDiskMB')) replay.changed(key);
+  if (replay && (key === 'replayOn' || key === 'plainMode' || key === 'replayDiskMB' || key === 'killclipper' || key === 'kcMods')) replay.changed(key);
   if ((key === 'texturePacks' || key === 'texturePack') && tex && !texQuiet) { tex.settingChanged(); refreshFetch(); }
   return true;
 }
@@ -1561,7 +1563,7 @@ function applySetting(key, value, save = true) {
 // App-wide switches stay out of profiles (updates, launcher, Plain Mode,
 // GPU, the always-on canvas hooks, the menu key).
 const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'keybinds', 'discordPresence', 'showOnlineCount', 'texturePacks', 'texturePack',
-  'killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast', 'replayOn', 'replayMarkKey', 'replayDiskMB']);
+  'killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast', 'kcMods', 'replayOn', 'replayMarkKey', 'replayDiskMB']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
 // Everything else applies live. FPS Unlock is an engine switch (app restart);
 // Direct to Screen is how the game's canvas is made (page reload). Render

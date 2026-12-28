@@ -2,6 +2,8 @@
 // Killclipper's two clip libraries on disk. No Electron in here.
 //   <root>/killclipper/   what Killclipper records; the disk limit applies, oldest deleted first
 //   <root>/saved/         clips moved there; never deleted by the app
+// Beside a clip: <id>.jpg, its picture, and <id>.mmr, its part of the match as
+// data (replay/), from which the clip editor draws it again with other mods.
 // Each folder has an index.json with one entry per clip.
 const fs = require('fs');
 const path = require('path');
@@ -63,6 +65,7 @@ function createLibrary(root, log = () => {}) {
   const get = (lib, id) => (LIBS.includes(lib) ? load(lib).find((c) => c.id === id) : null) || null;
   const fileOf = (lib, id) => { const c = get(lib, id); return c ? path.join(dir(lib), c.file) : null; };
   const thumbOf = (lib, id) => (get(lib, id) ? path.join(dir(lib), id + '.jpg') : null);
+  const dataOf = (lib, id) => (get(lib, id) ? path.join(dir(lib), id + '.mmr') : null);
   function freeName(lib, base, except) {
     const taken = (f) => f !== except && fs.existsSync(path.join(dir(lib), f));
     let f = base + '.mp4';
@@ -72,12 +75,12 @@ function createLibrary(root, log = () => {}) {
   async function drop(lib, c) {
     // Out of the index only once the video is really gone (Windows can hold a file that is playing).
     await fs.promises.rm(path.join(dir(lib), c.file), { force: true });
-    await fs.promises.rm(path.join(dir(lib), c.id + '.jpg'), { force: true }).catch(() => {});
+    for (const x of ['.jpg', '.mmr']) await fs.promises.rm(path.join(dir(lib), c.id + x), { force: true }).catch(() => {});
     lists[lib] = load(lib).filter((x) => x !== c);
   }
 
   return {
-    dir, get, fileOf, thumbOf, LIBS,
+    dir, get, fileOf, thumbOf, dataOf, LIBS,
     list: () => Object.fromEntries(LIBS.map((l) => [l, load(l).slice()])),
     bytes: (lib) => load(lib).reduce((a, c) => a + c.bytes, 0),
     async add(meta, file, bytes) {
@@ -112,13 +115,15 @@ function createLibrary(root, log = () => {}) {
       if (c) { if (share) c.share = share; else delete c.share; await save(lib); }
       return c;
     },
+    // The clip has its match data: { fromMs, toMs } = where the clip is in it.
+    async setMatch(lib, id, match) { const c = get(lib, id); if (c) { c.match = match; await save(lib); } return c; },
     async move(lib, id) {
       const c = get(lib, id), to = lib === 'saved' ? 'killclipper' : 'saved';
       if (!c) return null;
       load(to);
       const name = freeName(to, c.file.replace(/\.mp4$/i, ''));
       await fs.promises.rename(path.join(dir(lib), c.file), path.join(dir(to), name));
-      await fs.promises.rename(path.join(dir(lib), c.id + '.jpg'), path.join(dir(to), c.id + '.jpg')).catch(() => {});
+      for (const x of ['.jpg', '.mmr']) await fs.promises.rename(path.join(dir(lib), c.id + x), path.join(dir(to), c.id + x)).catch(() => {});
       lists[lib] = lists[lib].filter((x) => x !== c);
       c.file = name; lists[to].push(c);
       await save(to); await save(lib);

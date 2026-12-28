@@ -76,7 +76,7 @@ module.exports = function replayRecord(initial) {
     clearTimeout(endTimer);
     R = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), t0: now, flushed: now, strings: new Map(), fresh: [], kills: null, dead: false };
     n = 0;
-    post({ type: 'start', name: String(self.name || '').slice(0, 40) });
+    post({ type: 'start', wall: Math.round(Date.now() - (performance.now() - now)), name: String(self.name || '').slice(0, 40) });
     for (const k of (G.animalKinds ? G.animalKinds.values() : [])) {
       room(ROOM); head(OP.KIND, 0);
       buf[n++] = num(k.id, 0); buf[n++] = text(k.src || k.name); buf[n++] = text(k.name); buf[n++] = num(k.scale, 35); buf[n++] = num(k.health, 100); buf[n++] = num(k.spriteMlt, 1); buf[n++] = k.boss ? 1 : 0;
@@ -93,7 +93,7 @@ module.exports = function replayRecord(initial) {
     beasts.clear();
     // For the clip editor, which runs the overlay mods again: what they know beside the players and buildings.
     const w = G.wxp || {};
-    putRaw(0, 'state', [{ weapons: self.weapons || [], team: G.selfTeam == null ? null : G.selfTeam, tribe: [...(G.tribe || [])].slice(0, 200), counts: { ...G.itemCounts }, xp: { ...w.xp }, res: { ...w.res }, tier: { ...w.tier } }]);
+    putRaw(0, 'state', [{ weapons: self.weapons || [], team: G.selfTeam == null ? null : G.selfTeam, tribe: [...(G.tribe || [])].slice(0, 200), counts: { ...G.itemCounts }, xp: { ...w.xp }, res: { ...w.res }, tier: { ...w.tier }, lock: !!(document.getElementById('cameraLock') || {}).checked }]);
     putView(0);
     for (const c of down) putKey(0, c, 1);
   }
@@ -241,7 +241,7 @@ module.exports = function replayRecord(initial) {
   window.addEventListener('message', (e) => {
     const d = e.data;
     if (e.source !== window || !d) return;
-    if (d.__mmc === 'cfg' && d.key in set) { set[d.key] = !!d.value; apply(); }
+    if (d.__mmc === 'cfg' && d.key in set) { set[d.key] = !!d.value; if (d.key === 'replayOn') stop('off'); apply(); }     // (a replay for clips only and a kept one are two files)
     else if (d.__mmc === 'fps' && R && Number.isFinite(Number(d.fps))) { room(ROOM); head(OP.FPS, since()); buf[n++] = Math.round(Number(d.fps)); }
     else if (d.__mmc === 'rp-mark') mark();
   });
