@@ -160,12 +160,12 @@
   // swings, shots and buildings. A health loss goes to whoever's swing, shot or
   // spike explains it; one that nothing explains (poison, off screen) is left out.
   // -> [{ t, x, y, v }] like R.texts: v > 0 damage, v < 0 healing
-  const REACH = [65, 70, 75, 110, 118, 142, 110, 65, 70, 0, 75, 0, 0, 0, 125, 0], BODY = 35, HALF = Math.PI / 2.6 + 0.35;
+  const REACH = [65, 70, 75, 110, 118, 142, 110, 65, 70, 0, 75, 0, 0, 0, 125, 0], DAMAGE = [25, 30, 35, 35, 40, 45, 20, 20, 1, 0, 10, 0, 0, 0, 0, 0], BODY = 35, HALF = Math.PI / 2.6 + 0.35;
   const BOWS = new Set([9, 12, 13, 15]), SPIKES = new Set([6, 7, 8, 9]), TURRET_ITEM = 17, TURRET_HAT = 53, BULLET = 1;
   const off = (a, b) => Math.abs(turn(0, b - a, 1));
   function hitsOf(R) {
     if (R.dealt) return R.dealt;
-    const dealt = R.dealt = new Map(), p = { x: 0, y: 0, d: 0 }, v = { x: 0, y: 0, d: 0 };
+    const dealt = R.dealt = new Map(), p = { x: 0, y: 0, d: 0 }, v = { x: 0, y: 0, d: 0 }, w = { x: 0, y: 0, d: 0 };
     const mates = (a, b) => a === b || (!!a.team && a.team === b.team);
     const spikes = R.objects.filter((o) => SPIKES.has(o.id) && o.owner >= 0), guns = R.objects.filter((o) => o.id === TURRET_ITEM && o.owner >= 0);
     const bySid = (sid, t) => R.players.filter((q) => q.sid === sid && q.spawns[0] <= t).pop() || null;     // (an sid is used again)
@@ -175,25 +175,34 @@
       let best = null, bd = 100;
       for (const q of R.players) {
         if (!q.track.seenAt(s.t)) continue;
-        const L = q.look.at(s.t); if (s.type === BULLET ? L.hat !== TURRET_HAT : !(L.build < 0 && BOWS.has(L.weapon))) continue;
+        const L = q.look.at(s.t);
+        // (a hat put on in that update is told just after its shot)
+        if (s.type === BULLET ? L.hat !== TURRET_HAT && q.look.at(s.t + 150).hat !== TURRET_HAT : !(L.build < 0 && BOWS.has(L.weapon))) continue;
         q.track.at(s.t, p); const ahead = s.type === BULLET ? 0 : 2 * q.scale, d = Math.hypot(s.x - p.x - ahead * Math.cos(s.dir), s.y - p.y - ahead * Math.sin(s.dir)); if (d < bd) { bd = d; best = q; }
       }
       if (s.type === BULLET) for (const o of guns) if (o.from <= s.t && o.to >= s.t) { const d = Math.hypot(s.x - o.x, s.y - o.y); if (d < bd) { bd = d; best = bySid(o.owner, s.t); } }
       return (s.by = best);
     };
     const shotT = R.shots.map((s) => s.t);
-    function give(u, t, amount, size, slack) {
+    function give(u, t, amount, size, slack, left) {
       u.track.at(t, v);
       const mine = u.look ? u.look.at(t) : { team: '' };
       let best = null, bs = Infinity;
       const offer = (q, score) => { if (q && q !== u && !mates(q.look.at(t), mine) && score < bs) { bs = score; best = q; } };
       for (const q of R.players) {
         for (let i = last(q.hits.t, t + 60); i >= 0 && q.hits.t[i] >= t - slack; i--) {
-          const reach = REACH[q.hits.weapon[i]] || 0;
-          if (!q.hits.hit[i] || !reach) continue;
-          q.track.at(q.hits.t[i], p);
-          const d = Math.hypot(v.x - p.x, v.y - p.y), a = off(Math.atan2(v.y - p.y, v.x - p.x), p.d);
-          if (d <= reach + size + 45 && (a <= HALF || d < size + BODY)) offer(q, a + Math.abs(t - q.hits.t[i]) / 200);
+          const weapon = q.hits.weapon[i], reach = REACH[weapon] || 0, dmg = DAMAGE[weapon] || 0;
+          // The game's own "hit" mark is not always set when a player was hit: then the amount has to fit the weapon.
+          const fits = q.hits.hit[i] || (amount >= dmg * 0.5 && amount <= dmg * 2) || (left <= 0 && amount <= dmg * 2);
+          if (!reach || !fits) continue;
+          // Knockback has moved them by the time it is told: the closest they were in the last updates counts.
+          let a = 9, d = Infinity;
+          for (const back of [0, TICK, 2 * TICK]) {
+            const when = q.hits.t[i] - back; if (!u.track.seenAt(when) || !q.track.seenAt(when)) continue;
+            u.track.at(when, w); q.track.at(when, p);
+            const dist = Math.hypot(w.x - p.x, w.y - p.y); if (dist < d) { d = dist; a = off(Math.atan2(w.y - p.y, w.x - p.x), p.d); }
+          }
+          if (d <= reach + size + 45 && (a <= HALF || d < size + BODY)) offer(q, a + Math.abs(t - q.hits.t[i]) / 200 + (q.hits.hit[i] ? 0 : 0.3));
         }
       }
       for (let i = last(shotT, t); i >= 0 && shotT[i] > t - 2500; i--) {
@@ -211,9 +220,9 @@
     const watched = (u, a, b) => u.track.seenAt(a) && last(u.track.seen, a) === last(u.track.seen, b);
     for (const u of R.players) for (let k = 1; k < u.hp.t.length; k++) {
       const t = u.hp.t[k], drop = Math.round(u.hp.v[k - 1] - u.hp.v[k]);
-      if (drop > 0 && !u.spawns.includes(t) && (u.hp.v[k - 1] >= u.maxHp || u.me || watched(u, u.hp.t[k - 1], t - 1))) give(u, t, drop, u.scale, 130);
+      if (drop > 0 && !u.spawns.includes(t) && (u.hp.v[k - 1] >= u.maxHp || u.me || watched(u, u.hp.t[k - 1], t - 1))) give(u, t, drop, u.scale, 130, u.hp.v[k]);
     }
-    for (const b of R.animals) { const kind = R.kinds.get(b.type); for (let k = 1; k < b.hp.t.length; k++) { const drop = Math.round(b.hp.v[k - 1] - b.hp.v[k]); if (drop > 0 && watched(b, b.hp.t[k - 1], b.hp.t[k] - 1)) give(b, b.hp.t[k], drop, kind ? kind.scale : 70, 240); } }
+    for (const b of R.animals) { const kind = R.kinds.get(b.type); for (let k = 1; k < b.hp.t.length; k++) { const drop = Math.round(b.hp.v[k - 1] - b.hp.v[k]); if (drop > 0 && watched(b, b.hp.t[k - 1], b.hp.t[k] - 1)) give(b, b.hp.t[k], drop, kind ? kind.scale : 70, 240, b.hp.v[k]); } }
     return dealt;
   }
   function numbers(R, q) {

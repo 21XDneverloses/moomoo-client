@@ -107,9 +107,15 @@ const chunksOf = (list) => list.filter((m) => m.type === 'data').map((m) => ({ s
     step(); run('health', 11, 80);                                                                         // on his spikes
     step(); run('projectile', 1530, 1500, 0, 1000, 1.6, 0, 1, 9); step(200); run('health', 10, 25);         // an arrow, but he holds a sword
     step(); run('projectile', 1570, 1500, 3.14, 1000, 1.6, 0, 1, 10); step(60); run('health', 7, 65);       // zoe's arrow hits him
+    // as seen in a real fight: a hit without the hit mark, told after the knockback; a turret hat told after its shot
+    step(); run('attack', 7, 0, 4); run('move', [10, 1620, 1500, 3.14], [], []); step(); run('attack', 7, 0, 4); run('move', [10, 1760, 1500, 3.14], [], []); run('health', 10, 0);
+    step(); run('spawn', ['g', 12, 'tur', 3000, 3000, 0, 100, 100, 35, 0], false); run('spawn', ['h', 13, 'hit', 3150, 3000, 0, 100, 100, 35, 0], false);
+    run('move', [12, 3000, 3000, 0, 13, 3150, 3000, 0], [...look(12, {}), ...look(13, {})], []); step();
+    run('projectile', 3070, 3000, 0, 700, 1.5, 1, 1, 11); clock += 10; run('move', [], look(12, { hat: 53 }), []); run('health', 13, 80);
     run('text', 1000, 1000, 11, 1); step(2500); say({ __mmc: 'cfg', key: 'replayOn', value: false });
     const Q = E.build(chunksOf(out)), of = (name) => E.numbers(Q, Q.players.find((q) => q.name === name)).map((x) => x.v).join();
-    ok(of('bob') === '40,-20,20', 'following bob: his hit, his healing, his spikes, and nothing that isn\'t his (' + of('bob') + ')');
+    ok(of('bob') === '40,-20,20,25', 'following bob: his hit, his healing, his spikes, and nothing that isn\'t his (' + of('bob') + ')');
+    ok(of('tur') === '20', 'a turret hat put on in the same update counts (' + of('tur') + ')');
     ok(of('zoe') === '25' && of('kim') === '' && of('mate') === '', 'an arrow counts for the one who shot it (' + of('zoe') + ')');
     ok(E.numbers(Q, Q.me) === Q.texts && E.numbers(Q, null) === Q.texts && of('me') === '11', 'following yourself: your own numbers, as the game showed them');
     out = [];
