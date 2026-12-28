@@ -339,6 +339,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
 
   // Line icons (24 x 24, drawn with the text colour).
   const ICONS = {
+    replay: '<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5"/><path d="M10.2 9v6l5-3z"/>',
     clip: '<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="M15.5 10.5 21.5 7v10l-6-3.5"/>',
     stats: '<path d="M4 20V11M10 20V4M16 20v-8M22 20H2"/>',
     ping: '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/>',
@@ -798,6 +799,13 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           row('Disk Limit', 'The oldest clips in the Killclipper library are deleted first. Clips you move to Saved are never deleted.', numChoice('kcDiskGB', [1, 2, 5, 10, 20, 50, 100].map((n) => [n, n + ' GB']), ' GB')),
           row('Message When Saved', 'A short "Clip saved" at the top of the game.', toggle('kcToast'))];
       } },
+    { id: 'replay', name: 'Match Replay', icon: 'replay', cats: ['hud', 'combat'], desc: 'Records every match so you can watch it again: zoom, follow anyone who was on your screen, and add markers.',
+      key: 'replayOn',
+      options: () => [
+        el('div', { class: 'info' }, 'One replay for each life, from your spawn until you die. It writes down positions and events, not video, so it is light and files are small. A replay can only show what the server sent you: players off your screen are not in it. Replays stay on this computer.'),
+        row('Replays', 'Watch, rename, keep or delete them in the launcher.', el('button', { class: 'tog on', onclick: () => ipcRenderer.send('rp:library') }, 'OPEN REPLAYS')),
+        row('Marker Key', 'Marks this moment while you play. You can add more in the replay. Click, then press a key (Escape cancels).', keyPick('replayMarkKey', 'F7')),
+        row('Disk Limit', 'The oldest replays are deleted first. Replays you keep are never deleted.', numChoice('replayDiskMB', [100, 250, 500, 1000, 2000, 5000].map((n) => [n, n < 1000 ? n + ' MB' : n / 1000 + ' GB']), ' MB'))] },
     { id: 'wxp', name: 'Weapon XP', icon: 'sword', cats: ['hud'], desc: 'Progress of the weapon you hold to its next material.',
       key: 'weaponXp',
       options: () => [

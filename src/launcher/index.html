@@ -25,6 +25,8 @@
       <svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/></svg><span>Home</span></button>
     <button class="nav" data-page="clips" title="Killclipper">
       <svg viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="2.5"/><path d="M15 10.5 21 7v10l-6-3.5"/></svg><span>Clips</span></button>
+    <button class="nav" data-page="replays" title="Match Replay">
+      <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5"/><path d="M10.2 9v6l5-3z"/></svg><span>Replays</span></button>
     <button class="nav" data-page="settings" title="Settings">
       <svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Settings</span></button>
     <button class="nav" data-page="textures" title="Texture Packs">
@@ -120,6 +122,17 @@
         <video controls loop disablepictureinpicture></video><div class="kc-pe"></div></div></div>
     </section>
 
+    <!-- REPLAYS (replays-ui.js) -->
+    <section class="page" id="page-replays">
+      <div class="kc-head"><h1 class="ptitle">Match Replay</h1><button class="sw" id="rpOn" title="Match Replay on / off" aria-label="Match Replay on / off"></button><span class="grow"></span>
+        <button class="btn small ghost" id="rpFolder">Open folder</button></div>
+      <p class="kc-status" id="rpStatus"></p>
+      <div class="kc-tools"><div class="seg" id="rpFilter"><button data-v="all">All</button><button data-v="saved">Kept</button></div>
+        <span class="muted" id="rpUse"></span></div>
+      <div class="kc-msg" id="rpMsg"></div>
+      <div class="rp-list" id="rpList"></div>
+    </section>
+
     <!-- SETTINGS -->
     <section class="page" id="page-settings">
       <h1 class="ptitle">Settings</h1>
@@ -203,6 +216,7 @@
 </div>
 <script src="texpack-ui.js"></script>
 <script src="clips-ui.js"></script>
+<script src="replays-ui.js"></script>
 <script src="launcher.js"></script>
 </body>
 </html>

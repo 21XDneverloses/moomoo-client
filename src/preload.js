@@ -1022,6 +1022,8 @@ if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./shop'), ar
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./gamedata'), args: [config] });
 // Killclipper: finds kills and deaths in what gamedata.js reads (nothing runs while it is off).
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./killclipper/detect'), args: [config] });
+// Match Replay: writes the match down as data (nothing runs while it is off).
+if (G.visuals) contextBridge.executeInMainWorld({ func: require('./replay/record'), args: [config] });
 // HUD modules (1.0.26: Weapon XP, Building Slots, Ownership Rings, Hitboxes,
 // Turret Reload, Detailed / Expanded Map). They only draw what gamedata.js
 // reads; every one is a live setting, all off by default.
@@ -1033,9 +1035,9 @@ if (G.pageTweaks) {
   try { texInit = ipcRenderer.sendSync('mmc:tex-init') || texInit; } catch (e) { /* app without texture packs */ }
   contextBridge.executeInMainWorld({ func: require('./texpage'), args: [texInit] });
   ipcRenderer.on('mmc:tex-files', (_e, files, all) => window.postMessage({ __mmc: 'tex', files, all: !!all }, '*'));
-  // keep a copy of the game's own textures for the launcher and Export Default Pack (once, while packs are on)
+  // keep a copy of the game's own textures for the launcher, Export Default Pack and the replay viewer (once, while packs or replays are on)
   window.addEventListener('load', () => setTimeout(() => {
-    try { if (ipcRenderer.sendSync('mmc:settings').texturePacks) require('./texsync')(ipcRenderer).catch(() => {}); } catch (e) { /* ignore */ }
+    try { const s = ipcRenderer.sendSync('mmc:settings'); if (s.texturePacks || s.replayOn) require('./texsync')(ipcRenderer).catch(() => {}); } catch (e) { /* ignore */ }
   }, 12000));
 }
 
@@ -1079,6 +1081,9 @@ window.addEventListener('message', (e) => {
 
 // Killclipper: the save hotkey and the small "Clip saved" message.
 require('./killclipper/page')(ipcRenderer, config);
+
+// Match Replay: the recording's way to the app, and the marker key.
+require('./replay/page')(ipcRenderer, config);
 
 // In-game settings panel (Cmd/Ctrl + , or the Escape menu during a match).
 require('./settings-ui')(ipcRenderer, config);

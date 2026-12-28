@@ -1,0 +1,226 @@
+'use strict';
+// Match Replay: draws one moment of a match the way the game draws it (sizes,
+// colours and layers are the game's), at any zoom. No playback logic in here.
+(function (root) {
+  const MAP = 14400, SNOW = 2400, RIVER = 724, BANK = 114, OUT = '#525252', DARK = '#3d3f42', TAU = Math.PI * 2;
+  const SKINS = ['#bf8f54', '#cbb091', '#896c4b', '#fadadc', '#ececec', '#c37373', '#4c4c4c', '#ecaff7', '#738cc3', '#8bc373'];
+  const TIER = ['', '_g', '_d', '_r', '_e'], TIER_NAME = ['', 'Gold', 'Diamond', 'Ruby', 'Emerald'];
+  // [picture, name, length, width, x offset, y offset, swing ms, drawn above the hands]
+  const WEAPONS = [['hammer_1', 'Tool Hammer', 140, 140, -3, 18, 300], ['axe_1', 'Hand Axe', 140, 140, 3, 24, 400], ['great_axe_1', 'Great Axe', 140, 140, -8, 25, 400], ['sword_1', 'Short Sword', 130, 210, -8, 46, 300],
+    ['samurai_1', 'Katana', 130, 210, -8, 59, 300], ['spear_1', 'Polearm', 130, 210, -8, 53, 700], ['bat_1', 'Bat', 110, 180, -8, 53, 300], ['dagger_1', 'Daggers', 110, 110, 18, 0, 100], ['stick_1', 'Stick', 140, 140, 3, 24, 400],
+    ['bow_1', 'Hunting Bow', 120, 120, -6, 0, 0], ['great_hammer_1', 'Great Hammer', 140, 140, -9, 25, 400], ['shield_1', 'Wooden Shield', 120, 120, 6, 0, 0], ['crossbow_1', 'Crossbow', 120, 120, -4, 0, 0, 1], ['crossbow_2', 'Repeater Crossbow', 120, 120, -4, 0, 0, 1],
+    ['grab_1', 'McGrabby', 130, 210, -8, 53, 700], ['musket_1', 'Musket', 205, 205, 25, 0, 0, 1]];
+  const ITEMS = ['apple', 'cookie', 'cheese', 'wood_wall', 'stone_wall', 'castle_wall', 'spikes', 'greater_spikes', 'poison_spikes', 'spinning_spikes', 'windmill', 'faster_windmill', 'power_mill', 'mine', 'sapling', 'pit_trap', 'boost_pad', 'turret', 'platform', 'healing_pad', 'spawn_pad', 'blocker', 'teleporter'];
+  const FLAT = new Set([15, 16, 18, 19, 20, 21, 22]);               // walked on: under the players
+  const SPIN = { 9: 0.003, 10: 0.0016, 11: 0.0025, 12: 0.005 };     // turns, radians a ms
+  const COLORS = { wall: '#a5974c', spike: '#939393', mill: '#a5974c', other: '#cebd5f' };
+
+  function pictures(sets, redraw) {
+    const got = new Map();
+    function get(key, plain) {
+      let e = got.get(key);
+      if (!e) {
+        const from = [sets.pack && sets.pack[key], sets.game && sets.game[key], /^(world|items)\//.test(key) ? null : 'https://moomoo.io/img/' + key, sets.builtin && sets.builtin[key]].filter(Boolean);
+        got.set(key, e = { img: null });
+        const next = () => { const src = from.shift(); if (!src) return; const i = new Image(); i.onload = () => { e.img = i; redraw(); }; i.onerror = next; i.src = src; };
+        next();
+      }
+      return e.img || (plain ? get(plain) : null);
+    }
+    return get;
+  }
+
+  root.ReplayDraw = function ReplayDraw(canvas, R, sets, redraw) {
+    const g = canvas.getContext('2d', { alpha: false }), pic = pictures(sets || {}, redraw), E = root.ReplayEngine;
+    let W = 0, H = 0, dpr = 1, k = 1, cx = 0, cy = 0, T = 0;
+    const p0 = { x: 0, y: 0, d: 0 };
+    const biome = (y) => (y <= SNOW ? 1 : y >= MAP - SNOW ? 2 : 0);
+    const layerOf = (o) => (o.id >= 0 ? (FLAT.has(o.id) ? 0 : 1) : o.type === 0 ? 2 : 1);
+    const layers = [[], [], []];
+    for (const o of R.objects) layers[layerOf(o)].push(o);
+    const X = (x) => (x - cx) * k + W / 2, Y = (y) => (y - cy) * k + H / 2;
+    const inView = (x, y, r) => { const a = X(x), b = Y(y), q = r * k; return a > -q && b > -q && a < W + q && b < H + q; };
+
+    function circle(x, y, r, fill, line) { g.beginPath(); g.arc(x, y, r, 0, TAU); if (fill) { g.fillStyle = fill; g.fill(); } if (line) { g.strokeStyle = OUT; g.lineWidth = line; g.stroke(); } }
+    function star(points, outer, inner) { g.beginPath(); for (let i = 0; i < points * 2; i++) { const r = i % 2 ? inner : outer, a = (i / points) * Math.PI; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); }
+    // own shapes, for pictures the client has no copy of
+    function resource(o, b) {
+      const s = o.scale;
+      g.lineJoin = 'round'; g.lineWidth = 5.5; g.strokeStyle = OUT;
+      if (o.type === 0) { star(b === 1 ? 5 : 7, s, s * 0.7); g.fillStyle = ['#9ebf57', '#e3f1f4', '#c9b76a'][b]; g.fill(); g.stroke(); star(b === 1 ? 5 : 7, s * 0.5, s * 0.35); g.fillStyle = ['#b4db62', '#ffffff', '#dfcd80'][b]; g.fill(); }
+      else if (o.type === 1) { star(6, s, s * 0.72); g.fillStyle = b === 2 ? '#89a54c' : b === 1 ? '#e3f1f4' : '#89a54c'; g.fill(); g.stroke(); if (b !== 2) for (let i = 0; i < 4; i++) circle(Math.cos(i * 1.57 + 0.5) * s * 0.4, Math.sin(i * 1.57 + 0.5) * s * 0.4, 10, '#6a64af'); else circle(0, 0, s * 0.3, '#a5c65b'); }
+      else { star(o.type === 3 ? 4 : 3, s, s * (o.type === 3 ? 0.8 : 0.85)); const rock = o.type === 2; g.fillStyle = rock ? (b === 2 ? '#b2ab90' : '#939393') : '#e0c655'; g.fill(); g.stroke(); star(rock ? 3 : 4, s * 0.55, s * 0.5); g.fillStyle = rock ? (b === 2 ? '#bcb699' : '#a5a5a5') : '#ebdca3'; g.fill(); }
+    }
+    function building(o) {
+      const s = o.scale, id = o.id;
+      g.lineJoin = 'round'; g.lineWidth = 5.5; g.strokeStyle = OUT;
+      if (id >= 6 && id <= 9) { star(id === 6 ? 5 : 6, s, s * 0.6); g.fillStyle = id === 8 ? '#7b935d' : COLORS.spike; g.fill(); g.stroke(); circle(0, 0, s * 0.5, '#a5974c', 5.5); circle(0, 0, s * 0.3, '#c9b758'); }
+      else if (id >= 3 && id <= 5) { star(id === 5 ? 4 : 3, s, s * 0.9); g.fillStyle = id === 3 ? COLORS.wall : id === 4 ? '#939393' : '#83898e'; g.fill(); g.stroke(); }
+      else if (FLAT.has(id)) { g.beginPath(); g.rect(-s * 0.8, -s * 0.8, s * 1.6, s * 1.6); g.fillStyle = COLORS.other; g.fill(); g.stroke(); }
+      else circle(0, 0, s, COLORS.other, 5.5);
+    }
+    function drawObject(o, t) {
+      if (o.from > t || o.to <= t || !inView(o.x, o.y, o.scale * 1.6)) return;
+      const b = biome(o.y), px = o.scale * k;
+      if (px < 2.2) { g.fillStyle = o.id >= 0 ? '#8a7a45' : o.type === 0 ? '#86a648' : o.type === 1 ? '#6f8d3e' : o.type === 3 ? '#e0c655' : '#8f8f8f'; g.fillRect(X(o.x) - 1.2, Y(o.y) - 1.2, 2.6, 2.6); return; }
+      g.save(); g.translate(X(o.x), Y(o.y)); g.scale(k, k);
+      let im, size;
+      if (o.id >= 0) {
+        const tu = R.turrets.get(o);
+        let d = o.dir + (SPIN[o.id] ? SPIN[o.id] * t : 0);
+        if (tu) { const i = E.last(tu.t, t); if (i >= 0) d = tu.d[i]; }
+        g.rotate(d);
+        im = pic('items/' + (ITEMS[o.id] || 'x') + '.png'); size = o.scale * 2.5 + 5.5;
+        if (im) g.rotate(Math.PI / 2);
+      } else {
+        g.rotate(o.dir || 0);
+        const n = [['tree', 'tree_snow', 'tree_desert'], ['bush', 'bush_snow', 'cactus'], ['rock', 'rock_snow', 'rock_desert'], ['gold', 'gold', 'gold']][o.type];
+        im = n && pic('world/' + n[b] + '.png', o.type === 1 && b === 2 ? null : 'world/' + n[0] + '.png'); size = o.scale * 2.1 + 5.5;
+      }
+      if (im) { const f = size / Math.max(im.naturalWidth, im.naturalHeight); g.drawImage(im, -im.naturalWidth * f / 2, -im.naturalHeight * f / 2, im.naturalWidth * f, im.naturalHeight * f); }
+      else if (o.id >= 0) building(o); else resource(o, b);
+      g.restore();
+    }
+    // the swing: a quarter of the time there, the rest back
+    function swing(q, t) {
+      const i = E.last(q.hits.t, t);
+      if (i < 0) return 0;
+      const ms = (WEAPONS[q.hits.weapon[i]] || [])[6] || 0, f = (t - q.hits.t[i]) / ms;
+      if (!(f < 1)) return 0;
+      const far = q.hits.hit[i] ? -Math.PI / 2 : -Math.PI;
+      return f < 0.25 ? far * f * 4 : far * (1 - (f - 0.25) / 0.75);
+    }
+    function drawPlayer(q, pos, t) {
+      const L = q.look.at(t), s = q.scale, w = WEAPONS[L.weapon], hold = L.build >= 0;
+      g.save(); g.translate(X(pos.x), Y(pos.y)); g.scale(k, k);
+      if (s * k < 5) { const z = 5 / (s * k); g.scale(z, z); circle(0, 0, s, q.me ? '#7ee559' : SKINS[q.skin] || SKINS[0], 14); g.restore(); return; }
+      g.rotate(pos.d + swing(q, t));
+      const acc = L.acc > 0 && pic('accessories/access_' + L.acc + '.png');
+      if (acc) g.drawImage(acc, -20 - 48, -48, 96, 96);
+      const tool = () => { const im = pic('weapons/' + w[0] + (TIER[L.tier] || '') + '.png', L.tier > 0 ? 'weapons/' + w[0] + '.png' : null); if (im) g.drawImage(im, s + w[4] - w[2] / 2, w[5] - w[3] / 2, w[2], w[3]); };
+      if (!hold && w && !w[7]) tool();
+      const skin = SKINS[q.skin] || SKINS[0], a = Math.PI / 4;
+      circle(Math.cos(a) * s, Math.sin(a) * s, 14, skin, 5.5); circle(Math.cos(a) * s, -Math.sin(a) * s, 14, skin, 5.5);
+      if (!hold && w && w[7]) tool();
+      if (hold) { const im = pic('items/' + (ITEMS[L.build] || 'x') + '.png'); if (im) { g.save(); g.translate(s + 22, 0); g.rotate(Math.PI / 2); g.drawImage(im, -42, -42, 84, 84); g.restore(); } }
+      circle(0, 0, s, skin, 5.5);
+      if (L.hat > 0) {
+        g.rotate(Math.PI / 2);
+        const h = pic('hats/hat_' + L.hat + '.png'); if (h) g.drawImage(h, -60, -60, 120, 120);
+        if (L.hat === 11 || L.hat === 14 || L.hat === 53) { const top = pic('hats/hat_' + L.hat + '_top.png'); if (top) g.drawImage(top, -60, -60, 120, 120); }
+      }
+      g.restore();
+    }
+    function words(s, x, y, size, fill) { g.font = size + 'px "Hammersmith One", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = Math.max(2.5, size * 0.27); g.strokeStyle = DARK; g.strokeText(s, x, y); g.fillStyle = fill; g.fillText(s, x, y); }
+    function box(x, y, w, h, r, c) { if (w <= 0) return; g.beginPath(); g.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); g.fillStyle = c; g.fill(); }
+    function bar(pos, scale, hp, max, good) {
+      if (!(hp > 0) || k < 0.16) return;
+      const x = X(pos.x) - 50 * k, y = Y(pos.y + scale + 34);
+      box(x - 4.5 * k, y, 109 * k, 17 * k, 8 * k, DARK); box(x, y + 4.5 * k, 100 * k * Math.min(1, hp / max), 8 * k, 7 * k, good ? '#8ecc51' : '#cc5151');
+    }
+
+    function ground() {
+      g.fillStyle = '#b6db66'; g.fillRect(0, 0, W, H);
+      const band = (y0, y1, c) => { const a = Math.max(0, Y(y0)), b = Math.min(H, Y(y1)); if (b > a) { g.fillStyle = c; g.fillRect(0, a, W, b - a); } };
+      band(-1e6, SNOW, '#fff'); band(MAP - SNOW, 1e6, '#dbc666');
+      band(MAP / 2 - RIVER / 2 - BANK, MAP / 2 + RIVER / 2 + BANK, '#dbc666'); band(MAP / 2 - RIVER / 2, MAP / 2 + RIVER / 2, '#91b2db');
+      if (k > 0.3) {
+        const step = 60 * k; g.strokeStyle = 'rgba(0,0,0,.06)'; g.lineWidth = Math.max(1, 4 * k); g.beginPath();
+        for (let x = ((W / 2 - cx * k) % step + step) % step; x < W; x += step) { g.moveTo(x, 0); g.lineTo(x, H); }
+        for (let y = ((H / 2 - cy * k) % step + step) % step; y < H; y += step) { g.moveTo(0, y); g.lineTo(W, y); }
+        g.stroke();
+      }
+    }
+    function trail(q, t) {
+      const tr = q.track, from = Math.max(0, E.last(tr.t, t - 15000));
+      g.lineCap = g.lineJoin = 'round'; g.lineWidth = Math.max(2, 5 * k); g.strokeStyle = 'rgba(255,255,255,.75)';
+      g.beginPath(); let pen = false, lx = 0, ly = 0;
+      for (let i = from; i < tr.t.length && tr.t[i] <= t; i++) {
+        const jump = pen && Math.hypot(tr.x[i] - lx, tr.y[i] - ly) > 500;
+        if (!pen || jump) g.moveTo(X(tr.x[i]), Y(tr.y[i])); else g.lineTo(X(tr.x[i]), Y(tr.y[i]));
+        pen = true; lx = tr.x[i]; ly = tr.y[i];
+      }
+      if (pen) { tr.at(t, p0); g.lineTo(X(p0.x), Y(p0.y)); }
+      g.stroke();
+    }
+
+    // o: { x, y, scale (screen px per world unit), follow, trail, screen, names, marks }
+    function draw(t, o) {
+      dpr = root.devicePixelRatio || 1; W = canvas.clientWidth; H = canvas.clientHeight;
+      const pw = Math.round(W * dpr), ph = Math.round(H * dpr);
+      if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+      g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingQuality = 'high';
+      T = t; k = o.scale; cx = o.x; cy = o.y;
+      ground();
+      const here = [];
+      for (const q of R.players) if (q.track.seenAt(t) && q.hp.at(t) > 0) { const pos = q.track.at(t, { x: 0, y: 0, d: 0 }); if (inView(pos.x, pos.y, 160)) here.push([q, pos, q.look.at(t)]); }
+      const beasts = [];
+      for (const b of R.animals) if (b.track.seenAt(t) && b.hp.at(t) > 0) { const pos = b.track.at(t, { x: 0, y: 0, d: 0 }), kind = R.kinds.get(b.type) || { scale: 60, src: '', mlt: 1, health: 100 }; if (inView(pos.x, pos.y, kind.scale * 2)) beasts.push([b, pos, kind]); }
+      for (const x of layers[0]) drawObject(x, t);
+      if (o.follow && o.trail) trail(o.follow, t);
+      for (const x of here) if (!(x[2].layer > 0)) drawPlayer(x[0], x[1], t);
+      for (const [b, pos, kind] of beasts) {
+        const s = kind.scale * 1.2 * (kind.mlt || 1), im = kind.src && pic('animals/' + kind.src + '.png');
+        g.save(); g.translate(X(pos.x), Y(pos.y)); g.scale(k, k); g.rotate(pos.d - Math.PI / 2); void b;
+        if (im) g.drawImage(im, -s, -s, s * 2, s * 2); else circle(0, 0, kind.scale, '#b9856b', 5.5);
+        g.restore();
+      }
+      for (const x of layers[1]) drawObject(x, t);
+      for (const s of R.shots) {
+        const age = t - s.t;
+        if (age < 0) break;
+        if (age > s.ms) continue;
+        const x = s.x + Math.cos(s.dir) * s.speed * age, y = s.y + Math.sin(s.dir) * s.speed * age;
+        if (!inView(x, y, 90)) continue;
+        g.save(); g.translate(X(x), Y(y)); g.scale(k, k); g.rotate(s.dir);
+        const im = s.type === 1 || s.type === 4 ? null : pic('weapons/' + (s.type === 5 ? 'bullet_1' : 'arrow_1') + '.png');
+        if (im) { const z = s.type === 5 ? 160 : 103; g.drawImage(im, -z / 2, -z / 2, z, z); } else circle(0, 0, 10, '#939393', 5.5);
+        g.restore();
+      }
+      for (const x of here) if (x[2].layer > 0) drawPlayer(x[0], x[1], t);
+      for (const x of layers[2]) drawObject(x, t);
+      // past the edge of the map, then the game's own evening tint
+      g.fillStyle = 'rgba(0,0,0,.35)'; const l = X(0), r = X(MAP), u = Math.max(0, Y(0)), d = Math.min(H, Y(MAP));
+      if (u > 0) g.fillRect(0, 0, W, u); if (d < H) g.fillRect(0, d, W, H - d); if (l > 0) g.fillRect(0, u, l, d - u); if (r < W) g.fillRect(r, u, W - r, d - u);
+      g.fillStyle = 'rgba(0,0,70,.35)'; g.fillRect(0, 0, W, H);
+
+      const mine = R.me && R.me.look.at(t).team;
+      if (o.screen && R.me && 1080 * k < H * 0.96) { R.me.track.at(t, p0); g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 1.5; g.setLineDash([8, 6]); g.strokeRect(X(p0.x - 960), Y(p0.y - 540), 1920 * k, 1080 * k); g.setLineDash([]); }
+      if (o.follow) {
+        const q = o.follow, seen = q.track.seenAt(t) && q.hp.at(t) > 0;
+        q.track.at(t, p0);
+        if (!seen) { g.globalAlpha = 0.4; drawPlayer(q, { x: p0.x, y: p0.y, d: p0.d }, t); g.globalAlpha = 1; words(E.last(q.track.t, t) < 0 ? 'first seen here later' : 'last seen here', X(p0.x), Y(p0.y) + Math.max(14, 60 * k), 14, '#fff'); }
+        g.strokeStyle = '#7ee559'; g.lineWidth = 2.5; g.beginPath(); g.arc(X(p0.x), Y(p0.y), Math.max(11, (q.scale + 22) * k), 0, TAU); g.stroke();
+      }
+      if (o.names) {
+        for (const [q, pos, L] of here) {
+          const good = q.me || (!!mine && L.team === mine), size = Math.max(11, Math.min(34, 30 * k));
+          words((L.team ? '[' + L.team + '] ' : '') + (q.name || 'unknown'), X(pos.x), Y(pos.y) - Math.max(16, (q.scale + 34) * k), size, '#fff');
+          bar(pos, q.scale, q.hp.at(t), q.maxHp || 100, good);
+        }
+        for (const [b, pos, kind] of beasts) bar(pos, kind.scale, b.hp.at(t), kind.health || 100, false);
+      }
+      for (let i = E.last(textTimes, t); i >= 0; i--) {
+        const x = R.texts[i], age = t - x.t;
+        if (age > 500 || k < 0.16) break;
+        words(String(Math.round(Math.abs(x.v))), X(x.x), Y(x.y - 0.18 * age), Math.max(13, Math.min(60, 50 * k)), x.v >= 0 ? '#fff' : '#8ecc51');
+      }
+      for (const m of o.marks || []) {
+        const now = Math.abs(m.t - t) < 3000, x = X(m.x), y = Y(m.y);
+        if (x < -80 || y < -40 || x > W + 80 || y > H + 60) continue;
+        g.globalAlpha = now ? 1 : 0.5;
+        g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x - 5, y - 9, x - 11, y - 13, x - 11, y - 21); g.arc(x, y - 21, 11, Math.PI, 0); g.bezierCurveTo(x + 11, y - 13, x + 5, y - 9, x, y); g.closePath();
+        g.fillStyle = m.color; g.fill(); g.strokeStyle = '#1b1d1f'; g.lineWidth = 2; g.stroke(); circle(x, y - 21, 4, '#1b1d1f');
+        if (now) words(m.text, x, y - 44, 14, '#fff');
+        g.globalAlpha = 1;
+      }
+    }
+    const textTimes = R.texts.map((x) => x.t);
+    return { draw, toWorld: (x, y) => ({ x: (x - W / 2) / k + cx, y: (y - H / 2) / k + cy }),
+      // the player under the pointer
+      hit(x, y) { let best = null, bd = 1e9; for (const q of R.players) { if (!q.track.seenAt(T) || !(q.hp.at(T) > 0)) continue; q.track.at(T, p0); const d = Math.hypot(X(p0.x) - x, Y(p0.y) - y); if (d < Math.max(14, q.scale * 1.3 * k) && d < bd) { bd = d; best = q; } } return best; } };
+  };
+  root.ReplayDraw.SKINS = SKINS;
+  root.ReplayDraw.weaponName = (L) => (L.build >= 0 ? (ITEMS[L.build] || '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : (TIER_NAME[L.tier] ? TIER_NAME[L.tier] + ' ' : '') + ((WEAPONS[L.weapon] || [])[1] || ''));
+  root.ReplayDraw.MAP = MAP;
+})(window);

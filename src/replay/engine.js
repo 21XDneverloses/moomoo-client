@@ -1,0 +1,185 @@
+'use strict';
+// Match Replay: turns a recording (record.js) into something that can be shown
+// at any moment. Everything becomes a track over time, so jumping anywhere costs
+// the same as playing. No drawing in here; runs in the viewer page and in Node.
+(function (root) {
+  const OP = { PLAYER: 1, MOVES: 2, LOOK: 3, GONE: 4, HP: 5, ATTACK: 6, ANIMALS: 7, AGONE: 8, SHOT: 9, OBJ: 10, OBJDEL: 11, OBJOWNER: 12, TEXT: 13, KILLS: 14, DEATH: 15, LEFT: 16, KIND: 17, TURRET: 18 };
+  const LEN = { 1: 10, 3: 10, 5: 2, 6: 3, 9: 7, 11: 1, 12: 1, 13: 3, 14: 1, 15: 0, 16: 1, 17: 7, 18: 2 };   // values after [op, t]
+  const EACH = { 2: 4, 4: 1, 7: 7, 8: 1, 10: 8 };                                                     // values per entry, after [op, t, count]
+  const TICK = 111;           // the server's update (9 a second)
+
+  // index of the last entry with ts[i] <= t, or -1
+  function last(ts, t) {
+    let lo = 0, hi = ts.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (ts[m] <= t) lo = m + 1; else hi = m; }
+    return lo - 1;
+  }
+  const turn = (a, b, f) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; else if (d < -Math.PI) d += Math.PI * 2; return a + d * f; };
+
+  class Track {             // where something was
+    constructor() { this.t = []; this.x = []; this.y = []; this.d = []; this.seen = []; }   // seen: [from, to] pairs in ms
+    show(t) { const s = this.seen, l = s.length; if (!l || s[l - 1] !== Infinity) s.push(t, Infinity); }
+    hide(t) { const s = this.seen, l = s.length; if (l && s[l - 1] === Infinity) s[l - 1] = t; }
+    add(t, x, y, d) { this.t.push(t); this.x.push(x); this.y.push(y); this.d.push(d); this.show(t); }
+    seenAt(t) { const s = this.seen, i = last(s, t); return i >= 0 && i % 2 === 0; }
+    // the next time it is seen after t, or -1
+    nextSeen(t) { for (let i = 0; i < this.seen.length; i += 2) if (this.seen[i] > t) return this.seen[i]; return -1; }
+    at(t, out) {
+      const i = last(this.t, t);
+      if (i < 0) { out.x = this.x[0]; out.y = this.y[0]; out.d = this.d[0]; return out; }
+      const j = i + 1;
+      out.x = this.x[i]; out.y = this.y[i]; out.d = this.d[i];
+      if (j < this.t.length) {
+        // The server leaves out whoever stands still: they start moving one update before the next entry.
+        const from = Math.max(this.t[i], this.t[j] - TICK * 1.5);
+        // came back after being off screen, or a teleport: no sliding across the map
+        const cut = this.seenAt(t) && Math.hypot(this.x[j] - this.x[i], this.y[j] - this.y[i]) < 700 && last(this.seen, this.t[j]) === last(this.seen, t);
+        if (t > from && cut) {
+          const f = (t - from) / Math.max(1, this.t[j] - from);
+          out.x += (this.x[j] - out.x) * f; out.y += (this.y[j] - out.y) * f; out.d = turn(out.d, this.d[j], f);
+        }
+      }
+      return out;
+    }
+  }
+  class Steps {             // a value that changes in steps
+    constructor() { this.t = []; this.v = []; }
+    add(t, v) { this.t.push(t); this.v.push(v); }
+    at(t) { const i = last(this.t, t); return i < 0 ? this.v[0] : this.v[i]; }
+  }
+
+  // chunks: [{ strings: [..], data: Float32Array }]
+  function build(chunks) {
+    const strings = [], S = (i) => (i >= 0 && strings[i] != null ? strings[i] : '');
+    const players = [], bySid = new Map(), animals = [], beast = new Map(), objects = [], obj = new Map(), kinds = new Map();
+    const shots = [], texts = [], kills = [], deaths = [], turrets = new Map();
+    let end = 0, me = null, damaged = false;
+    const NOLOOK = { build: -1, weapon: 0, tier: 0, team: '', leader: 0, hat: 0, acc: 0, layer: 0 };
+    const person = (sid) => bySid.get(sid);
+    function closeObj(sid, t) { const o = obj.get(sid); if (o) { o.to = t; obj.delete(sid); } }
+
+    for (const c of chunks) {
+      for (const s of c.strings) strings.push(s);
+      const d = c.data;
+      let i = 0;
+      while (i + 1 < d.length) {
+        const op = d[i], t = d[i + 1]; let p = i + 2;
+        let count = 1, size = LEN[op];
+        if (size === undefined) { if (!EACH[op]) { damaged = true; break; } count = d[p++]; size = EACH[op]; }
+        if (!(count >= 0) || p + count * size > d.length) { damaged = true; break; }
+        i = p + count * size;
+        if (t > end) end = t;
+        if (op === OP.PLAYER) {
+          const sid = d[p], name = S(d[p + 1]);
+          let q = bySid.get(sid);
+          if (!q || q.name !== name) {      // (an sid is used again for the next player)
+            if (q) q.track.hide(t);
+            q = { key: players.length, sid, name, scale: d[p + 7], skin: d[p + 8], me: d[p + 9] === 1, track: new Track(), hp: new Steps(), look: new Steps(), hits: { t: [], weapon: [], hit: [] }, spawns: [] };
+            players.push(q); bySid.set(sid, q);
+            q.look.add(t, NOLOOK);
+          }
+          q.maxHp = d[p + 6]; q.hp.add(t, d[p + 5]); q.spawns.push(t);
+          if (q.track.t.length && q.track.seenAt(t)) q.track.hide(t);
+          // a join message has a place, but they are on your screen only once an update moves them
+          if (d[p + 9]) q.track.add(t, d[p + 2], d[p + 3], d[p + 4]);
+          if (q.me) me = q;
+        } else if (op === OP.MOVES) {
+          for (let k = 0; k < count; k++, p += 4) { const q = person(d[p]); if (q) q.track.add(t, d[p + 1], d[p + 2], d[p + 3]); }
+        } else if (op === OP.LOOK) {
+          const q = person(d[p]);
+          if (q) q.look.add(t, { build: d[p + 1], weapon: d[p + 2], tier: d[p + 3], team: S(d[p + 4]), leader: d[p + 5], hat: d[p + 6], acc: d[p + 7], layer: d[p + 9] });
+        } else if (op === OP.GONE) { for (let k = 0; k < count; k++) { const q = person(d[p + k]); if (q) q.track.hide(t); } }
+        else if (op === OP.LEFT) { const q = person(d[p]); if (q) { q.track.hide(t); bySid.delete(d[p]); } }
+        else if (op === OP.HP) { const q = person(d[p]); if (q) q.hp.add(t, d[p + 1]); }
+        else if (op === OP.ATTACK) { const q = person(d[p]); if (q) { q.hits.t.push(t); q.hits.hit.push(d[p + 1]); q.hits.weapon.push(d[p + 2]); } }
+        else if (op === OP.ANIMALS) {
+          for (let k = 0; k < count; k++, p += 7) {
+            const sid = d[p]; let b = beast.get(sid);
+            if (!b || b.type !== d[p + 1]) { if (b) b.track.hide(t); b = { sid, type: d[p + 1], track: new Track(), hp: new Steps(), state: new Steps() }; beast.set(sid, b); animals.push(b); }
+            b.track.add(t, d[p + 2], d[p + 3], d[p + 4]);
+            if (!b.hp.t.length || b.hp.v[b.hp.v.length - 1] !== d[p + 5]) b.hp.add(t, d[p + 5]);
+            if (!b.state.t.length || b.state.v[b.state.v.length - 1] !== d[p + 6]) b.state.add(t, d[p + 6]);
+          }
+        } else if (op === OP.AGONE) { for (let k = 0; k < count; k++) { const b = beast.get(d[p + k]); if (b) b.track.hide(t); } }
+        else if (op === OP.SHOT) shots.push({ t, x: d[p], y: d[p + 1], dir: d[p + 2], range: d[p + 3], speed: d[p + 4], type: d[p + 5], layer: d[p + 6], ms: d[p + 4] > 0 ? d[p + 3] / d[p + 4] : 0 });
+        else if (op === OP.OBJ) {
+          for (let k = 0; k < count; k++, p += 8) {
+            const sid = d[p], old = obj.get(sid);
+            // the server sends an object again each time it comes into view
+            if (old && old.x === d[p + 1] && old.y === d[p + 2] && old.id === d[p + 6] && old.type === d[p + 5]) { old.owner = d[p + 7]; continue; }
+            if (old) old.to = t;
+            const o = { sid, x: d[p + 1], y: d[p + 2], dir: d[p + 3], scale: d[p + 4], type: d[p + 5], id: d[p + 6], owner: d[p + 7], from: t, to: Infinity };
+            obj.set(sid, o); objects.push(o);
+          }
+        } else if (op === OP.OBJDEL) closeObj(d[p], t);
+        else if (op === OP.OBJOWNER) { for (const [sid, o] of obj) if (o.owner === d[p]) closeObj(sid, t); }
+        else if (op === OP.TEXT) texts.push({ t, x: d[p], y: d[p + 1], v: d[p + 2] });
+        else if (op === OP.KILLS) kills.push({ t, n: d[p] });
+        else if (op === OP.DEATH) { deaths.push({ t }); if (me) me.hp.add(t, 0); }
+        else if (op === OP.KIND) kinds.set(d[p], { src: S(d[p + 1]), name: S(d[p + 2]), scale: d[p + 3], health: d[p + 4], mlt: d[p + 5] || 1, boss: !!d[p + 6] });
+        else if (op === OP.TURRET) { const o = obj.get(d[p]); if (o) { let l = turrets.get(o); if (!l) turrets.set(o, l = { t: [], d: [] }); l.t.push(t); l.d.push(d[p + 1]); } }
+      }
+    }
+    for (const q of players) for (let k = 1; k < q.track.seen.length; k += 2) if (q.track.seen[k] === Infinity) q.track.seen[k] = end + 1;
+    for (const q of animals) for (let k = 1; k < q.track.seen.length; k += 2) if (q.track.seen[k] === Infinity) q.track.seen[k] = end + 1;
+
+    const at = { x: 0, y: 0, d: 0 };
+    // The server never says who you killed: it is the player whose health ran out
+    // right then (or who went off screen), closest to your last damage number.
+    function victim(t) {
+      const hit = texts.filter((x) => x.v > 0 && t - x.t < 500 && x.t - t < 150).pop();
+      let best = null, bd = Infinity;
+      for (const q of players) {
+        if (q.me || !q.track.t.length) continue;
+        const h = q.hp.t.some((ht, k) => q.hp.v[k] <= 0 && Math.abs(ht - t) < 400);
+        const g = q.track.seen.some((s, k) => k % 2 === 1 && Math.abs(s - t) < 400);
+        if (!h && !g) continue;
+        q.track.at(t, at);
+        const dist = (hit ? Math.hypot(at.x - hit.x, at.y - hit.y) : 0) + (h ? 0 : 200);
+        if (dist < bd && dist < 500) { bd = dist; best = q; }
+      }
+      return best;
+    }
+    const events = [];
+    for (let k = 0; k < kills.length; k++) {
+      if (!(kills[k].n > (k ? kills[k - 1].n : 0))) continue;
+      const v = victim(kills[k].t);
+      events.push({ type: 'kill', t: kills[k].t, text: v ? 'Killed ' + (v.name || 'unknown') : 'Kill', who: v });
+    }
+    for (const x of deaths) events.push({ type: 'death', t: x.t, text: 'You died', who: me });
+    events.sort((a, b) => a.t - b.t);
+
+    const watch = (q) => q.track.seen.reduce((s, v, k) => s + (k % 2 ? v : -v), 0);
+    for (const q of players) q.onScreen = q.track.t.length ? watch(q) : 0;
+    const seenPlayers = players.filter((q) => q.track.t.length).sort((a, b) => (b.me - a.me) || b.onScreen - a.onScreen);
+    return { duration: end, players: seenPlayers, me, animals: animals.filter((b) => b.track.t.length), objects, shots, texts, events, kinds, turrets, damaged, kills };
+  }
+
+  // A file's bytes (already unpacked): [u32 json length][json padded to 4][u32 float count][floats] ...
+  function parse(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), out = [], dec = new TextDecoder();
+    let i = 0;
+    while (i + 8 <= u8.length) {
+      const jl = dv.getUint32(i, true); i += 4;
+      const pad = (4 - (jl % 4)) % 4;
+      if (i + jl + pad + 4 > u8.length) break;
+      let strings; try { strings = JSON.parse(dec.decode(u8.subarray(i, i + jl))); } catch (e) { break; }
+      i += jl + pad;
+      const n = dv.getUint32(i, true); i += 4;
+      if (i + n * 4 > u8.length) break;
+      out.push({ strings, data: new Float32Array(u8.slice(i, i + n * 4).buffer) });
+      i += n * 4;
+    }
+    return out;
+  }
+  function pack(strings, floats) {
+    const j = new TextEncoder().encode(JSON.stringify(strings)), pad = (4 - (j.length % 4)) % 4;
+    const out = new Uint8Array(8 + j.length + pad + floats.length * 4), dv = new DataView(out.buffer);
+    dv.setUint32(0, j.length, true); out.set(j, 4); dv.setUint32(4 + j.length + pad, floats.length, true);
+    out.set(new Uint8Array(floats.buffer, floats.byteOffset, floats.byteLength), 8 + j.length + pad);
+    return out;
+  }
+  const api = { OP, build, parse, pack, last, Track, Steps };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ReplayEngine = api;
+})(typeof window !== 'undefined' ? window : globalThis);

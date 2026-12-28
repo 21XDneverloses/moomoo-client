@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: https://moomoo.io">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hammersmith+One&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="viewer.css">
+<title>Match Replay</title>
+</head>
+<body>
+<div class="stage" id="stage">
+  <canvas id="map" tabindex="0" aria-label="The match. Drag to move, scroll to zoom, click a player to follow them."></canvas>
+  <div class="top"><b id="title"></b><span id="follow"></span><button id="jump" hidden></button></div>
+  <div class="tools" role="group" aria-label="View">
+    <button id="zIn" title="Zoom in (+)" aria-label="Zoom in">+</button>
+    <span id="zoom">100%</span>
+    <button id="zOut" title="Zoom out (-)" aria-label="Zoom out">−</button>
+    <button id="zMap" title="Whole map (0)">Map</button>
+    <button id="zMe" title="Back to you (F)">Me</button>
+  </div>
+  <div class="load" id="load">Loading the replay…</div>
+</div>
+<aside>
+  <div class="tabs" role="tablist"><button role="tab" data-tab="players" id="tabPlayers">Players</button><button role="tab" data-tab="marks" id="tabMarks">Markers</button></div>
+  <div class="list" id="players" role="tabpanel" aria-labelledby="tabPlayers"></div>
+  <div class="list" id="marks" role="tabpanel" aria-labelledby="tabMarks" hidden></div>
+  <div class="opts"><label><input type="checkbox" id="oTrail" checked> Trail of who you follow</label><label><input type="checkbox" id="oScreen" checked> Outline of your screen</label><label><input type="checkbox" id="oNames" checked> Names and health</label></div>
+</aside>
+<footer>
+  <canvas id="line" role="slider" tabindex="0" aria-label="Time in the match"></canvas>
+  <div class="ctl">
+    <button class="play" id="play" title="Play / pause (Space)" aria-label="Play">▶</button>
+    <button id="back" title="Back 5 s (Left)">−5 s</button><button id="fwd" title="Forward 5 s (Right)">+5 s</button>
+    <span class="time" id="time">0:00 / 0:00</span>
+    <span class="grow"></span>
+    <button id="prev" title="Previous moment ([)">Previous</button><button id="next" title="Next moment (])">Next</button>
+    <button class="mark" id="mark" title="Add a marker here (M). Right-click the map to put one on a spot.">Add marker</button>
+    <label class="speed">Speed <select id="speed"><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option><option value="8">8x</option></select></label>
+  </div>
+</footer>
+<div class="tip" id="tip" hidden></div>
+<script src="engine.js"></script>
+<script src="draw.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

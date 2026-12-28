@@ -27,6 +27,7 @@ function go(page) {
   if (page === 'versions') loadVersions();
   if (page === 'textures') showTextures();
   if (page === 'clips') showClips(); else if (clipsUi) clipsUi.hide();
+  if (page === 'replays') showReplays(); else if (replaysUi) replaysUi.hide();
 }
 $$('.nav').forEach((b) => { b.onclick = () => go(b.dataset.page); });
 $('#allNotes').onclick = () => go('versions');
@@ -57,6 +58,16 @@ mmc.onClips(() => { if (clipsUi) clipsUi.changed(); });
 mmc.onClipState((s) => { if (clipsUi) clipsUi.onState(s); });
 mmc.onClipShare((id, stage, p) => { if (clipsUi) clipsUi.onShare(id, stage, p); });
 mmc.onClipShow(() => go('clips'));
+
+// ---- Match Replay (replays-ui.js) ----
+let replaysUi = null;
+function showReplays() {
+  /* global buildReplays */
+  if (!replaysUi) replaysUi = buildReplays({ node: $('#page-replays'), call: (...a) => mmc.replays(...a), cfg: () => cfg, set });
+  replaysUi.show();
+}
+mmc.onReplays(() => { if (replaysUi) replaysUi.changed(); });
+mmc.onReplayShow(() => go('replays'));
 
 // ---- settings controls (all apply live) ----
 function set(key, value) { cfg[key] = value; mmc.set(key, value); paint(); }
@@ -94,6 +105,7 @@ function paintTheme() {
 function paint() {
   paintTheme();
   if (clipsUi) clipsUi.paint();
+  if (replaysUi) replaysUi.paint();
   if (typeof paintPicker === 'function' && document.getElementById('pickRegion')) try { paintPicker(); } catch { /* before the picker is set up */ }
   $('#qCap').value = String(cfg.fpsCap);
   $$('select[data-cap]').forEach((s) => { s.value = String(cfg[s.dataset.cap]); });

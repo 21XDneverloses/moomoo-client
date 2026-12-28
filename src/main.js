@@ -402,6 +402,10 @@ const DEFAULTS = {
   kcCodec: 'auto',          // 'auto' = tested on this graphics card, H.265 if it is fast enough | 'hevc' | 'h264'
   kcDiskGB: 2,              // the Killclipper library's limit, oldest deleted first
   kcToast: true,
+  // 1.0.67: Match Replay (replay/, live): records each match as data and plays it back in its own window
+  replayOn: false,
+  replayMarkKey: 'F7',      // drops a marker while you play
+  replayDiskMB: 500,        // oldest deleted first; kept replays don't count
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };
@@ -1000,9 +1004,9 @@ function createWindow() {
   win.webContents.on('did-navigate', applyZoom);
   win.webContents.on('dom-ready', applyZoom);
   win.webContents.once('did-finish-load', () => readGpuInfo('game'));
-  win.on('closed', () => { win = null; matchKnown = false; presence.stop(); setWinTimer(false); });
+  win.on('closed', () => { win = null; if (replay) replay.gameGone(); matchKnown = false; presence.stop(); setWinTimer(false); });
 
-  win.webContents.on('did-navigate', (_e, url) => { logLine(`page ${url}`); updateTitle(); });
+  win.webContents.on('did-navigate', (_e, url) => { if (replay) replay.gameGone(); logLine(`page ${url}`); updateTitle(); });
   const presenceSite = (_e, url) => { try { presence.set({ sandbox: isSandboxHost(new URL(url).hostname) }); } catch { /* ignore */ } };
   win.webContents.on('did-navigate', presenceSite);
   win.webContents.on('did-navigate-in-page', presenceSite);
@@ -1174,10 +1178,23 @@ function setupKillclipper() {   // after loadConfig()
     kc = killclipper.setup({ ipcMain, BrowserWindow, session, protocol, shell, clipboard, shareUrl: SHARE_URL, app, cfg: () => config, log: logLine,
       set: (k, v) => applySetting(k, v), gameWin: () => win, launcherWin: () => launcher, refreshHz, screenScale,
       gpuName: () => (gpuSummary ? gpuSummary.name + ' ' + gpuSummary.vendor : ''), sandbox: currentSandbox,
-      openLibrary: () => { const open = launcher && !launcher.isDestroyed(); libraryFirst = !open; createLauncher(); if (open) launcher.webContents.send('mmc:kc-show'); } });
+      openLibrary: () => { const open = launcher && !launcher.isDestroyed(); libraryFirst = open ? '' : 'clips'; createLauncher(); if (open) launcher.webContents.send('mmc:kc-show'); } });
   } catch (e) { logLine('killclipper unavailable: ' + e.message); }
 }
-let libraryFirst = false;   // the launcher opens on the Killclipper tab
+let libraryFirst = '';   // the launcher opens on this page (Clips / Replays)
+
+// ---- Match Replay (replay/main.js) ----
+let replay = null;
+function setupReplay() {   // after setupTextures()
+  try {
+    replay = require('./replay/main')({ ipcMain, BrowserWindow, shell, app, cfg: () => config, log: logLine, gameWin: () => win, launcherWin: () => launcher, sandbox: currentSandbox,
+      textures: () => {   // your texture pack, the game's own pictures (the copy the client keeps), and the built-in pack as a last resort
+        const st = tex && tex.store, all = (m) => Object.fromEntries([...m].map(([k, b]) => [k, require('./texpacks').dataUrl(b)]));
+        return st ? { pack: config.texturePacks && st.exists(config.texturePack) ? all(st.read(config.texturePack)) : {}, game: all(st.readDefaults()), builtin: all(st.read('MooMoo Client')) } : null;
+      },
+      openLibrary: () => { const open = launcher && !launcher.isDestroyed(); libraryFirst = open ? '' : 'replays'; createLauncher(); if (open) launcher.webContents.send('mmc:rp-show'); } });
+  } catch (e) { logLine('replay unavailable: ' + e.message); }
+}
 
 // ---- In-game settings panel ----
 const PANEL_KEYS = {
@@ -1477,6 +1494,9 @@ const PANEL_KEYS = {
   kcCodec: { type: 'string', values: ['auto', 'hevc', 'h264'] },
   kcDiskGB: { type: 'number', min: 0.5, max: 200 },
   kcToast: { type: 'boolean' },
+  replayOn: { type: 'boolean' },
+  replayMarkKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
+  replayDiskMB: { type: 'number', min: 50, max: 20000, int: true },
 };
 // HUD editor positions: only known shapes of plain numbers are kept.
 function cleanLayout(v) {
@@ -1532,6 +1552,7 @@ function applySetting(key, value, save = true) {
   if (key === 'showOnlineCount') applyOnline();
   if (key === 'cpuSaver' || key === 'plainMode') setWinTimer(wantWinTimer());
   if (kc && (key === 'killclipper' || key === 'plainMode' || key === 'fpsCap' || key.startsWith('kc'))) kc.changed(key);
+  if (replay && (key === 'replayOn' || key === 'plainMode' || key === 'replayDiskMB')) replay.changed(key);
   if ((key === 'texturePacks' || key === 'texturePack') && tex && !texQuiet) { tex.settingChanged(); refreshFetch(); }
   return true;
 }
@@ -1540,7 +1561,7 @@ function applySetting(key, value, save = true) {
 // App-wide switches stay out of profiles (updates, launcher, Plain Mode,
 // GPU, the always-on canvas hooks, the menu key).
 const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'keybinds', 'discordPresence', 'showOnlineCount', 'texturePacks', 'texturePack',
-  'killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast']);
+  'killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast', 'replayOn', 'replayMarkKey', 'replayDiskMB']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
 // Everything else applies live. FPS Unlock is an engine switch (app restart);
 // Direct to Screen is how the game's canvas is made (page reload). Render
@@ -1817,8 +1838,8 @@ ipcMain.on('launcher:window', (e, what) => {
 });
 ipcMain.on('launcher:info', (e) => {
   e.returnValue = { version: app.getVersion(), platform: process.platform, arch: process.arch,
-    config: { ...config }, update: require('./updater').getState(), gameOpen: !!(win && !win.isDestroyed()), page: libraryFirst ? 'clips' : '' };
-  libraryFirst = false;
+    config: { ...config }, update: require('./updater').getState(), gameOpen: !!(win && !win.isDestroyed()), page: libraryFirst };
+  libraryFirst = '';
 });
 ipcMain.on('launcher:open', (_e, url) => {
   if (typeof url === 'string' && /^https:\/\/(github\.com\/21XDneverloses\/|(sandbox\.)?moomoo\.io\/)/.test(url)) shell.openExternal(url);
@@ -1837,6 +1858,7 @@ if (gotLock) app.whenReady().then(async () => {
   logLine(`app-start ${groupsLine()}`);
   setupTextures();
   setupKillclipper();
+  setupReplay();
   logLine(`platform ${process.platform} ${process.arch} os=${require('os').release()}${IS_WIN ? ` winBuild=${WIN_BUILD} win10=${IS_WIN10 ? 1 : 0}` : ''} electron=${process.versions.electron} chrome=${process.versions.chrome}`);
   logLine(`graphics backend=${GPU_BACKEND} highPerf=${!PLAIN_AT_LAUNCH && EARLY.gpuHighPerf !== false ? 1 : 0} zoom=${config.zoom}`);
   buildMenu();
@@ -1868,7 +1890,7 @@ app.on('will-quit', () => presence.stop());
 // Make sure the app is really gone after it is asked to quit: something still
 // shutting down (a hung page, the network monitor, the ad blocker) must not
 // leave a background process behind, which also blocks the Windows installer.
-app.on('before-quit', () => { setWinTimer(false); presence.stop(); online.stop(); setTimeout(() => app.exit(0), 4000).unref(); });
+app.on('before-quit', () => { if (replay) replay.gameGone(); setWinTimer(false); presence.stop(); online.stop(); setTimeout(() => app.exit(0), 4000).unref(); });
 
 if (process.env.MMC_TEST_CLOSE) {
   app.whenReady().then(() => setTimeout(() => app.quit(), Number(process.env.MMC_TEST_CLOSE)));

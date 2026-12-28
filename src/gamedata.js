@@ -229,7 +229,7 @@ module.exports = function gameDataPage(initial) {
       entity.reloadAt = now;
     }
     // Killclipper (killclipper/detect.js) is told each message after it was read, with the same time.
-    const GAME_TAP = Symbol.for('mmc.gameTap');
+    const GAME_TAP = Symbol.for('mmc.gameTap'), REPLAY_TAP = Symbol.for('mmc.replayTap');   // (replay/record.js)
     let seenAt = 0;
     function observe(kind, args) {
       const now = seenAt = performance.now();
@@ -558,7 +558,7 @@ module.exports = function gameDataPage(initial) {
       // The network dispatcher calls decoded handlers with an undefined receiver.
       // Reflect.apply preserves the receiver, result, exceptions and argument list.
       if (!stopped && thisArg == null && Array.isArray(args) && args.length <= 10) {
-        try { const kind = classify(this); if (kind) { observe(kind, args); packets++; const tap = window[GAME_TAP]; if (tap) tap(kind, args, seenAt); } } catch { errors++; }
+        try { const kind = classify(this); if (kind) { observe(kind, args); packets++; const tap = window[GAME_TAP]; if (tap) tap(kind, args, seenAt); const rt = window[REPLAY_TAP]; if (rt) rt(kind, args, seenAt); } } catch { errors++; }
       }
       return invoke(originalApply, this, [thisArg, args]);
     }
@@ -733,7 +733,7 @@ module.exports = function gameDataPage(initial) {
     frameId = setInterval(() => { const now = performance.now(); if (now - lastHook > 100 && now - lastDraw >= 8) { lastDraw = now; draw(now); } }, 8);
     // Read-only view for the HUD modules (hudmods.js). They only draw.
     window[Symbol.for('mmc.gameData')] = {
-      players, animals, objects, itemCounts, tribe, bosses, XP_TIERS, wxp, hurt, ownedHats,
+      players, animals, animalKinds, objects, itemCounts, tribe, bosses, XP_TIERS, wxp, hurt, ownedHats,
       get self() { return player; },
       get selfTeam() { return selfTeam; },
       get mates() { return mates; },

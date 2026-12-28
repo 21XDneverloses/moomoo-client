@@ -29,5 +29,9 @@ contextBridge.exposeInMainWorld('mmc', {
   onClipState: (fn) => ipcRenderer.on('mmc:kc-state', (_e, s) => fn(s)),
   onClipShare: (fn) => ipcRenderer.on('mmc:kc-share', (_e, id, stage, p) => fn(id, stage, p)),
   onClipShow: (fn) => ipcRenderer.on('mmc:kc-show', () => fn()),
+  // Match Replay (replay/main.js)
+  replays: (action, id, x) => ipcRenderer.invoke('rp', action, id, x),
+  onReplays: (fn) => ipcRenderer.on('mmc:rp-changed', () => fn()),
+  onReplayShow: (fn) => ipcRenderer.on('mmc:rp-show', () => fn()),
   onTex: (fn) => ipcRenderer.on('mmc:tex-changed', (_e, s) => fn(s)),
 });
