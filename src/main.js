@@ -361,6 +361,20 @@ const DEFAULTS = {
   hurtFlash: false,       // Hurt Flash: screen edges flash when your health drops
   hurtStyle: 'edges', hurtColor: '#ff0000', hurtStrength: 60, hurtSize: 25, hurtDuration: 0.5,
   hurtScale: true, hurtMin: 0, hurtLow: false, hurtLowPct: 30,
+  // 1.0.71: effects (effects.js, live, only drawn), each its own switch
+  fxKill: false,          // where someone you killed stood
+  fxKillStyle: 'burst',   // 'burst' | 'shockwave' | 'lightning' | 'confetti' | 'stars'
+  fxKillColor: '#ffd84a', fxKillSize: 100, fxKillAnimals: false,
+  fxSwing: false,         // an arc behind a swinging melee weapon
+  fxSwingWho: 'all',      // 'self' | 'all'
+  fxSwingMode: 'one',     // 'one' colour | 'tier' (the weapon's material)
+  fxSwingColor: '#ffffff', fxSwingOpacity: 60,
+  fxBreak: false,         // pieces when a building is destroyed
+  fxBreakAmount: 100, fxBreakAuto: true, fxBreakColor: '#a5743f',
+  fxPlace: false,         // where a building is placed
+  fxPlaceStyle: 'ring',   // 'ring' | 'dust' | 'sparks'
+  fxPlaceWho: 'all',      // 'self' | 'all'
+  fxPlaceColor: '#ffffff',
   mapDetail: false,       // biomes, gold ore and bosses on the game's minimap
   mapBosses: false, mapGold: false,
   mapTrees: false, mapRocks: false, mapBushes: false, mapCacti: false,   // resources you have seen, on both maps
@@ -594,7 +608,7 @@ function patchOpts() {
   return { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers,
     skip: true, skipOn: !!config.skipIdle, smooth: true, smoothOn: !!config.smoothNet,
     names: canvasFx, chatColor: canvasFx, nameColor: canvasFx, nameAlpha: canvasFx, mapColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
-    world: canvasFx, bars: canvasFx, clean: true, light: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
+    world: canvasFx, bars: canvasFx, clean: true, light: canvasFx, effects: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
     spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed,
     native: true, grid: true, tex: true, direct: !!config.directToScreen, motion: true, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) };
 }
@@ -1462,6 +1476,24 @@ const PANEL_KEYS = {
   hurtMin: { type: 'number', min: 0, max: 100, int: true },
   hurtLow: { type: 'boolean' },
   hurtLowPct: { type: 'number', min: 10, max: 60, int: true },
+  fxKill: { type: 'boolean' },
+  fxKillStyle: { type: 'string', values: ['burst', 'shockwave', 'lightning', 'confetti', 'stars'] },
+  fxKillColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  fxKillSize: { type: 'number', min: 50, max: 200, int: true },
+  fxKillAnimals: { type: 'boolean' },
+  fxSwing: { type: 'boolean' },
+  fxSwingWho: { type: 'string', values: ['self', 'all'] },
+  fxSwingMode: { type: 'string', values: ['one', 'tier'] },
+  fxSwingColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  fxSwingOpacity: { type: 'number', min: 10, max: 100, int: true },
+  fxBreak: { type: 'boolean' },
+  fxBreakAmount: { type: 'number', min: 50, max: 200, int: true },
+  fxBreakAuto: { type: 'boolean' },
+  fxBreakColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  fxPlace: { type: 'boolean' },
+  fxPlaceStyle: { type: 'string', values: ['ring', 'dust', 'sparks'] },
+  fxPlaceWho: { type: 'string', values: ['self', 'all'] },
+  fxPlaceColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   mapDetail: { type: 'boolean' },
   mapBosses: { type: 'boolean' },
   mapGold: { type: 'boolean' },

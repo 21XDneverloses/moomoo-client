@@ -1030,6 +1030,8 @@ if (G.visuals) contextBridge.executeInMainWorld({ func: require('./replay/record
 // Turret Reload, Detailed / Expanded Map). They only draw what gamedata.js
 // reads; every one is a live setting, all off by default.
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./hudmods'), args: [config] });
+// Kill / swing / break / place effects (1.0.71): only draw, each its own live setting, all off by default.
+if (G.visuals) contextBridge.executeInMainWorld({ func: require('./effects'), args: [config] });
 
 // Texture Packs (texpage.js): the active pack from page start; every change after that live.
 if (G.pageTweaks) {

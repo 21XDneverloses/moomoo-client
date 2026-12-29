@@ -31,6 +31,7 @@ const T = [
   ['frametrace-test.js', (out) => /all passed/.test(out)],
   ['lighting-test.js', (out) => /all passed/.test(out)],
   ['extras-1058-test.js', (out) => /all passed/.test(out)],
+  ['effects-test.js', (out) => /all passed/.test(out)],
 ];
 let hasJsdom = true;
 try { require.resolve('jsdom'); } catch (e) { hasJsdom = false; }
