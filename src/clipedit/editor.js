@@ -47,10 +47,15 @@ function mend(holes) {
   hold(null);
 }
 // While the recording plays, the mods follow the frames it shows, 60 a second at most: the video comes first.
-// If the video still falls behind the clock, they follow half as often, then a third.
-let frameAt = 0, gap = 15, clock0 = 0, video0 = 0;
+// If the video still falls behind the clock, they follow half as often, then a third, until it keeps up again.
+let frameAt = 0, gap = 15, clock0 = 0, video0 = 0, good = 0;
 function pace(now, ms, speed) {
-  if (!clock0 || now - clock0 > 1500 || ms < video0) { if (clock0 && ms > video0 && (now - clock0) - (ms - video0) / speed > 30) gap = Math.min(46, gap + 16); clock0 = now; video0 = ms; }
+  if (clock0 && now - clock0 < 1500 && ms >= video0) return;
+  if (clock0 && ms > video0) {
+    if ((now - clock0) - (ms - video0) / speed > 30) { gap = Math.min(46, gap + 16); good = 0; }
+    else if (++good >= 3) { gap = Math.max(15, gap - 16); good = 0; }
+  }
+  clock0 = now; video0 = ms;
 }
 video.requestVideoFrameCallback(function next(now, f) {
   video.requestVideoFrameCallback(next);
@@ -85,12 +90,14 @@ function start() {
   if (T >= ED.total(edit) - 40) T = 0;
   playing = true; $('play').textContent = '❚❚'; $('play').setAttribute('aria-label', 'Pause'); lastAt = performance.now();
   if (!drawn()) startPiece();
-  loop = requestAnimationFrame(tick);
+  loop = setTimeout(tick, 16);
 }
-function stop() { if (!playing) return; playing = false; hold(null); asked = 0; cancelAnimationFrame(loop); video.pause(); $('play').textContent = '▶'; $('play').setAttribute('aria-label', 'Play'); show(); }
-function tick(now) {
+function stop() { if (!playing) return; playing = false; hold(null); asked = 0; clearTimeout(loop); video.pause(); $('play').textContent = '▶'; $('play').setAttribute('aria-label', 'Play'); show(); }
+// (a timer: with FPS Unlock an animation frame comes hundreds of times a second and starves the video)
+function tick() {
+  const now = performance.now();
   if (!playing) return;
-  loop = requestAnimationFrame(tick);
+  loop = setTimeout(tick, 16);
   const len = ED.total(edit);
   if (drawn()) { T += Math.min(100, now - lastAt); } else if (!video.seeking) {
     // the video is the clock; at the end of a piece it goes on to the next one
