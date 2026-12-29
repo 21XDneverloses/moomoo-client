@@ -348,11 +348,11 @@ module.exports.setup = function setup(d) {
     return null;
   });
   protocol.handle(SCHEME, async (req) => {
-    const u = new URL(req.url), m = /^\/(killclipper|saved)\/([a-z0-9]{8,32})\.(mp4|jpg)$/.exec(u.pathname);
-    const file = u.hostname === token && m ? (m[3] === 'mp4' ? lib.fileOf(m[1], m[2]) : lib.thumbOf(m[1], m[2])) : null;
+    const u = new URL(req.url), m = /^\/(killclipper|saved)\/([a-z0-9]{8,32})\.(clean\.mp4|mp4|jpg)$/.exec(u.pathname);
+    const file = u.hostname === token && m ? (m[3] === 'clean.mp4' ? path.join(lib.dir(m[1]), m[2] + '.clean.mp4') : m[3] === 'mp4' ? lib.fileOf(m[1], m[2]) : lib.thumbOf(m[1], m[2])) : null;
     let size; try { size = file && (await fs.promises.stat(file)).size; } catch { /* gone */ }
     if (!size) return new Response('', { status: 404 });
-    const head = { 'content-type': m[3] === 'mp4' ? 'video/mp4' : 'image/jpeg', 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
+    const head = { 'content-type': /mp4$/.test(m[3]) ? 'video/mp4' : 'image/jpeg', 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
     const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get('range') || '');
     const from = r ? Number(r[1]) : 0, to = r && r[2] ? Math.min(Number(r[2]), size - 1) : size - 1;
     if (from > to) return new Response('', { status: 416, headers: { 'content-range': `bytes */${size}` } });

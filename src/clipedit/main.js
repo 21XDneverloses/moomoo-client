@@ -40,6 +40,11 @@ module.exports = function setup(d) {
     if (!c.match) return null;
     try { return Buffer.from((await work({ read: lib.dataOf(l, c.id) })).data); } catch (e) { log('clip editor match data: ' + e.message); return null; }
   }
+  // The same moments without any mods in the picture, if the clip has them: { file, url, offMs }
+  function cleanOf(l, c) {
+    const x = c.clean, file = path.join(lib.dir(l), c.id + '.clean.mp4');
+    return x && Number.isFinite(x.offMs) && fs.existsSync(file) ? { file, offMs: x.offMs, url: urlOf(l, c.id).replace(/\.mp4$/, '.clean.mp4') } : null;
+  }
   const wasOf = (c) => c.match.mods || ED.modsOf(cfg());      // the mods in the recording (clips from before 1.0.70 don't say)
   const stageLoad = (data, plan, c) => ({ was: ED.settingsOf(wasOf(c), cfg()), over: plan.over, from: c.match.fromMs, to: c.match.toMs, data, sets: textures() || {}, cfg: { ...cfg(), ...plan.set } });
 
@@ -102,7 +107,7 @@ module.exports = function setup(d) {
     ses.webRequest.onBeforeRequest((r, cb) => cb({ cancel: !/^(file|devtools|blob|data):/.test(r.url) }));
     try {
       const W = even(c.w), H = even(c.h);
-      const plan = edit.redraw && c.match ? ED.plan(edit.mods, wasOf(c), cfg()) : null;
+      const plan = edit.redraw && c.match ? ED.plan(edit.mods, wasOf(c), cfg(), !!cleanOf(l, c)) : null;
       if (plan && plan.how === 'video') edit.redraw = false;
       if (edit.redraw) {
         const data = await matchOf(l, c); if (!data) return { error: 'This clip has no match data, so its mods can\'t be changed.' };
@@ -118,7 +123,7 @@ module.exports = function setup(d) {
         listen = (ev, what, x) => {
           if (!alive(w) || ev.sender !== w.webContents) return;
           tick();
-          if (what === 'ready') w.webContents.send('ce:export', { from: src, to, edit, over: !!(plan && plan.over), width: W, height: H, fps, ways: process.env.MMC_KC_WAYS ? process.env.MMC_KC_WAYS.split(',') : undefined });
+          if (what === 'ready') w.webContents.send('ce:export', { from: src, to, edit, over: !!(plan && plan.over), clean: plan && plan.how === 'clean' ? cleanOf(l, c) : null, width: W, height: H, fps, ways: process.env.MMC_KC_WAYS ? process.env.MMC_KC_WAYS.split(',') : undefined });
           else if (what === 'progress') { w.webContents.send('ce:hold', !!inMatch()); if (alive(win)) win.webContents.send('ce:progress', x); }
           else { clearTimeout(timer); if (what === 'done') resolve(x); else reject(new Error(x)); }
         };
@@ -129,7 +134,7 @@ module.exports = function setup(d) {
       });
       const main = ED.total(edit) / 2;
       const n = await lib.add({ ...c, title: (c.title.replace(/ \(edited\)$/, '').slice(0, 70)) + ' (edited)', at: Date.now(), durMs: r.durMs, atMs: main, events: [], w: r.width, h: r.height, fps: r.fps, codec: r.codec, dropped: 0 }, to, r.bytes);
-      log(`clip editor saved ${edit.redraw ? (plan.over ? 'mods over video' : 'redrawn') : 'video'} ${r.width}x${r.height} ${r.fps}fps ${(r.durMs / 1000).toFixed(1)}s in ${(r.took / 1000).toFixed(1)}s by ${r.by} ms a frame: ${r.spent}${r.why.length ? ' (' + r.why.join('; ') + ')' : ''}`);
+      log(`clip editor saved ${edit.redraw ? (plan.how === 'clean' ? 'mods over clean video' : plan.over ? 'mods over video' : 'redrawn') : 'video'} ${r.width}x${r.height} ${r.fps}fps ${(r.durMs / 1000).toFixed(1)}s in ${(r.took / 1000).toFixed(1)}s by ${r.by} ms a frame: ${r.spent}${r.why.length ? ' (' + r.why.join('; ') + ')' : ''}`);
       const named = await lib.rename('killclipper', n.id, n.title).catch(() => null) || n;
       if (l === 'saved') await lib.move('killclipper', n.id);       // an edit of a kept clip is kept too
       else await enforce(n.id);
@@ -157,7 +162,7 @@ module.exports = function setup(d) {
         const at = clip(); if (!at) return { error: 'That clip is gone.' };
         const { l, c } = at, data = await matchOf(l, c);
         win.setTitle(c.title + ' · Clip Editor');
-        return { clip: { id: c.id, title: c.title, durMs: c.durMs, w: c.w, h: c.h, fps: c.fps, atMs: c.atMs, match: data ? c.match : null, view: data ? await viewOf(data, c) : null }, url: urlOf(l, c.id), mods: data ? wasOf(c) : ED.modsOf(cfg()), cfg: cfg(), stage: data ? stageLoad(data, { set: ED.settingsOf(wasOf(c), cfg()), over: null }, c) : null, theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent } };
+        return { clip: { id: c.id, title: c.title, durMs: c.durMs, w: c.w, h: c.h, fps: c.fps, atMs: c.atMs, match: data ? c.match : null, clean: data ? cleanOf(l, c) : null, view: data ? await viewOf(data, c) : null }, url: urlOf(l, c.id), mods: data ? wasOf(c) : ED.modsOf(cfg()), cfg: cfg(), stage: data ? stageLoad(data, { set: ED.settingsOf(wasOf(c), cfg()), over: null }, c) : null, theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent } };
       }
       if (action === 'export') return await save(e, x);
       if (action === 'cancel') { if (job) job.cancel(); return { ok: true }; }

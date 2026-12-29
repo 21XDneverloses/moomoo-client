@@ -17,7 +17,7 @@ function step(from, to) { if (!from.length) return; stop(); to.push(copy()); con
 // ---- the picture ----
 // how the picture is made right now (edit.js 'plan'): the recording, mods over the recording, or all drawn again
 let was = {};
-const plan = () => (edit.redraw ? ED.plan(edit.mods, was, cfg) : { how: 'video', over: null }), drawn = () => plan().how === 'full', staged = () => plan().how !== 'video';
+const plan = () => (edit.redraw ? ED.plan(edit.mods, was, cfg, !!info.clean) : { how: 'video', over: null }), drawn = () => plan().how === 'full', staged = () => plan().how !== 'video', bare = () => plan().how === 'clean';
 function fit() {
   if (!info) return;
   const k = Math.min((room.clientWidth - 24) / info.w, (room.clientHeight - 24) / info.h), w = Math.max(80, info.w * k), h = Math.max(50, info.h * k);
@@ -40,12 +40,44 @@ function ask(ms) {
 let filler = null, held = null;
 const hold = (f) => { if (held) held.close(); held = f; };
 function mend(holes) {
+  if (bare()) { $('fill').hidden = true; return mix(holes); } $('mix').hidden = true;
   const c = $('fill'); c.hidden = !staged() || drawn() || (!holes && !held) || video.readyState < 2; if (c.hidden) return hold(null);
   const w = Math.min(info.w, Math.round(shot.clientWidth * devicePixelRatio * Math.max(1, ED.locate(edit, T).piece.zoom))), h = Math.round(w * info.h / info.w);
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   try { filler = filler || new ClipFill(c); filler.draw(held || video, holes, true); } catch (e) { c.hidden = true; console.error('fill: ' + e.message); }
   hold(null);
 }
+// ---- the clean video: the game without any mods (killclipper), once a mod is taken out ----
+// It is the picture; the stage draws the mods over it, and the game's own boxes (item bar, map, lists) come from the recording.
+const pure = $('pure'); let pureAt = -1, pureTo = -1;
+const pureMs = (at) => info.match.fromMs + info.clean.offMs + at * 1000;                  // its time -> the match's
+const pureFor = (src) => ED.clamp((src - ED.LAG - info.clean.offMs) / 1000, 0, Math.max(0, (pure.duration || 1e9) - 0.001));
+function mix(holes) {
+  const c = $('mix'), pic = held || (pure.readyState >= 2 && !pure.seeking ? pure : null); if (!pic || !holes) return hold(null);
+  const w = Math.min(info.w, Math.round(shot.clientWidth * devicePixelRatio * Math.max(1, ED.locate(edit, T).piece.zoom))), h = Math.round(w * info.h / info.w);
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  ED.compose(c.getContext('2d', { alpha: false }), pic, video.readyState >= 2 ? video : null, holes.boxes, w, h); c.hidden = false; hold(null);
+}
+function seekPure(src) { const s = pureFor(src); if (pure.seeking) { pureTo = src; return; } pureTo = -1; if (Math.abs(pure.currentTime - s) > 0.004) pure.currentTime = s; }
+pure.addEventListener('seeked', () => { if (pureTo >= 0 && !playing) { const s = pureTo; pureTo = -1; seekPure(s); } else if (!playing && edit && info.clean && bare()) show(); });
+// It follows the recording, which is the clock.
+function follow() {
+  const p = edit.pieces[nowPiece]; if (!info.clean || !p) return;
+  if (!bare()) { if (!pure.paused) pure.pause(); return; }
+  if (pure.seeking) return;
+  const off = pure.currentTime - pureFor(video.currentTime * 1000), speed = p.speed * (Math.abs(off) < 0.04 ? 1 : off > 0 ? 0.94 : 1.06);
+  if (Math.abs(off) > 0.25) pure.currentTime = pureFor(video.currentTime * 1000);
+  if (pure.playbackRate !== speed) pure.playbackRate = speed;
+  if (pure.paused && !pure.ended) pure.play().catch(() => {});
+}
+pure.requestVideoFrameCallback(function next(now, f) {
+  pure.requestVideoFrameCallback(next); pureAt = f.mediaTime;
+  if (!edit || !info.clean || !bare() || stageState !== 'loaded') return;
+  if (!playing) { ask(pureMs(pureAt)); return; }
+  if (now - frameAt < gap || (asked && performance.now() - asked < 2000)) return;
+  frameAt = now; try { hold(new VideoFrame(pure, { timestamp: 0 })); } catch (e) { hold(null); }
+  ask(pureMs(pureAt));
+});
 // While the recording plays, the mods follow the frames it shows, 60 a second at most: the video comes first.
 // If the video still falls behind the clock, they follow half as often, then a third, until it keeps up again.
 let frameAt = 0, gap = 15, clock0 = 0, video0 = 0, good = 0;
@@ -60,7 +92,7 @@ function pace(now, ms, speed) {
 video.requestVideoFrameCallback(function next(now, f) {
   video.requestVideoFrameCallback(next);
   if (playing && edit && !drawn() && edit.pieces[nowPiece]) pace(now, f.mediaTime * 1000, edit.pieces[nowPiece].speed); else clock0 = 0;
-  if (!playing || !edit || !staged() || drawn() || stageState !== 'loaded' || now - frameAt < gap || (asked && performance.now() - asked < 2000)) return;
+  if (!playing || !edit || !staged() || drawn() || bare() || stageState !== 'loaded' || now - frameAt < gap || (asked && performance.now() - asked < 2000)) return;
   frameAt = now; try { hold(new VideoFrame(video, { timestamp: 0 })); } catch (e) { hold(null); }
   ask(matchMs(f.mediaTime * 1000));
 });
@@ -71,7 +103,8 @@ function show() {
   $('view').style.transform = `scale(${1 / c.w}) translate(${-c.x * W}px,${-c.y * H}px)`;
   shot.classList.toggle('pan', L.piece.zoom > 1);
   if (!drawn() && !playing) seek(L.src);
-  if (staged() && stageState === 'loaded' && (drawn() || !playing)) ask(matchMs(L.src));
+  if (bare() && !playing) { seekPure(L.src); if (stageState === 'loaded' && pureAt >= 0 && !pure.seeking) ask(pureMs(pureAt)); }
+  else if (staged() && stageState === 'loaded' && (drawn() || !playing)) ask(matchMs(L.src));
   const g = $('words').getContext('2d'); g.clearRect(0, 0, g.canvas.width, g.canvas.height);
   ED.drawTexts(g, edit, T, g.canvas.width, g.canvas.height);
   if (txt >= 0 && edit.texts[txt]) { const b = ED.textBox(g, edit.texts[txt], g.canvas.width, g.canvas.height); if (T >= edit.texts[txt].from && T < edit.texts[txt].to) { g.strokeStyle = '#f0c94b'; g.lineWidth = 1.5 * devicePixelRatio; g.strokeRect(b.left - 6, b.top - 2, b.w + 12, b.h + 4); } }
@@ -92,7 +125,7 @@ function start() {
   if (!drawn()) startPiece();
   loop = setTimeout(tick, 16);
 }
-function stop() { if (!playing) return; playing = false; hold(null); asked = 0; clearTimeout(loop); video.pause(); $('play').textContent = '▶'; $('play').setAttribute('aria-label', 'Play'); show(); }
+function stop() { if (!playing) return; playing = false; hold(null); asked = 0; clearTimeout(loop); video.pause(); pure.pause(); pureAt = pure.currentTime; $('play').textContent = '▶'; $('play').setAttribute('aria-label', 'Play'); show(); }
 // (a timer: with FPS Unlock an animation frame comes hundreds of times a second and starves the video)
 function tick() {
   const now = performance.now();
@@ -100,6 +133,7 @@ function tick() {
   loop = setTimeout(tick, 16);
   const len = ED.total(edit);
   if (drawn()) { T += Math.min(100, now - lastAt); } else if (!video.seeking) {
+    follow();
     // the video is the clock; at the end of a piece it goes on to the next one
     const p = edit.pieces[nowPiece], src = video.currentTime * 1000;
     if (!p) { startPiece(); return; }
@@ -115,8 +149,8 @@ function tick() {
 }
 
 // ---- mods ----
-const forStage = () => { const p = ED.plan(edit.mods, was, cfg); return { mods: p.set, over: p.over }; };
-function sendMods() { if (stageState === 'loaded') { stage.contentWindow.postMessage(forStage(), '*'); show(); } }
+const forStage = () => { const p = ED.plan(edit.mods, was, cfg, !!info.clean); return { mods: p.set, over: p.over }; };
+function sendMods() { if (stageState === 'loaded') { stage.contentWindow.postMessage(forStage(), '*'); show(); learn(); } }
 window.addEventListener('message', (e) => {
   if (e.source !== stage.contentWindow || !e.data) return;
   if (e.data.stage === 'ready') { stageState = 'ready'; stage.contentWindow.postMessage({ load: { ...stageData, over: forStage().over, cfg: { ...stageData.cfg, ...forStage().mods } } }, '*'); }
@@ -129,7 +163,7 @@ window.addEventListener('message', (e) => {
 let turns = null, scan = null, heard = null;
 const moments = (len, at) => { const step = Math.max(400, len / 60), all = []; for (let t = 20; t < len - 20; t += step) all.push(t); return all.sort((a, b) => Math.abs(a - at) - Math.abs(b - at)); };
 function learn() {
-  if (scan || !info.match || stageState !== 'loaded') return scan;
+  if (scan || !info.match || stageState !== 'loaded' || (info.clean && plan().how !== 'over')) return scan;
   const n = opening, old = () => n !== opening;      // (another clip was opened meanwhile)
   return scan = (async () => {
     const v = document.createElement('video'), rest = (ms) => new Promise((r) => setTimeout(r, ms)); v.muted = true; v.crossOrigin = 'anonymous'; v.preload = 'auto'; v.src = video.src;
@@ -169,9 +203,10 @@ function paint() {
   if (!edit) return;
   useStage();
   const len = ED.total(edit); T = ED.clamp(T, 0, Math.max(0, len - 1)); sel = ED.clamp(sel, 0, edit.pieces.length - 1);
-  video.hidden = drawn(); if (!staged() || drawn()) $('fill').hidden = true; stage.style.visibility = staged() && stageState === 'loaded' ? '' : 'hidden'; stage.hidden = !edit.redraw;
+  video.hidden = drawn(); if (!staged() || drawn() || bare()) $('fill').hidden = true; if (!bare()) $('mix').hidden = true; stage.style.visibility = staged() && stageState === 'loaded' ? '' : 'hidden'; stage.hidden = !edit.redraw;
   for (const b of $('source').children) { b.classList.toggle('on', (b.dataset.v === 'redraw') === edit.redraw); b.setAttribute('aria-pressed', String((b.dataset.v === 'redraw') === edit.redraw)); if (b.dataset.v === 'redraw') b.disabled = !stageData; }
   $('srcNote').textContent = !stageData ? 'This clip has no match data, so the mods in it can\'t be changed. Clips recorded from 1.0.68 on have it (Killclipper settings: Mod Choices in Clips).'
+    : edit.redraw && info.clean ? 'Your recording. This clip was also recorded without mods, so any of them can be switched off completely.'
     : edit.redraw && !drawn() ? 'Your recording. Mods you switch on are drawn over it, and where one was that you switch off, just that spot is drawn again.'
     : edit.redraw ? 'The Hurt Flash covers the whole picture. Without it the clip is drawn again from the match, so it looks a little different from the recording, and the game\'s own item bar, map and leaderboard are not in it.' + (info.match.fromMs < -300 ? ` The match began ${mm(-info.match.fromMs)} into this clip; the picture stands still until then.` : '')
       : 'The recording, with the mods you had on. To switch mods, pick "Choose mods" or tick one.';
@@ -288,6 +323,7 @@ async function open() {
   if (!r || r.error) { $('load').textContent = (r && r.error) || 'This clip can\'t be opened.'; return; }
   if (r.theme && r.theme.on && /^#[0-9a-f]{6}$/i.test(r.theme.accent || '')) document.documentElement.style.setProperty('--accent', r.theme.accent);
   info = r.clip; cfg = r.cfg; stageData = r.stage; edit = ED.whole(info.durMs); edit.mods = { ...r.mods }; was = r.mods;
+  pureAt = pureTo = -1; if (info.clean) pure.src = info.clean.url; else { pure.removeAttribute('src'); pure.load(); }
   video.src = r.url; fit(); paint(); $('load').hidden = true;
 }
 video.addEventListener('error', () => { if (info && video.getAttribute('src')) { $('load').hidden = false; $('load').textContent = 'This clip can\'t be played here.'; } });

@@ -19,6 +19,7 @@ fs.writeFileSync(page, html.replace("${require('./handlers')}", () => require('.
 process.env.MMC_URL = 'file://' + page;
 const { app, BrowserWindow, ipcMain } = require('electron');
 app.on('window-all-closed', (e) => e.preventDefault && e.preventDefault());
+const L0 = require('../../src/killclipper/library'), make0 = L0.createLibrary; let lib = null; L0.createLibrary = (...a) => (lib = make0(...a));
 require('../../src/main.js');
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; return c; };
@@ -97,6 +98,26 @@ async function main() {
   r = await v(`ce.save(edit)`); ok(r && r.ok, 'the redrawn clip is saved: ' + JSON.stringify(r));
   const e2 = index().filter((x) => /edited/.test(x.title)).pop();
   if (e2 && e2 !== e1) { const f = path.join(dir, e2.file), p = probe(f); ok(Math.abs(+p.format.duration - 4) < 0.05 && p.packets.length === 240, `${p.packets.length} frames, ${(+p.format.duration).toFixed(2)} s at 60 a second`); const a = still(f, 1, 'redrawn-1s'), b = still(f, 3, 'redrawn-3s'); ok(differ(a, b) > 0.002, 'the picture moves'); }
+  // ---- a clip with a clean video: here a plain teal one, so what isn't drawn over it is plain teal ----
+  {
+    const off = 40, file = path.join(dir, c.id + '.clean.mp4'), before = { ...lib.get('killclipper', c.id) };
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=0x108080:s=${c.w}x${c.h}:r=60:d=${(c.durMs / 1000).toFixed(2)}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-bf', '0', '-g', '60', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', file]);
+    lib.get('killclipper', c.id).clean = { offMs: off, w: c.w, h: c.h, fps: 60 };
+    W.webContents.send('ce:open'); await until(() => v(`!!(info && info.clean) && $('load').hidden && video.readyState >= 2`), 10000);
+    await v(`edit.redraw = true; edit.mods = { ...was, names: false, bars: false, dmg: false, ks: false }; paint(); go(3000); 1`); ok(await until(() => v(`stageState === 'loaded' && !$('mix').hidden`), 15000), 'a clip with a clean video: a mod taken out shows that one'); await sleep(700);
+    ok(await v(`scan === null && plan().how === 'clean'`), 'nothing has to be read from it'); await shot(W, 'clean-editor');
+    const teal = `(() => { const m = $('mix'), d = m.getContext('2d').getImageData(0, 0, m.width, m.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 16) + Math.abs(d[i + 1] - 128) + Math.abs(d[i + 2] - 128) < 60) n++; return n / (d.length / 4); })()`, t0 = await v(teal);
+    ok(t0 > 0.5 && t0 < 1, `the picture is the clean one (${(t0 * 100).toFixed(0)}%), the game's own boxes are the recording's`);
+    await v(`go(300); start(); 1`); await sleep(1800); const x = await v(`[T, pure.currentTime * 1000 + ${off} + ED.LAG - video.currentTime * 1000, pure.paused]`); await v('stop(); 1'); ok(x[0] > 900 && Math.abs(x[1]) < 150 && !x[2], 'both play together: ' + x.join());
+    await v(`edit.mods = { ...was }; sendMods(); paint(); 1`); await sleep(400); ok(await v(`$('mix').hidden && plan().how === 'video'`), 'all mods back: the recording itself');
+    await v(`edit.mods = { ...was, names: false, bars: false, dmg: false, ks: false }; edit.pieces[0].to = 2500; sendMods(); paint(); 1`); await sleep(300);
+    const s = await v(`ce.save(edit)`); ok(s && s.ok, 'it is saved: ' + JSON.stringify(s));
+    const e3 = index().filter((q) => /edited/.test(q.title)).pop(), px = still(path.join(dir, e3.file), 1.5, 'clean-saved'); const teal3 = (X, Y) => { const i = (Math.round(Y * c.h) * c.w + Math.round(X * c.w)) * 3; return Math.abs(px[i] - 16) + Math.abs(px[i + 1] - 128) + Math.abs(px[i + 2] - 128) < 60; };
+    let n = 0, all = 0; for (let y = 0.25; y < 0.7; y += 0.01) for (let x = 0.35; x < 0.65; x += 0.01) { all++; if (teal3(x, y)) n++; }      // (the edges are darker: vignette)
+    ok(n / all > 0.93 && !teal3(0.85, 0.3) && !teal3(0.5, 0.9), `the saved one too: ${(n / all * 100).toFixed(0)}% clean in the middle, the game's boxes over it`);
+    fs.rmSync(file, { force: true }); delete lib.get('killclipper', c.id).clean; void before; await lib.remove('killclipper', e3.id); W.webContents.send('ce:open'); await until(() => v(`info && !info.clean && $('load').hidden && video.readyState >= 2`), 10000);
+    await v(`edit.redraw = true; edit.mods = { ...was, xp: true, dmg: false }; edit.pieces[0].to = 4000; paint(); 1`); await until(() => v(`stageState === 'loaded'`), 15000);
+  }
   // ---- another clip in the same window: nothing of the last one stays ----
   const open = (id) => js(L, `[...document.querySelector('.kc-tile[data-id="${id}"]').querySelectorAll('.kc-acts button')].find((b) => b.textContent === 'Edit').click()`), at = (id) => until(() => v(`info && info.id === '${id}' && $('load').hidden && video.readyState >= 2`), 10000);
   ok(await until(() => v(`!!scan`), 5000) && await v(`scan.then(() => !!turns)`), 'the clip was looked through once');
