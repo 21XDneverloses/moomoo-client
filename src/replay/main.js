@@ -24,7 +24,7 @@ module.exports = function setup(d) {
   const changed = () => { const w = launcherWin(); if (alive(w)) w.webContents.send('mmc:rp-changed'); };
   const toast = (text, bad) => { const w = gameWin(); if (alive(w)) w.webContents.send('mmc:rp-toast', text, !!bad); };
   const server = () => { try { return new URL(gameWin().webContents.getURL()).searchParams.get('server') || ''; } catch { return ''; } };
-  const auto = () => ({ on: !!cfg().replayAuto, hide: String(cfg().replayAutoHide || '') });      // the viewer's automatic markers (moments.js)
+  const auto = () => ({ on: !!cfg().replayAuto, who: cfg().replayAutoWho || 'all', hide: String(cfg().replayAutoHide || '') });      // the viewer's automatic markers (moments.js)
   const limit = () => Math.max(10, Number(cfg().replayDiskMB) || 100) * 1e6;
 
   async function finish(id, t) {
@@ -103,7 +103,7 @@ module.exports = function setup(d) {
         }
         if (action === 'textures') return textures();
         if (action === 'marks') { const r = await store.change(id, { marks: x }); changed(); return r ? { marks: r.marks } : { error: 'Not saved: this replay was deleted.' }; }
-        if (action === 'auto') { if (x && typeof x.on === 'boolean') d.set('replayAuto', x.on); if (x && typeof x.hide === 'string') d.set('replayAutoHide', x.hide); return auto(); }
+        if (action === 'auto') { if (x && typeof x.on === 'boolean') d.set('replayAuto', x.on); if (x && typeof x.who === 'string') d.set('replayAutoWho', x.who); if (x && typeof x.hide === 'string') d.set('replayAutoHide', x.hide); return auto(); }
         return null;
       }
       if (action === 'list') {

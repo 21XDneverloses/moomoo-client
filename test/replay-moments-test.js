@@ -19,7 +19,7 @@ function tape() {
     kind: (id, name, boss) => T.put(OP.KIND, 0, id, str(name), str(name), 90, 1800, 1, boss ? 1 : 0),
     animal: (t, sid, type, x, y, hp) => T.put(OP.ANIMALS, t, 1, sid, type, x, y, 0, hp, 0), agone: (t, sid) => T.put(OP.AGONE, t, 1, sid),
     raw: () => ({ strings, data: new Float32Array(d) }),
-    find: () => { const R = E.build([T.raw()]); return M.find(R); },
+    find: () => { const R = E.build([T.raw()]); return M.about(M.find(R), R.me); },
   };
   return T;
 }
@@ -44,7 +44,7 @@ ok(M.TYPES.length === 10 && new Set(M.TYPES.map((x) => x.color)).size === 10, 't
 { const T = start().player(0, 7, 'bob', 1080, 1000).look(0, 7, { weapon: 4 }).move(100, [7, 1080, 1000, Math.PI]);
   T.swing(5000, 7, 4).hp(5000, 5, 60).swing(5300, 7, 4).hp(5300, 5, 20).swing(5600, 7, 4).hp(5600, 5, -20).death(5600).move(6000, [7, 1081, 1000]);
   const m = T.find(); ok(text(m, 'death') === 'Killed by bob', 'a death says who it was: ' + text(m, 'death')); ok(!of(m, 'escape').length, 'low health right before you die is no escape'); }
-ok(text(start().hp(5000, 5, 20).hp(5100, 5, -5).death(5105).move(8000, [5, 1, 1]).find(), 'death') === 'You died', 'and nothing it can\'t know');
+ok(text(start().hp(5000, 5, 20).hp(5100, 5, -5).death(5105).move(8000, [5, 1, 1]).find(), 'death') === 'Died', 'and nothing it can\'t know');
 { const m = start().hp(5000, 5, 60).hp(5200, 5, 12).hp(5600, 5, 32).hp(6500, 5, 90).hp(8000, 5, 9).hp(9000, 5, 100).move(end, [5, 1, 1]).find();
   ok(text(m, 'escape') === 'Got away with 9 HP' && of(m, 'escape')[0].t === 5200 && !('low' in of(m, 'escape')[0]), 'a close escape, one marker for the whole of it: ' + text(m, 'escape')); }
 ok(!of(start().hp(5000, 5, 12).hp(5500, 5, 90).hp(9000, 5, 0).death(9000).move(13000, [5, 1, 1]).find(), 'escape').length, 'healed but dead 4 s later: no escape');
@@ -90,11 +90,19 @@ ok(!of(start().death(5000).move(9000, [5, 1, 1]).find(), 'hit').length, 'a death
 
 // ---- your base ----
 { const base = (owner = 5) => { const T = start({ weapon: 10 }); for (let k = 0; k < 8; k++) T.build(1000, 300 + k, k ? 5 : 12, owner, 2000 + (k % 4) * 100, 2000 + (k >> 2) * 100); return T; };
-  let m = base().move(2000, [5, 2100, 2200]).broke(40000, 303).broke(45000, 302).broke(70000, 301).move(90000, [5, 2100, 2201]).find(); ok(text(m, 'base') === 'Your base loses 2 buildings | A building of your base is broken' && of(m, 'base')[0].t === 40000, 'your base: ' + text(m, 'base'));
+  let m = base().move(2000, [5, 2100, 2200]).broke(40000, 303).broke(45000, 302).broke(70000, 301).move(90000, [5, 2100, 2201]).find(); ok(text(m, 'base') === 'Base loses 2 buildings | Base loses a building' && of(m, 'base')[0].t === 40000, 'your base: ' + text(m, 'base'));
   ok(!of(base(7).broke(40000, 303).broke(41000, 302).move(90000, [5, 1, 1]).find(), 'base').length, 'someone else\'s base is not yours');
   ok(!of(base().move(2000, [5, 2300, 2050]).swing(40000, 5, 10).broke(40010, 303).move(90000, [5, 2300, 2051]).find(), 'base').length, 'taking your own wall down is not an attack');
   ok(!of(base().death(40000).clear(40010, 5).move(44000, [5, 1, 1]).find(), 'base').length, 'everything going away when you die is not one either');
   ok(!of(start().build(1000, 300, 6, 5, 1100, 1000).build(1000, 301, 6, 5, 1100, 1100).broke(40000, 300).move(90000, [5, 1, 1]).find(), 'base').length, 'two spikes are no base'); }
+
+// ---- the other players ----
+{ const T = start().player(0, 7, 'bob', 1080, 1000).look(0, 7, { weapon: 4 }).player(0, 8, 'zoe', 1150, 1000).look(0, 8, { weapon: 3 }).move(100, [7, 1080, 1000, 0], [8, 1150, 1040, Math.PI]).move(900, [8, 1150, 1000, Math.PI]);
+  T.build(1000, 300, 15, 7, 1150, 1000).swing(3000, 7, 4).hp(3000, 8, 60).swing(3400, 7, 4).hp(3400, 8, 20).hp(3500, 8, 100).swing(15000, 7, 4).hp(15000, 8, 60).swing(15400, 7, 4).hp(15400, 8, -10).look(20000, 7, { weapon: 4, tier: 2 }).hp(25000, 7, 0).num(30000, 1080, 1000, 40).move(end, [5, 1001, 1000]);
+  const l = M.find(E.build([T.raw()])), R = l.find((m) => m.who.name === 'bob').who, zoe = l.find((m) => m.who.name === 'zoe').who, all = M.about(l, null);
+  ok(text(M.about(l, R), 'kill') === 'Killed zoe' && text(M.about(l, R), 'weapon') === 'Katana is now Diamond' && text(M.about(l, R), 'trap') === 'Trapped zoe' && text(M.about(l, R), 'death') === 'Died', 'bob: his kill, weapon, trap, and a death nobody can be named for');
+  ok(text(M.about(l, zoe), 'death') === 'Killed by bob' && text(M.about(l, zoe), 'escape') === 'Got away with 20 HP' && text(M.about(l, zoe), 'trap') === "Caught in bob's trap", 'zoe: the same from her side');
+  ok(of(all, 'kill').length === 1 && of(all, 'death').length === 1 && of(all, 'trap').length === 1 && !M.about(l, E.build([T.raw()]).me).length, 'everyone: each thing once; yours has none of it'); }
 
 // ---- order, the replay is untouched, a long busy match ----
 { const T = start(), rnd = ((s) => () => (s = (s * 16807) % 2147483647) / 2147483647)(5); const who = Array.from({ length: 14 }, (_, k) => 20 + k);

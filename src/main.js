@@ -409,6 +409,7 @@ const DEFAULTS = {
   replayMarkKey: 'F7',      // drops a marker while you play
   replayDiskMB: 100,        // oldest deleted first; kept replays don't count
   replayAuto: false,        // 1.0.71: the viewer finds kills, fights, escapes ... by itself (replay/moments.js)
+  replayAutoWho: 'all',     // whose: 'all' | 'me' | 'follow' (the player you follow)
   replayAutoHide: '',       // the kinds you filtered out, with commas
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
@@ -1510,6 +1511,7 @@ const PANEL_KEYS = {
   replayMarkKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
   replayDiskMB: { type: 'number', min: 50, max: 20000, int: true },
   replayAuto: { type: 'boolean' },
+  replayAutoWho: { type: 'string', values: ['all', 'me', 'follow'] },
   replayAutoHide: { type: 'string', pattern: /^[a-z,]{0,120}$/ },
 };
 // HUD editor positions: only known shapes of plain numbers are kept.
@@ -1575,7 +1577,7 @@ function applySetting(key, value, save = true) {
 // App-wide switches stay out of profiles (updates, launcher, Plain Mode,
 // GPU, the always-on canvas hooks, the menu key).
 const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'keybinds', 'discordPresence', 'showOnlineCount', 'texturePacks', 'texturePack',
-  'killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast', 'kcMods', 'replayOn', 'replayMarkKey', 'replayDiskMB', 'replayAuto', 'replayAutoHide']);
+  'killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast', 'kcMods', 'replayOn', 'replayMarkKey', 'replayDiskMB', 'replayAuto', 'replayAutoWho', 'replayAutoHide']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
 // Everything else applies live. FPS Unlock is an engine switch (app restart);
 // Direct to Screen is how the game's canvas is made (page reload). Render

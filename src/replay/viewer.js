@@ -48,7 +48,7 @@ function seek(v) { const old = t; t = clamp(v, 0, R.duration); if (Math.abs(t - 
 
 // ---- camera ----
 function zoomTo(z, x, y) { cam.zTo = clamp(z, minZ(), 5); cam.ax = x; cam.ay = y; wake(); }
-function setFollow(q) { follow = q; for (const r of rows) r.n.classList.toggle('on', r.q === q); for (const r of rows) r.n.setAttribute('aria-pressed', String(r.q === q)); wake(); }
+function setFollow(q) { const other = follow !== q; follow = q; if (other && R && auto.on && auto.who === 'follow') buildMarks(); for (const r of rows) r.n.classList.toggle('on', r.q === q); for (const r of rows) r.n.setAttribute('aria-pressed', String(r.q === q)); wake(); }
 map.addEventListener('wheel', (e) => { e.preventDefault(); if (R) zoomTo(cam.zTo * Math.exp(-clamp(e.deltaY * (e.deltaMode ? 30 : 1), -240, 240) * 0.0022), e.offsetX, e.offsetY); }, { passive: false });
 let drag = null;
 map.addEventListener('pointerdown', (e) => { if (!R || e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, moved: false }; map.setPointerCapture(e.pointerId); });
@@ -98,22 +98,35 @@ function paintSide() {
 // ---- markers ----
 let markRows = [], saving = Promise.resolve();
 const TYPE = new Map(ReplayMoments.TYPES.map((x) => [x.id, x]));
-let auto = { on: false, hide: new Set() };
-const found = () => R.auto || (R.auto = ReplayMoments.find(R));       // looked for once, when first wanted
+const WHO = ['all', 'me', 'follow'];
+let auto = { on: false, who: 'all', hide: new Set() };
+const readAuto = (x) => ({ on: !!(x && x.on), who: WHO.includes(x && x.who) ? x.who : 'all', hide: new Set(String((x && x.hide) || '').split(',').filter((k) => TYPE.has(k))) });
+const sent = () => ({ on: auto.on, who: auto.who, hide: [...auto.hide].join() });
+// looked for once, when first wanted; then whose they are
+let foundFor = null, foundList = [];
+function found() {
+  const l = R.auto || (R.auto = ReplayMoments.find(R)), key = auto.who === 'follow' ? follow : auto.who;
+  if (foundFor && foundFor[0] === l && foundFor[1] === key) return foundList;
+  foundFor = [l, key]; return (foundList = auto.who === 'follow' && !follow ? [] : ReplayMoments.about(l, auto.who === 'all' ? null : auto.who === 'me' ? R.me : follow));
+}
+// in the list of everyone, a line begins with who it is about
+const whose = (m) => (auto.on && auto.who === 'all' && m.who ? (m.who === R.me ? 'You' : m.who.name || 'unknown') : '');
+const label = (m) => (whose(m) ? whose(m) + ' · ' : '') + m.text;
 // what isn't yours: the kills and your death, or all the automatic ones you didn't filter out
 const theirs = () => (auto.on ? found().filter((m) => !auto.hide.has(m.type)) : R.events);
 const colorOf = (m) => m.color || (TYPE.get(m.type) || TYPE.get('kill')).color;
 let all = null;
 const moments = () => all || (all = [...theirs(), ...marks].sort((a, b) => a.t - b.t));
 function setAuto(x, tell) {
-  auto = { on: !!x.on, hide: new Set(String(x.hide || '').split(',').filter((k) => TYPE.has(k))) };
-  if (tell) rp.setAuto({ on: auto.on, hide: [...auto.hide].join() }).catch(() => {});
+  auto = readAuto(x);
+  if (tell) rp.setAuto(sent()).catch(() => {});
   if (R) { buildMarks(); wake(); }
 }
 function buildTypes() {
-  $('autoOn').setAttribute('aria-checked', String(auto.on)); const box = $('types'); box.hidden = !auto.on; if (!auto.on) return;
+  $('autoOn').setAttribute('aria-checked', String(auto.on)); const box = $('types'); box.hidden = $('who').hidden = !auto.on; if (!auto.on) return;
+  for (const b of $('who').children) b.setAttribute('aria-pressed', String(b.dataset.who === auto.who));
   const n = new Map(); for (const m of found()) n.set(m.type, (n.get(m.type) || 0) + 1);
-  const flip = (hide) => setAuto({ on: true, hide: [...hide].join() }, true);
+  const flip = (hide) => setAuto({ ...sent(), hide: [...hide].join() }, true);
   if (!box.childElementCount) {
     for (const x of ReplayMoments.TYPES) {
       const b = el('button', 'ty'), i = el('i'); i.style.backgroundColor = x.color; b.dataset.type = x.id; b.append(i, el('span', '', x.name), el('b'));
@@ -127,8 +140,9 @@ function buildTypes() {
     b.setAttribute('aria-pressed', String(!auto.hide.has(b.dataset.type))); put(b.lastChild, String(n.get(b.dataset.type) || 0)); b.classList.toggle('zero', !n.get(b.dataset.type));
   }
 }
-$('autoOn').onclick = () => { if (R) setAuto({ on: !auto.on, hide: [...auto.hide].join() }, true); };
-rp.onAuto((x) => { if (Boolean(x.on) !== auto.on || x.hide !== [...auto.hide].join()) setAuto(x, false); });
+$('autoOn').onclick = () => { if (R) setAuto({ ...sent(), on: !auto.on }, true); };
+for (const b of $('who').children) b.onclick = () => { if (R) setAuto({ ...sent(), who: b.dataset.who }, true); };
+rp.onAuto((x) => { if (JSON.stringify(readAuto(x).on) + x.who + x.hide !== auto.on + sent().who + sent().hide) setAuto(x, false); });
 function save() {
   const id = info.id, copy = marks.map((m) => ({ ...m }));
   saving = saving.then(() => rp.saveMarks(id, copy)).then((r) => { if (r && r.error) put($('title'), r.error); }, () => {});
@@ -140,14 +154,14 @@ function addMark(at) {
   marks.sort((a, b) => a.t - b.t); all = null;
   save(); tab('marks'); buildMarks(); wake();
 }
-function goMoment(m) { if (m.color) { setFollow(null); cam.x = m.x; cam.y = m.y; } seek(m.color ? m.t : m.t - 3000); }
+function goMoment(m) { if (auto.on && m.auto && m.who && follow !== m.who) { setFollow(m.who); cam.snap = true; } if (m.color) { setFollow(null); cam.x = m.x; cam.y = m.y; } seek(m.color ? m.t : m.t - 3000); }
 function buildMarks() {
   all = null; buildTypes();
   const box = $('marks'), top = box.scrollTop; box.textContent = ''; markRows = [];
   const groups = auto.on ? [['Your markers', marks], ['Automatic', theirs()]] : [['', moments()]];
   for (const [title, list] of groups) {
   if (title) box.append(el('div', 'gr', `${title} · ${list.length}`));
-  if (title && !list.length) box.append(el('div', 'none', list === marks ? 'Press M to mark this moment, or right-click a spot on the map.' : found().length ? 'All of them are filtered out.' : 'Nothing stood out in this match.'));
+  if (title && !list.length) box.append(el('div', 'none', list === marks ? 'Press M to mark this moment, or right-click a spot on the map.' : auto.who === 'follow' && !follow ? 'Follow a player to see theirs: click one on the map or in Players.' : found().length ? 'All of them are filtered out.' : auto.who === 'follow' ? 'Nothing stood out for this player.' : 'Nothing stood out in this match.'));
   for (const m of list) {
     const n = el('div', 'm'), at = el('button', 'at', mmss(m.t)); at.title = 'Go there'; at.onclick = () => goMoment(m);
     n.append(at);
@@ -159,7 +173,7 @@ function buildMarks() {
       i.onkeydown = (e) => { if (e.key === 'Enter' || e.key === 'Escape') i.blur(); };
       const x = el('button', 'x', '✕'); x.title = 'Delete'; x.setAttribute('aria-label', 'Delete marker'); x.onclick = () => { marks.splice(marks.indexOf(m), 1); save(); buildMarks(); wake(); };
       n.append(dot, i, x);
-    } else { const dot = el('span', 'dot'); dot.style.backgroundColor = colorOf(m); const ev = el('span', 'ev', m.text); ev.title = m.text; n.append(dot, ev); }
+    } else { const dot = el('span', 'dot'); dot.style.backgroundColor = colorOf(m); const ev = el('span', 'ev'), w = whose(m); if (w) ev.append(el('em', '', w), ' '); ev.append(m.text); ev.title = label(m); n.append(dot, ev); }
     markRows.push({ t: m.t, n }); box.append(n);
   }
   }
@@ -203,7 +217,7 @@ line.addEventListener('pointermove', (e) => {
   if (!R) return;
   if (scrub) seek(atX(e.offsetX));
   const m = near(e.offsetX, e.offsetY), tip = $('tip'), r = line.getBoundingClientRect();
-  tip.hidden = false; put(tip, mmss(m ? m.t : atX(e.offsetX)) + (m ? ' · ' + m.text : ''));
+  tip.hidden = false; put(tip, mmss(m ? m.t : atX(e.offsetX)) + (m ? ' · ' + label(m) : ''));
   tip.style.left = clamp(e.clientX, 60, innerWidth - 60) + 'px'; tip.style.top = r.top - 4 + 'px';
 });
 const lift = () => { if (scrub === 'play' && t < R.duration) setPlaying(true); scrub = false; };
@@ -243,7 +257,7 @@ async function open() {
     if (!r || r.error) { put(load, (r && r.error) || 'This replay can\'t be opened.'); return; }
     const x = ReplayEngine.build(ReplayEngine.parse(r.data));
     if (!x.me || !x.players.length) { put(load, 'This replay has nothing in it. The match ended before anything was recorded.'); return; }
-    const x0 = r.auto || {}; auto = { on: !!x0.on, hide: new Set(String(x0.hide || '').split(',').filter((k) => TYPE.has(k))) }; all = null;
+    auto = readAuto(r.auto); all = null;
     info = r.replay; marks = r.replay.marks.map((m) => ({ ...m })); colors = r.colors;
     if (r.theme && r.theme.on && /^#[0-9a-f]{6}$/i.test(r.theme.accent || '')) document.documentElement.style.setProperty('--accent', r.theme.accent);
     R = x; D = ReplayDraw(map, R, sets, wake);
