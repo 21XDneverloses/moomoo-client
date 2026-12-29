@@ -102,6 +102,7 @@
     const close = () => {
       const f = F; F = null; if (!f || !f.mine) return;
       const n = f.who.size, ms = f.last - f.t;
+      if (ms < 2500) return;
       if ((n >= FIGHT_PEOPLE && f.sum >= FIGHT_DAMAGE) || f.sum >= DUEL_DAMAGE) add('fight', f.t, (n > 2 ? `Fight between ${n} players` : 'Long duel with ' + name([...f.who].find((q) => q !== me))) + ', ' + secs(ms));
     };
     for (const h of hits) {
@@ -149,8 +150,7 @@
         caught.set(trap.o, left);
         const t = trap.since;
         if (q === me) add('trap', t, trap.owner ? `Caught in ${name(trap.owner)}'s trap` : 'Caught in a trap');
-        else if (trap.o.owner === me.sid) add('trap', t, `Trapped ${name(q)}`);
-        else if (trap.owner && mates(trap.owner, me, from)) add('trap', t, `${name(q)} is caught in your clan's trap`);
+        else if (trap.o.owner === me.sid) add('trap', t, `Trapped ${name(q)}`);      // (your clan's traps catch someone all the time in a fight: left out)
       }
     }
 
