@@ -1,0 +1,3 @@
+- **One-click themes.** Midnight, Neon, Ocean, Sakura, Ember, Frost, Black & Gold and Forest change the panels, ground, names, health bars, chat, damage numbers and aim line together. Pick one in the menu's THEMES tab or on the launcher's Themes page. It applies right away, also during a match.
+- **My Old Look** puts your own colours back with one click. No theme is on until you pick one.
+- Clips remember the colours they were recorded with, so changing the theme later doesn't change how their mods are edited.

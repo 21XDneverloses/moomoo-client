@@ -29,6 +29,8 @@
       <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5"/><path d="M10.2 9v6l5-3z"/></svg><span>Replays</span></button>
     <button class="nav" data-page="settings" title="Settings">
       <svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Settings</span></button>
+    <button class="nav" data-page="themes" title="Themes">
+      <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.6 0 2-1 1.6-2.2-.5-1.5.4-2.8 2-2.8H18a3 3 0 0 0 3-3c0-5.5-4-10-9-10z"/><path d="M7.5 12h.01M9.5 7.8h.01M14.5 7.8h.01"/></svg><span>Themes</span></button>
     <button class="nav" data-page="textures" title="Texture Packs">
       <svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L10 19H5v-5z"/><path d="M12.5 6.5l5 5M5 19l-2 2"/></svg><span>Textures</span></button>
     <button class="nav" data-page="versions" title="Versions">
@@ -176,6 +178,13 @@
       </div>
     </section>
 
+    <!-- THEMES (themes-ui.js) -->
+    <section class="page" id="page-themes">
+      <h1 class="ptitle">Themes</h1>
+      <p class="psub">One click changes the whole look, here and in the game, even during a match. Also in the game's menu (THEMES tab).</p>
+      <div id="themeMgr"></div>
+    </section>
+
     <!-- TEXTURES -->
     <section class="page" id="page-textures">
       <p class="psub">Swap any texture in the game: hats, weapons, animals, trees, buildings, food. Changes show in the game right away. The same manager is in the game's menu (TEXTURES tab).</p>
@@ -214,6 +223,8 @@
     <div class="bar-r"><button class="btn small" id="updBtn" hidden></button><button class="btn small blue" id="updCheck">Check for updates</button></div>
   </footer>
 </div>
+<script src="../looks.js"></script>
+<script src="themes-ui.js"></script>
 <script src="texpack-ui.js"></script>
 <script src="clips-ui.js"></script>
 <script src="replays-ui.js"></script>
