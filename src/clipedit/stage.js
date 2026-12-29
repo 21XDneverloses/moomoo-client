@@ -387,7 +387,7 @@
     paint(running());
   }
   // While time passes, a mod that keeps count (damage numbers) has to be on if it was or will be.
-  const running = () => (over.clean ? {} : Object.fromEntries(PAINTED.map((k) => [k, k === 'damageNumbers' ? !!(over.was[k] || over.added[k]) : cfg[k]])));
+  const running = () => (over.clean ? cfg : Object.fromEntries(PAINTED.map((k) => [k, k === 'damageNumbers' ? !!(over.was[k] || over.added[k]) : cfg[k]])));
   // The bar under someone, and their reload in the client's own style, by the same code as in the game.
   const E = { healthBarWidth: 50, healthBarPad: 4.5, nameY: 34 };
   function units(g, e, good, health) {

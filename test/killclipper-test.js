@@ -113,7 +113,7 @@ async function library() {
   const was = cf(); await L.remove('saved', q.id); ok(!fs.existsSync(was), 'clean video: deleted along');
   // The hook in the game's frame: after the night tint, before the loop over everybody
   const { patchBundle } = require(src('bundle-patch.js'));
-  const frame = 'function f(){A.globalAlpha=1,A.fillStyle="rgba(0, 0, 70, 0.35)",A.fillRect(0,0,w,h);let r=null,m=null;for(var t=0;t<ps.length+as.length;++t)if(p=ps[t]||as[t-ps.length],p.visible&&p.isBoss)r=p}';
+  const frame = '/*healthBarWidth*/function f(){A.globalAlpha=1,A.fillStyle="rgba(0, 0, 70, 0.35)",A.fillRect(0,0,w,h);let r=null,m=null;for(var t=0;t<ps.length+as.length;++t)if(p=ps[t]||as[t-ps.length],p.visible&&p.isBoss)r=p}';
   const hook = patchBundle(frame, { clean: true }), at = hook.text.indexOf('window.__mmcClean&&window.__mmcClean(A);for(var t=0;');
   ok(hook.applied.clean && at > hook.text.indexOf('let r=null'), 'clean video: the game asks right before names and bars');
   ok(!patchBundle(frame.replace('0.35', '0.4'), { clean: true }).applied.clean, 'clean video: a changed game is left alone');
