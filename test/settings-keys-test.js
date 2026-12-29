@@ -50,6 +50,8 @@ NEW.push('cursorOn', 'cursorStyle', 'cursorColor', 'cursorSize', 'cursorOutline'
   'hbarOn', 'hbarLength', 'hbarThick', 'hbarVertical', 'hbarSide', 'hbarWho');
 NEW.push('killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast', 'kcMods');
 NEW.push('replayOn', 'replayMarkKey', 'replayDiskMB');
+NEW.push('reelOn');
+ok(DEFAULTS.reelOn === false, 'Highlight reels start off');
 ok(DEFAULTS.replayOn === false, 'Match Replay starts off');
 ok(DEFAULTS.killclipper === false, 'Killclipper starts off');
 for (const k of NEW) ok(valid(k, DEFAULTS[k]), 'default of ' + k + ' (' + JSON.stringify(DEFAULTS[k]) + ') fails its own check, so it would not save');

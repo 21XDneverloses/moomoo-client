@@ -104,4 +104,4 @@ function sessionEnd(track, samples) {
   return { sizeAt: head + 8, size: u64(size + 16), endAt: head + 16 + size, tail: moov(track, samples, head + 16) };
 }
 
-module.exports = { clipHeader, sessionHeader, sessionEnd, timing, SCALE };
+module.exports = { parts: { u8, u16, u32, str, box, full, runs, MATRIX, ftyp }, clipHeader, sessionHeader, sessionEnd, timing, SCALE };

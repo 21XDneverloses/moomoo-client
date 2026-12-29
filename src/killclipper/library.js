@@ -11,7 +11,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const LIBS = ['killclipper', 'saved'];
-const TYPES = ['kill', 'death', 'manual', 'session'];
+const TYPES = ['kill', 'death', 'manual', 'session', 'reel'];       // reel: a highlight reel (src/reel/)
 const EXTRA = ['.jpg', '.mmr', '.clean.mp4'], CLEAN = /^[a-z0-9]{16}\.clean\.mp4$/;
 const clean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -123,6 +123,8 @@ function createLibrary(root, log = () => {}) {
     async setMatch(lib, id, match) { const c = get(lib, id); if (c) { c.match = match; await save(lib); } return c; },
     // Its clean video, already on disk as cleanOf(): { offMs, w, h, fps, bytes }, offMs = the clip time of its first frame.
     async setClean(lib, id, x) { const c = get(lib, id); if (c) { c.clean = { offMs: num(x.offMs), w: num(x.w), h: num(x.h), fps: num(x.fps), bytes: num(x.bytes) }; await save(lib); } return c; },
+    // The song of a highlight reel, and who made it.
+    async setSong(lib, id, s) { const c = get(lib, id); if (c) { c.song = { title: clean(s.title, 160), by: clean(s.by, 160), licence: clean(s.licence, 40), page: clean(s.page, 500), note: clean(s.note, 160) }; await save(lib); } return c; },
     async move(lib, id) {
       const c = get(lib, id), to = lib === 'saved' ? 'killclipper' : 'saved';
       if (!c) return null;

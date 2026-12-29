@@ -8,6 +8,7 @@ const fs = require('fs');
 const mp4 = require('../killclipper/mp4');
 const { read } = require('../killclipper/mp4read');
 const { codecs, lowerFps, autoMbps } = require('../killclipper/plan');
+const Clip = require('../clipedit/clipread');
 const { ClipFill } = window;
 const ED = window.ClipEdit || module.exports;        // (a page with Node: edit.js may have taken either way out)
 let cancelled = false, hold = false;        // hold: a match is running, so this waits
@@ -20,35 +21,6 @@ async function encoderFor(w, h, fps, hw) {
   }
   return null;
 }
-// Frames of the clip, forwards from anywhere: at(ms) -> the frame shown then (still owned here).
-class Clip {
-  constructor(src, fh) { this.src = src; this.fh = fh; this.S = src.samples; this.t0 = src.samples[0].ts; this.ready = []; this.cur = null; this.next = 0; this.err = null; this.start(0); }
-  start(i) {
-    this.stop();
-    this.dec = new VideoDecoder({ error: (e) => { this.err = e; }, output: (f) => { this.ready.push(f); } });
-    this.dec.configure({ codec: this.src.string, codedWidth: this.src.width, codedHeight: this.src.height, description: this.src.description, hardwareAcceleration: 'no-preference' });
-    this.next = i; this.flushed = false;
-  }
-  stop() { if (this.dec && this.dec.state !== 'closed') this.dec.close(); for (const f of this.ready) f.close(); this.ready = []; if (this.cur) this.cur.close(); this.cur = null; }
-  async at(ms) {
-    const ts = this.t0 + ms * 1000 + 500;       // (half a millisecond of rounding)
-    let key = 0; for (let i = 0; i < this.S.length && this.S[i].ts <= ts; i++) if (this.S[i].key) key = i;
-    if ((this.cur && this.cur.timestamp > ts) || key > this.next) this.start(key);      // back, or far ahead
-    for (;;) {
-      while (this.ready.length && (this.ready[0].timestamp <= ts || !this.cur)) { if (this.cur) this.cur.close(); this.cur = this.ready.shift(); }
-      if (this.err) throw this.err;
-      if (this.ready.length) return this.cur;
-      if (this.next < this.S.length) {
-        if (this.dec.decodeQueueSize > 8) { await wait(1); continue; }
-        const s = this.S[this.next++], data = Buffer.allocUnsafe(s.size); await this.fh.read(data, 0, s.size, s.at);
-        this.dec.decode(new EncodedVideoChunk({ type: s.key ? 'key' : 'delta', timestamp: s.ts, data }));
-      } else if (!this.flushed) { this.flushed = true; await this.dec.flush(); }
-      else if (this.dec.decodeQueueSize === 0 && !this.ready.length) { if (!this.cur) throw new Error('the clip has no pictures'); return this.cur; }
-      await wait(0);
-    }
-  }
-}
-
 // The stage's see-through picture (its colours come multiplied by how solid they
 // are, which a VideoFrame can't say) as something a canvas draws rightly.
 class Glass {

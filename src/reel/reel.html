@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; media-src mmcclip:; img-src mmcclip:; connect-src mmcclip:">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hammersmith+One&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="reel.css">
+<title>Highlight Reel</title>
+</head>
+<body>
+<main id="room"><canvas id="view"></canvas><div class="load" id="load">Looking through your clips…</div></main>
+<aside>
+  <nav class="seg" id="tabs" role="tablist"><button data-v="song" role="tab">Song</button><button data-v="clips" role="tab">Clips</button><button data-v="look" role="tab">Effects</button><button data-v="shot" role="tab">Shot</button></nav>
+  <section data-tab="song">
+    <div id="songNow"></div>
+    <form id="find"><input id="q" type="search" maxlength="100" placeholder="Song, artist or style" aria-label="Search for a song" autocomplete="off"><button class="go">Search</button></form>
+    <button id="own" class="wide">Add my own song file</button>
+    <p class="note" id="songMsg" role="status"></p>
+    <div id="results"></div>
+  </section>
+  <section data-tab="clips"><p class="note" id="clipNote"></p><div id="clips"></div></section>
+  <section data-tab="look">
+    <div id="fx"></div>
+    <label class="line">Strength <select id="power"><option value="0.6">Soft</option><option value="1">Normal</option><option value="1.45">Strong</option></select></label>
+    <label class="line">Length <select id="want"><option value="15">About 15 s</option><option value="30">About 30 s</option><option value="45">About 45 s</option><option value="60">About 1 min</option><option value="90">About 1½ min</option></select></label>
+    <button id="again" class="wide">Edit it for me again</button>
+    <p class="note">Picks your best clips again and starts over. Undo brings your version back.</p>
+  </section>
+  <section data-tab="shot"><div id="shot"></div></section>
+</aside>
+<footer>
+  <div class="ctl">
+    <button class="play" id="play" title="Play / pause (Space)" aria-label="Play">▶</button>
+    <span class="time" id="time">0:00.0 / 0:00.0</span>
+    <button id="shuffle" title="Same clips, new order and transitions">Shuffle</button>
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+    <span class="msg" id="msg" role="status"></span><span class="grow"></span>
+    <button class="save" id="save">Save video</button>
+  </div>
+  <div id="track" aria-label="The reel"><canvas id="beats"></canvas><div id="shots"></div><div id="head"></div></div>
+  <div class="songrow"><span>Song</span><div id="wave"><canvas id="waveC"></canvas><div id="part"><i id="pFrom" title="Drag: where the song starts"></i><i id="pTo" title="Drag: where the song ends"></i></div></div></div>
+</footer>
+<div class="over" id="over" hidden><div class="box" role="dialog" aria-live="polite"><b id="oText"></b><p class="note" id="oNote"></p><div class="bar" id="oBar"><i></i></div><div class="btns"><button id="oCredit" hidden>Copy song credit</button><button id="oShow" hidden>Show file</button><button id="oStop" class="warn" hidden>Stop and close</button><button id="oClose">Cancel</button></div></div></div>
+<audio id="ear" preload="none"></audio>
+<script src="beat.js"></script><script src="plan.js"></script><script src="sound.js"></script><script src="fx.js"></script><script src="reel.js"></script>
+</body>
+</html>
