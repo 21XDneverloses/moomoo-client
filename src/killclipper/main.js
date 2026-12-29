@@ -7,6 +7,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { Readable } = require('stream');
+const { MessageChannelMain } = require('electron');
 const { createLibrary, LIBS } = require('./library');
 const { recover } = require('./recover');
 const createShare = require('./share');
@@ -54,6 +55,17 @@ module.exports.setup = function setup(d) {
   const tellGame = () => { const w = gameWin(); if (alive(w)) w.webContents.send('mmc:kc-state', publicState()); };
   const toast = (text, bad) => { const w = gameWin(); if (alive(w) && (bad || cfg().kcToast !== false)) w.webContents.send('mmc:kc-toast', text, !!bad); };
 
+  // ---- the clean video (clean.js): a channel from the game page to the recorder ----
+  function cleanOn() {
+    const w = gameWin(), c = cfg();
+    if (!recording || !alive(w) || !alive(rec) || c.kcMods === false || c.plainMode) return;
+    const s = wanted(), { port1, port2 } = new MessageChannelMain();
+    rec.webContents.postMessage('kc:clean', null, [port1]);
+    w.webContents.postMessage('mmc:kc-clean', { w: s.width, h: s.height, codec: c.kcCodec === 'auto' && formats.order[0] === 'avc1' ? 'h264' : c.kcCodec, soft }, [port2]);
+  }
+  const cleanOff = () => { if (alive(rec)) rec.webContents.send('kc:clean-stop'); const w = gameWin(); if (alive(w)) w.webContents.send('mmc:kc-clean', null); };
+  ipcMain.on('mmc:kc-clean-ready', (e) => { if (fromGame(e)) cleanOn(); });
+
   // ---- the recorder window ----
   function open() {
     if (alive(rec)) return ready;
@@ -77,7 +89,7 @@ module.exports.setup = function setup(d) {
     if (!alive(rec)) return Promise.resolve();
     if (closing) return closing;
     const w = rec;
-    endSummary();
+    cleanOff(); endSummary();
     closing = new Promise((r) => {
       const t = setTimeout(r, 3000);
       w.kcClosed = () => { clearTimeout(t); r(); };
@@ -174,12 +186,12 @@ module.exports.setup = function setup(d) {
     rec.webContents.executeJavaScript(`kcStart(${JSON.stringify(s)})`, true).catch((e) => { starting = false; again(e.message); });
   }
   function pause() {
-    starting = recording = false; lastStats = null; endSummary();
+    starting = recording = false; lastStats = null; endSummary(); cleanOff();
     if (alive(rec)) rec.webContents.send('kc:stop', false);
     if (S.state !== 'full') setState('ready', 'Ready. Recording starts when you join a match.');
   }
   function again(why) {
-    starting = recording = false; lastStats = null;
+    starting = recording = false; lastStats = null; cleanOff();
     if (!on() || !alive(gameWin())) return;
     if (++tries > 5) { setState('error', `Recording stopped (${why}). Switch Killclipper off and on to try again.`); toast('Killclipper stopped recording', true); return; }
     setState('checking', 'Starting again…');
@@ -213,7 +225,7 @@ module.exports.setup = function setup(d) {
     if (type === 'death') return m.killer ? `Killed by ${m.killer}` : 'Death';
     return 'Saved clip';
   };
-  async function onClip({ file, bytes, info }) {
+  async function onClip({ file, bytes, info, clean }) {
     if (path.dirname(file) !== lib.dir('killclipper')) return;
     const kills = info.events.filter((e) => e.type === 'kill');
     const m = kills[0] || info.events[0] || {};
@@ -222,6 +234,12 @@ module.exports.setup = function setup(d) {
       victim: info.type === 'kill' ? m.victim : '', streak: info.events.reduce((a, e) => Math.max(a, e.streak || 0), 0),
       map: m.map || mapName(''), server: m.server || serverName(), title: titleOf(info.type, kills.length, m, at) }, file, bytes);
     log(`killclipper saved ${c.type} ${(c.durMs / 1000).toFixed(1)}s ${c.fps}fps gapMaxMs=${info.gapMaxMs} ${c.codec} ${(bytes / 1e6).toFixed(1)}MB method=${c.method || '-'} weapon=${c.weapon || '-'}`);
+    // Its clean video gets the clip's id as its name.
+    if (clean && clean.file === file + '.clean.part') {
+      const at = LIBS.find((l) => lib.get(l, c.id));
+      try { await fs.promises.rename(clean.file, lib.cleanOf(at, c.id)); await lib.setClean(at, c.id, clean); log(`killclipper clean video ${clean.w}x${clean.h} ${clean.fps}fps ${(clean.bytes / 1e6).toFixed(1)}MB offMs=${clean.offMs}`); }
+      catch (e) { log('killclipper clean video not kept: ' + e.message); fs.promises.rm(clean.file, { force: true }).catch(() => {}); }
+    }
     if (info.type === 'session') liveBytes = 0;
     else { toast(`Clip saved: ${c.title}`); addMatch(c, info).catch((e) => log('killclipper match data: ' + e.message)); }
     await enforce(c.id);
@@ -253,6 +271,7 @@ module.exports.setup = function setup(d) {
       starting = false; recording = true; sum = sum || { n: 0, fps: 0, drop: 0, gap: 0, mbps: 0, want: x.fps };
       const w = wanted(), wantFps = Math.round(evenFps(w.fps, w.cap));
       log(`killclipper recording ${x.codec} ${x.w}x${x.h} ${x.fps}fps ${x.mbps}Mbps ${x.latency}`);
+      cleanOn();
       setState('recording', '', { codec: /^hvc1/.test(x.codec) ? 'H.265' : 'H.264', w: x.w, h: x.h, fps: x.fps, mbps: x.mbps, mode: cfg().kcMode,
         note: x.fps < wantFps ? `${wantFps} FPS is too much for this graphics card's encoder while you play, so clips are ${x.fps} FPS to keep the game smooth.` : '' });
     } else if (what === 'stats') {
@@ -348,11 +367,11 @@ module.exports.setup = function setup(d) {
     return null;
   });
   protocol.handle(SCHEME, async (req) => {
-    const u = new URL(req.url), m = /^\/(killclipper|saved)\/([a-z0-9]{8,32})\.(mp4|jpg)$/.exec(u.pathname);
-    const file = u.hostname === token && m ? (m[3] === 'mp4' ? lib.fileOf(m[1], m[2]) : lib.thumbOf(m[1], m[2])) : null;
+    const u = new URL(req.url), m = /^\/(killclipper|saved)\/([a-z0-9]{8,32})\.(mp4|jpg|clean\.mp4)$/.exec(u.pathname);
+    const file = u.hostname === token && m ? (m[3] === 'mp4' ? lib.fileOf(m[1], m[2]) : m[3] === 'jpg' ? lib.thumbOf(m[1], m[2]) : lib.cleanOf(m[1], m[2])) : null;
     let size; try { size = file && (await fs.promises.stat(file)).size; } catch { /* gone */ }
     if (!size) return new Response('', { status: 404 });
-    const head = { 'content-type': m[3] === 'mp4' ? 'video/mp4' : 'image/jpeg', 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
+    const head = { 'content-type': m[3] === 'jpg' ? 'image/jpeg' : 'video/mp4', 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
     const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get('range') || '');
     const from = r ? Number(r[1]) : 0, to = r && r[2] ? Math.min(Number(r[2]), size - 1) : size - 1;
     if (from > to) return new Response('', { status: 416, headers: { 'content-range': `bytes */${size}` } });
@@ -401,6 +420,7 @@ module.exports.setup = function setup(d) {
       if (key === 'killclipper' || key === 'plainMode') { if (cfg().killclipper) { tries = 0; checkN = 0; S = { state: 'off', text: '' }; } sync(); }
       else if (RESTART.includes(key)) { if (S.state === 'full') S.state = 'ready'; clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { if (recording || starting) restart(); else sync(); }, 600); }
       else if (key === 'fpsCap' && !(cfg().kcFps > 0)) { clearTimeout(sizeTimer); sizeTimer = setTimeout(restart, 600); }
+      else if (key === 'kcMods') { cleanOff(); cleanOn(); }
       else if ((key === 'kcLength' || key === 'kcAfter') && alive(rec)) rec.webContents.send('kc:tune', { len: cfg().kcLength, post: cfg().kcAfter });
       else if (key === 'kcDiskGB') { if (S.state === 'full') { S.state = 'ready'; } enforce(null).then(changedClips); sync(); }
     },

@@ -1081,6 +1081,8 @@ window.addEventListener('message', (e) => {
 
 // Killclipper: the save hotkey and the small "Clip saved" message.
 require('./killclipper/page')(ipcRenderer, config);
+// Killclipper's second, clean video for the clip editor (only while it records).
+if (G.visuals) require('./killclipper/clean')(ipcRenderer, contextBridge);
 
 // Match Replay: the recording's way to the app, and the marker key.
 require('./replay/page')(ipcRenderer, config);

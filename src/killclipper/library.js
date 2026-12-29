@@ -3,7 +3,8 @@
 //   <root>/killclipper/   what Killclipper records; the disk limit applies, oldest deleted first
 //   <root>/saved/         clips moved there; never deleted by the app
 // Beside a clip: <id>.jpg, its picture, and <id>.mmr, its part of the match as
-// data (replay/), from which the clip editor draws it again with other mods.
+// data (replay/), from which the clip editor draws it again with other mods,
+// and <id>.clean.mp4, the same seconds without any mods, names or bars.
 // Each folder has an index.json with one entry per clip.
 const fs = require('fs');
 const path = require('path');
@@ -11,6 +12,8 @@ const crypto = require('crypto');
 
 const LIBS = ['killclipper', 'saved'];
 const TYPES = ['kill', 'death', 'manual', 'session'];
+const EXTRA = ['.jpg', '.mmr', '.clean.mp4'], CLEAN = /^[a-z0-9]{16}\.clean\.mp4$/;
+const size = (c) => c.bytes + (c.clean ? c.clean.bytes : 0);
 const clean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const fileSafe = (s) => clean(s, 60).replace(/[<>:"/\\|?*]/g, '').replace(/[. ]+$/, '').trim();
@@ -36,7 +39,7 @@ function createLibrary(root, log = () => {}) {
     list = list.filter((c) => fs.existsSync(path.join(dir(lib), c.file)));
     // Videos with no entry (the index was lost): list them again.
     for (const f of fs.readdirSync(dir(lib))) {
-      if (!/\.mp4$/i.test(f) || known.has(f) || fs.existsSync(path.join(dir(lib), f + '.idx'))) continue;
+      if (!/\.mp4$/i.test(f) || CLEAN.test(f) || known.has(f) || fs.existsSync(path.join(dir(lib), f + '.idx'))) continue;
       const st = fs.statSync(path.join(dir(lib), f));
       list.push(entry({ title: f.replace(/\.mp4$/i, ''), type: 'manual', at: st.mtimeMs }, f, st.size));
     }
@@ -65,6 +68,7 @@ function createLibrary(root, log = () => {}) {
   const get = (lib, id) => (LIBS.includes(lib) ? load(lib).find((c) => c.id === id) : null) || null;
   const fileOf = (lib, id) => { const c = get(lib, id); return c ? path.join(dir(lib), c.file) : null; };
   const thumbOf = (lib, id) => (get(lib, id) ? path.join(dir(lib), id + '.jpg') : null);
+  const cleanOf = (lib, id) => (get(lib, id) ? path.join(dir(lib), id + '.clean.mp4') : null);
   const dataOf = (lib, id) => (get(lib, id) ? path.join(dir(lib), id + '.mmr') : null);
   function freeName(lib, base, except) {
     const taken = (f) => f !== except && fs.existsSync(path.join(dir(lib), f));
@@ -75,14 +79,14 @@ function createLibrary(root, log = () => {}) {
   async function drop(lib, c) {
     // Out of the index only once the video is really gone (Windows can hold a file that is playing).
     await fs.promises.rm(path.join(dir(lib), c.file), { force: true });
-    for (const x of ['.jpg', '.mmr']) await fs.promises.rm(path.join(dir(lib), c.id + x), { force: true }).catch(() => {});
+    for (const x of EXTRA) await fs.promises.rm(path.join(dir(lib), c.id + x), { force: true }).catch(() => {});
     lists[lib] = load(lib).filter((x) => x !== c);
   }
 
   return {
-    dir, get, fileOf, thumbOf, dataOf, LIBS,
+    dir, get, fileOf, thumbOf, dataOf, cleanOf, LIBS,
     list: () => Object.fromEntries(LIBS.map((l) => [l, load(l).slice()])),
-    bytes: (lib) => load(lib).reduce((a, c) => a + c.bytes, 0),
+    bytes: (lib) => load(lib).reduce((a, c) => a + size(c), 0),
     async add(meta, file, bytes) {
       const c = entry(meta, path.basename(file), bytes);
       load('killclipper');
@@ -117,13 +121,16 @@ function createLibrary(root, log = () => {}) {
     },
     // The clip has its match data: { fromMs, toMs } = where the clip is in it.
     async setMatch(lib, id, match) { const c = get(lib, id); if (c) { c.match = match; await save(lib); } return c; },
+    // Its clean video, already on disk as cleanOf(): { offMs, w, h, fps, bytes }, offMs = the clip time of its first frame.
+    async setClean(lib, id, x) { const c = get(lib, id); if (c) { c.clean = { offMs: num(x.offMs), w: num(x.w), h: num(x.h), fps: num(x.fps), bytes: num(x.bytes) }; await save(lib); } return c; },
     async move(lib, id) {
       const c = get(lib, id), to = lib === 'saved' ? 'killclipper' : 'saved';
       if (!c) return null;
       load(to);
       const name = freeName(to, c.file.replace(/\.mp4$/i, ''));
       await fs.promises.rename(path.join(dir(lib), c.file), path.join(dir(to), name));
-      for (const x of ['.jpg', '.mmr']) await fs.promises.rename(path.join(dir(lib), c.id + x), path.join(dir(to), c.id + x)).catch(() => {});
+      for (const x of EXTRA) await fs.promises.rename(path.join(dir(lib), c.id + x), path.join(dir(to), c.id + x)).catch(() => {});
+      if (c.clean && !fs.existsSync(path.join(dir(to), c.id + '.clean.mp4'))) delete c.clean;      // open somewhere: it stayed behind
       lists[lib] = lists[lib].filter((x) => x !== c);
       c.file = name; lists[to].push(c);
       await save(to); await save(lib);
@@ -133,11 +140,11 @@ function createLibrary(root, log = () => {}) {
     // session still being written; `keep` = the clip just made.
     async enforce(limitBytes, { extra = 0, keep = null } = {}) {
       const gone = [];
-      let total = extra + load('killclipper').reduce((a, c) => a + c.bytes, 0);
+      let total = extra + load('killclipper').reduce((a, c) => a + size(c), 0);
       for (const c of load('killclipper').slice().sort((a, b) => a.at - b.at)) {
         if (total <= limitBytes) break;
         if (c.id === keep) continue;
-        try { await drop('killclipper', c); total -= c.bytes; gone.push(c); } catch (e) { log('killclipper could not delete ' + c.id + ': ' + e.message); }
+        try { await drop('killclipper', c); total -= size(c); gone.push(c); } catch (e) { log('killclipper could not delete ' + c.id + ': ' + e.message); }
       }
       if (gone.length) await save('killclipper');
       return gone;

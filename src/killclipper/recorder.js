@@ -15,6 +15,7 @@ const QUEUE_MAX = 12;           // frames waiting for the encoder; past this a f
 const PART_US = 10 * 60 * 1e6;  // live mode: a new file every 10 minutes
 const send = (what, data) => ipcRenderer.send('kc:rec', what, data);
 
+let clean = null;               // the clean video coming from the game page (clean.js): { port, ring, track, newest }
 let job = null;                 // the running recording
 let setup = null;               // what the app asked for
 let gen = 0;
@@ -213,6 +214,68 @@ function trim(j) {
   if (cut) j.ring.splice(0, cut);
 }
 
+// ---- the clean video ----
+// The same seconds without names, bars and mods, packed in the game page; kept
+// in memory the same way, in wall time (microseconds).
+const CLEAN_WAIT = 400, CLEAN_LATE = 1.5e6;     // ms to wait for its last frames; how late it may start in a clip
+ipcRenderer.on('kc:clean', (e) => {
+  const port = e.ports[0], c = { port, ring: [], track: null, newest: 0, on: true };
+  if (clean) cleanStop();
+  clean = c;
+  port.onmessage = (m) => {
+    const x = m.data;
+    if (x.log) { send('log', 'clean video ' + x.log); return; }
+    if (x.track) {
+      const track = { ...x.track, description: Buffer.from(x.track.description) }, o = c.track;
+      if (!o || o.codec !== track.codec || o.width !== track.width || o.height !== track.height || !o.description.equals(track.description)) { c.ring = []; c.track = track; }
+      return;
+    }
+    if (!c.track || (!c.ring.length && !x.key)) return;
+    c.ring.push({ ts: x.ts, size: x.data.byteLength, key: x.key, data: Buffer.from(x.data) });
+    c.newest = x.ts;
+    if (x.key) cleanTrim(c);
+  };
+  port.start();
+});
+function cleanStop() { if (clean && clean.on) { clean.on = false; clean.port.postMessage('stop'); } }
+ipcRenderer.on('kc:clean-stop', cleanStop);
+function cleanTrim(c) {
+  const j = job;
+  let from = c.newest - ((setup ? setup.len + setup.post : 30) + 4) * 1e6;
+  for (const p of [...(j ? j.pend : []), ...cleanWants]) if (p.wall0) from = Math.min(from, p.wall0);
+  let cut = 0;
+  for (let i = 1; i < c.ring.length && c.ring[i].ts <= from; i++) if (c.ring[i].key) cut = i;
+  if (cut) c.ring.splice(0, cut);
+}
+const cleanWants = new Set();
+// The part of the clean video from wall time `a` to `b`, or null if it doesn't cover the clip.
+async function cleanPart(c, want, a, b) {
+  if (!c) return null;
+  cleanWants.add(want);
+  try {
+    for (const t = performance.now(); c.newest < b && performance.now() - t < CLEAN_WAIT;) await new Promise((r) => setTimeout(r, 20));
+    const ring = c.ring;
+    let i = 0;
+    for (let k = 0; k < ring.length && ring[k].ts <= a; k++) if (ring[k].key) i = k;
+    let e = ring.length;
+    while (e > i + 1 && ring[e - 1].ts > b + 5e4) e--;
+    const part = ring.slice(i, e);
+    if (!c.track || part.length < 2 || part[0].ts > a + CLEAN_LATE || part[part.length - 1].ts < b - CLEAN_LATE) return null;
+    return { track: c.track, part };
+  } finally { cleanWants.delete(want); }
+}
+async function writeClean(c, want, a, b, file) {
+  const got = await cleanPart(c, want, a, b);
+  if (!got) return null;
+  const { track, part } = got, tmp = file + '.clean.part', head = mp4.clipHeader(track, part);
+  try {
+    const fh = await fs.promises.open(tmp, 'w');
+    try { await writeAll(fh, [head, ...part.map((s) => s.data)]); } finally { await fh.close(); }
+  } catch (e) { fs.promises.rm(tmp, { force: true }).catch(() => {}); throw e; }
+  return { file: tmp, offMs: Math.round((part[0].ts - a) / 100) / 10, w: track.width, h: track.height,
+    fps: Math.round((part.length - 1) / Math.max(1, part[part.length - 1].ts - part[0].ts) * 1e6), bytes: head.length + part.reduce((n, s) => n + s.size, 0) };
+}
+
 // ---- clips ----
 // ev = { type, ago, ... }: a kill, a death or the hotkey, `ago` ms before now.
 function clip(ev) {
@@ -225,6 +288,7 @@ function clip(ev) {
   const open = ev.type === 'manual' ? null : j.pend.find((p) => p.auto && at - p.first < 60e6);
   if (open) { open.end = Math.max(open.end, at + post); open.events.push({ ...ev, ts: at }); arm(j, open); return; }
   const p = { auto: ev.type !== 'manual', first: at, start: at - j.cfg.len * 1e6, end: at + post, events: [{ ...ev, ts: at }] };
+  if (Number.isFinite(ev.wall)) p.wall0 = ev.wall * 1000 - (at - p.start) - KEY_US;     // the clean video needed from here
   j.pend.push(p); arm(j, p);
   if (j.newest >= p.end) finish(j, p);
 }
@@ -263,11 +327,14 @@ async function writeClip(j, p, part) {
   const file = path.join(j.cfg.dir, `${main.type} ${stamp(new Date())} ${(++names).toString(36)}${Math.floor(Math.random() * 1296).toString(36)}.mp4`);
   const tmp = file + '.part', head = mp4.clipHeader(j.track, part);
   const info = meta(j, part, p.events, { type: main.type });
+  // The clip's start on the wall clock, exactly as the match data gets it (main.js, addMatch)
+  const timed = info.events.find((e) => Number.isFinite(e.wall)), a = timed ? (timed.wall - timed.atMs) * 1000 : 0;
+  const extra = timed ? writeClean(clean, { wall0: a }, a, a + info.durMs * 1000, file).catch((e) => { send('log', 'clean video not saved: ' + (e && e.message)); return null; }) : null;
   const fh = await fs.promises.open(tmp, 'w');
   try { await writeAll(fh, [head, ...part.map((s) => s.data)]); } catch (e) { await fh.close(); fs.promises.rm(tmp, { force: true }).catch(() => {}); throw e; }
   await fh.close();
   await fs.promises.rename(tmp, file);
-  send('clip', { file, bytes: head.length + part.reduce((n, s) => n + s.size, 0), info });
+  send('clip', { file, clean: await extra, bytes: head.length + part.reduce((n, s) => n + s.size, 0), info });
 }
 
 // ---- live recording: the whole session to disk, in 10-minute files ----
@@ -347,6 +414,8 @@ setInterval(() => {
   // The encoder can't keep this rate: fewer, evenly spaced frames look better than holes.
   j.dropBad = s.drop > s.cap * 0.02 || s.qMax >= 8 ? j.dropBad + 1 : 0;
   Object.assign(s, { cap: 0, enc: 0, drop: 0, bytes: 0, qMax: 0, gapMax: 0, at: now });
+  // Two videos may be too much for this encoder: the clip itself comes first.
+  if (j.dropBad >= 3 && clean && clean.on) { j.dropBad = 0; cleanStop(); send('log', 'clean video off: the encoder can\'t keep up with both'); return; }
   if (j.dropBad >= 3 && lowerFps(j.fps)) {
     j.dropBad = 0;
     const fps = lowerFps(j.fps);

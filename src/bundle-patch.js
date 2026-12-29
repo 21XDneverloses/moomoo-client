@@ -69,6 +69,10 @@
 //          or longer / thicker / upright when the Health Bar Size card is on.
 //          Only changes where the bar is drawn. Applied with the canvas
 //          labels (hp / fx); both calls or neither.
+//  clean   Clean video (1.0.70): just before names, health bars and the
+//          client's own drawings, the game calls window.__mmcClean(renderer)
+//          (killclipper/clean.js), which copies the picture for the clip
+//          editor. Only reads; does nothing unless Killclipper records.
 //  tex     Texture Packs (1.0.48): images, world sprites and building
 //          sprites ask window.__mmcTex* (texpage.js) first, see texpatch.js.
 //          Applied whenever the script is patched (Plain Mode off); does
@@ -108,6 +112,8 @@ const INTERP = /(\w+)\.settle\?1:1\.7,\1\.dt\/170/g;
 const UNITS = /for\(var \w+=0;\w+<([\w$]+)\.length\+([\w$]+)\.length;\+\+\w+\)if\(\w+=\1\[\w+\]\|\|\2\[\w+-\1\.length\],\w+\.visible&&\w+\.isBoss\)/g;
 // const layers={};function X(a,b){for(const n in layers)layers[n].length=0;  (the objects in view, by layer)
 const LAYERS = /const ([\w$]+)=\{\};function [\w$]+\([\w$]+,[\w$]+\)\{for\(const [\w$]+ in \1\)\1\[[\w$]+\]\.length=0;/g;
+// the night tint, the last thing drawn of the world, right before UNITS
+const CLEAN_CTX = /([\w$]+)\.fillStyle="rgba\(0, 0, 70, 0\.35\)",\1\.fillRect\(0,0,[\w$]+,[\w$]+\);let [\w$=,]+;$/;
 const SPIN = /this\.turnSpeed&&\(this\.dir\+=this\.turnSpeed\*([\w$]+)\)/g;
 // The game's resolution option: function X(on){flag=on,density=on?Math.min(2,window.devicePixelRatio||1):1,
 const NATIVE = /function ([\w$]+)\(([\w$]+)\)\{([\w$]+)=\2,([\w$]+)=\2\?Math\.min\(2,window\.devicePixelRatio\|\|1\):1,/g;
@@ -231,7 +237,7 @@ function findBox(text, A, fillAt) {
 const DIRECT = /([\w$]+)=([\w$]+)\.getContext\("webgl",\{(?=alpha:!!([\w$]+)\.overlay,)/g;
 
 function patchBundle(text, o) {
-  const applied = { native: false, grid: false, tex: false, direct: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, nameAlpha: false, mapColor: false, shots: false, spin: false, world: false, bars: false, motion: false };
+  const applied = { native: false, grid: false, tex: false, direct: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, nameAlpha: false, mapColor: false, shots: false, spin: false, world: false, bars: false, clean: false, motion: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -402,6 +408,16 @@ function patchBundle(text, o) {
       const ctx = m[0][1], camX = f[4], camY = f[5];
       edits.push([f.index, 0, 'window.__mmcWorldDraw&&window.__mmcWorldDraw(' + [ctx, camX, camY, u[0][1], u[0][2], l[0][1]].join(',') + '),']);
       applied.world = true;
+    }
+  }
+  if (o.clean) {
+    // Clean video (Mod Choices in Clips): once a frame, after the ground, the
+    // objects, players and the night tint, and before the first name, health
+    // bar or client drawing, the game calls window.__mmcClean(renderer).
+    const u = [...text.matchAll(UNITS)];
+    if (u.length === 1) {
+      const c = CLEAN_CTX.exec(text.slice(Math.max(0, u[0].index - 200), u[0].index));
+      if (c) { edits.push([u[0].index, 0, 'window.__mmcClean&&window.__mmcClean(' + c[1] + ');']); applied.clean = true; }
     }
   }
   if (o.bars) {
