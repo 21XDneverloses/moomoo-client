@@ -121,8 +121,31 @@ window.addEventListener('message', (e) => {
   if (e.source !== stage.contentWindow || !e.data) return;
   if (e.data.stage === 'ready') { stageState = 'ready'; stage.contentWindow.postMessage({ load: { ...stageData, over: forStage().over, cfg: { ...stageData.cfg, ...forStage().mods } } }, '*'); }
   else if (e.data.stage === 'drawn') { asked = 0; if (edit) mend(staged() && !drawn() ? e.data.holes : null); if (wish >= 0 && edit && staged()) ask(wish); }
-  else if (e.data.stage === 'loaded') { asked = 0; wish = -1; stageState = 'loaded'; paint(); }
+  else if (e.data.stage === 'learned') { if (heard) heard(e.data); heard = null; }
+  else if (e.data.stage === 'loaded') { asked = 0; wish = -1; stageState = 'loaded'; paint(); learn(); }
 });
+// ---- how trees and spinning things are turned: read from the clip (stage.js 'learn') ----
+// A second, hidden video looks at a picture every half second or so while nothing plays; the nearest ones first.
+let turns = null, scan = null, heard = null;
+const moments = (len, at) => { const step = Math.max(400, len / 60), all = []; for (let t = 20; t < len - 20; t += step) all.push(t); return all.sort((a, b) => Math.abs(a - at) - Math.abs(b - at)); };
+function learn() {
+  if (scan || !info.match || stageState !== 'loaded') return scan;
+  return scan = (async () => {
+    const v = document.createElement('video'), rest = (ms) => new Promise((r) => setTimeout(r, ms)); v.muted = true; v.crossOrigin = 'anonymous'; v.preload = 'auto'; v.src = video.src;
+    try {
+      await new Promise((r, j) => { v.onloadeddata = r; v.onerror = () => j(new Error('the clip can\'t be read twice')); });
+      for (const ms of moments(info.durMs, ED.locate(edit, T).src)) for (let tries = 0; tries < 20; tries++) {
+        while (playing) await rest(100);
+        await new Promise((r) => { v.onseeked = r; v.currentTime = ms / 1000; });
+        const f = new VideoFrame(v, { timestamp: 0 }), pic = await createImageBitmap(f, { resizeWidth: info.view.w, resizeHeight: info.view.h }); f.close();
+        const got = await new Promise((r) => { heard = r; stage.contentWindow.postMessage({ learn: { t: matchMs(ms), pic } }, '*', [pic]); });
+        if (got.ok) { turns = got.turns; break; }
+        await rest(150);
+      }
+      if (!playing) show();
+    } catch (e) { console.error('turns: ' + e.message); } finally { v.removeAttribute('src'); v.load(); }
+  })();
+}
 function useStage() { if (edit.redraw && !stageState && stageData) { stageState = 'opening'; stage.src = 'stage.html'; } }
 $('source').onclick = (e) => { const v = e.target.dataset.v; if (!v || !edit) return; stop(); change(() => { edit.redraw = v === 'redraw' && !!stageData; }); };
 
@@ -231,15 +254,16 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---- saving ----
-let saving = false;
+let saving = false, enough = null;
 $('save').onclick = async () => {
   stop(); saving = true; $('over').hidden = false; $('oText').textContent = 'Saving your clip…'; $('oBar').hidden = false; $('oBar').firstChild.style.width = '0'; $('oShow').hidden = true; $('oClose').textContent = 'Cancel'; $('oClose').focus();
-  const r = await ce.save(edit); saving = false; $('oBar').hidden = true; $('oClose').textContent = 'Close';
+  if (scan && staged()) { await Promise.race([scan, new Promise((r) => { enough = r; })]); enough = null; if (!saving) { $('over').hidden = true; return; } }      // (so the saved picture knows what the preview knows)
+  const r = await ce.save({ ...edit, turns }); saving = false; $('oBar').hidden = true; $('oClose').textContent = 'Close';
   if (r && r.cancelled) { $('over').hidden = true; return; }
   if (!r || r.error) { $('oText').textContent = (r && r.error) || 'That didn\'t work.'; return; }
   $('oText').textContent = `Saved as "${r.title}" in ${r.saved ? 'Saved' : 'your Killclipper clips'}. The original is unchanged.`; $('oShow').hidden = false;
 };
-$('oClose').onclick = () => { if (saving) { ce.cancel(); $('oText').textContent = 'Stopping…'; } else $('over').hidden = true; };
+$('oClose').onclick = () => { if (saving && enough) { saving = false; enough(); } else if (saving) { ce.cancel(); $('oText').textContent = 'Stopping…'; } else $('over').hidden = true; };
 $('oShow').onclick = () => ce.show();
 ce.onProgress((p) => { if (saving) { $('oBar').firstChild.style.width = p * 100 + '%'; $('oText').textContent = `Saving your clip… ${Math.round(p * 100)}%`; } });
 

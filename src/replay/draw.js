@@ -3,7 +3,7 @@
 // colours and layers are the game's), at any zoom. No playback logic in here.
 (function (root) {
   // (the river: 724 wide, up to 75 more as the water moves; the sand is always 838 across)
-  const MAP = 14400, SNOW = 2400, RIVER = 724 + 36, BANK = 48, OUT = '#525252', DARK = '#3d3f42', TAU = Math.PI * 2;
+  const MAP = 14400, SNOW = 2400, RIVER = 724 + 36, SAND = (724 + 114) / 2, OUT = '#525252', DARK = '#3d3f42', TAU = Math.PI * 2;
   const SKINS = ['#bf8f54', '#cbb091', '#896c4b', '#fadadc', '#ececec', '#c37373', '#4c4c4c', '#ecaff7', '#738cc3', '#8bc373'];
   const TIER = ['', '_g', '_d', '_r', '_e'], TIER_NAME = ['', 'Gold', 'Diamond', 'Ruby', 'Emerald'];
   // [picture, name, length, width, x offset, y offset, swing ms, drawn above the hands]
@@ -16,48 +16,58 @@
   // how much larger or smaller than its body the game draws a building's picture
   const PAD = { 6: -23, 7: -23, 8: -23, 9: -23, 10: 25, 11: 25, 12: 25 };
   const SPIN = { 9: 0.003, 10: 0.0016, 11: 0.0025, 12: 0.005 };     // turns, radians a ms
+  // held in the hand: how far a building's picture begins behind the edge of whoever holds it, and how large the building is
+  const HOLD = [[22, 15], [27, 15], [27, 15], [50, 20], [50, 20], [52, 20], [49, 8], [52, 8], [52, 8], [52, 8], [45, 20], [47, 20], [47, 20], [65, 20], [110, 50], [50, 20], [45, 20], [43, 20], [43, 20], [45, 20], [45, 20], [45, 20], [45, 20]];
   const COLORS = { wall: '#a5974c', spike: '#939393', mill: '#a5974c', other: '#cebd5f' };
 
   function pictures(sets, redraw) {
-    const got = new Map();
+    const got = new Map(); let open = 0;
     function get(key, plain) {
       let e = got.get(key);
       if (!e) {
         const from = [sets.pack && sets.pack[key], sets.game && sets.game[key], /^(world|items)\//.test(key) ? null : 'https://moomoo.io/img/' + key, sets.builtin && sets.builtin[key]].filter(Boolean);
         got.set(key, e = { img: null });
-        const next = () => { const src = from.shift(); if (!src) return; const i = new Image(); i.onload = () => { e.img = i; redraw(); }; i.onerror = next; i.src = src; };
+        open++; const next = () => { const src = from.shift(); if (!src) { open--; return; } const i = new Image(); i.onload = () => { e.img = i; open--; redraw(); }; i.onerror = next; i.src = src; };
         next();
       }
       return e.img || (plain ? get(plain) : null);
     }
+    get.waiting = () => open > 0;
     return get;
   }
 
   root.ReplayDraw = function ReplayDraw(canvas, R, sets, redraw, clear) {
-    const g = canvas.getContext('2d', { alpha: !!clear }), pic = pictures(sets || {}, redraw), E = root.ReplayEngine;
+    let g = canvas.getContext('2d', { alpha: !!clear }); const pic = pictures(sets || {}, redraw), E = root.ReplayEngine;
     let W = 0, H = 0, dpr = 1, k = 1, cx = 0, cy = 0, T = 0;
     const p0 = { x: 0, y: 0, d: 0 };
     let look = {};
     const hex = (c, d) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : d);
     // the health bar, or what the clip editor has for it (o.bar: the client's own bars)
     const under = (o, u, animal, ...a) => { if (o.bar) o.bar(g, u, animal, a[4]); else bar(...a); };
+    let alone = false, points = 0;
     let only = null;        // the places that are drawn, if not all of it
     const biome = (y) => (y <= SNOW ? 1 : y >= MAP - SNOW ? 2 : 0);
-    const layerOf = (o) => (o.id >= 0 ? (FLAT.has(o.id) ? 0 : 1) : o.type === 0 ? 2 : 1);
-    const layers = [[], [], []];
+    // The game's order: pads and traps, players, walls, spikes and rocks, mills, turrets and platforms (players on one after them), bushes and gold, trees.
+    const HIGH = new Set([10, 11, 12, 17, 18]);
+    const layerOf = (o) => (o.id >= 0 ? (HIGH.has(o.id) ? 2 : FLAT.has(o.id) ? 0 : 1) : o.type === 0 ? 4 : o.type === 2 ? 1 : 3);
+    const layers = [[], [], [], [], []];
     for (const o of R.objects) layers[layerOf(o)].push(o);
     const X = (x) => (x - cx) * k + W / 2, Y = (y) => (y - cy) * k + H / 2;
+    // (the client's Structure Animation Speed)
+    const spin = (o) => { const v = SPIN[o.id], n = o.id === 9 ? 'spinSpikes' : 'spinMills', by = Number(look[n + 'Speed']); return v ? v * (look.structAnim && look[n] && by >= 0 && by <= 5 ? by : 1) : 0; };
     const inView = (x, y, r) => { const a = X(x), b = Y(y), q = r * k; return a > -q && b > -q && a < W + q && b < H + q && (!only || only.some((s) => a > s[0] - q && b > s[1] - q && a < s[0] + s[2] + q && b < s[1] + s[3] + q)); };
 
     function circle(x, y, r, fill, line) { g.beginPath(); g.arc(x, y, r, 0, TAU); if (fill) { g.fillStyle = fill; g.fill(); } if (line) { g.strokeStyle = OUT; g.lineWidth = line; g.stroke(); } }
     function star(points, outer, inner) { g.beginPath(); for (let i = 0; i < points * 2; i++) { const r = i % 2 ? inner : outer, a = (i / points) * Math.PI; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); }
+    // (each bulge of a bush is a little different in the game, by chance)
+    function bush(s) { let i = -Math.PI / 2; g.beginPath(); g.moveTo(0, -s * 0.7); for (let c = 0; c < 6; c++) { const a = i + Math.PI / 6, z = i + Math.PI / 3; g.quadraticCurveTo(Math.cos(a) * s * 1.1, Math.sin(a) * s * 1.1, Math.cos(z) * s * 0.7, Math.sin(z) * s * 0.7); i = z; } g.closePath(); }
     // own shapes, for pictures the client has no copy of
     function resource(o, b) {
       const s = o.scale;
       g.lineJoin = 'round'; g.lineWidth = 5.5; g.strokeStyle = OUT;
-      if (o.type === 0) { const n = o.sid % 2 ? 7 : 5; star(n, s, s * 0.7); g.fillStyle = b === 1 ? '#e3f1f4' : '#9ebf57'; g.fill(); g.stroke(); star(n, s * 0.5, s * 0.35); g.fillStyle = b === 1 ? '#ffffff' : '#b4db62'; g.fill(); }
+      if (o.type === 0) { const n = points || (R.pointsOf && R.pointsOf(o)) || (o.sid % 2 ? 7 : 5); star(n, s, s * 0.7); g.fillStyle = b === 1 ? '#e3f1f4' : '#9ebf57'; g.fill(); g.stroke(); star(n, s * 0.5, s * 0.35); g.fillStyle = b === 1 ? '#ffffff' : '#b4db62'; g.fill(); }
       else if (o.type === 1 && b === 2) { star(6, s * 0.71, s * 0.3); g.fillStyle = '#606060'; g.fill(); g.stroke(); circle(0, 0, s * 0.55, '#89a54c', 5.5); circle(0, 0, s * 0.3, '#a5c65b'); }
-      else if (o.type === 1) { star(6, s, s * 0.7); g.fillStyle = b === 1 ? '#e3f1f4' : '#89a54c'; g.fill(); g.stroke(); for (let i = 0; i < 4; i++) circle(Math.cos(i * 1.57 + 0.5) * s * 0.36, Math.sin(i * 1.57 + 0.5) * s * 0.36, 11, b === 1 ? '#6a64af' : '#c15555'); }
+      else if (o.type === 1) { bush(s); g.fillStyle = b === 1 ? '#e3f1f4' : '#89a54c'; g.fill(); g.stroke(); for (let i = 0; i < 4; i++) circle(Math.cos(i * 1.57) * s * 0.36, Math.sin(i * 1.57) * s * 0.36, 11, b === 1 ? '#6a64af' : '#c15555'); }
       else { star(3, s, s); const rock = o.type === 2; g.fillStyle = rock ? (b === 2 ? '#938d77' : '#939393') : '#e0c655'; g.fill(); g.stroke(); star(3, s * 0.55, s * 0.65); g.fillStyle = rock ? (b === 2 ? '#b2ab90' : '#bcbcbc') : '#ebdca3'; g.fill(); }
     }
     function building(o) {
@@ -73,19 +83,23 @@
       if (o.from > t || o.to <= t || !inView(o.x, o.y, o.scale * 1.6)) return;
       const b = biome(o.y), px = o.scale * k;
       if (px < 2.2) { g.fillStyle = o.id >= 0 ? '#8a7a45' : o.type === 0 ? '#86a648' : o.type === 1 ? '#6f8d3e' : o.type === 3 ? '#e0c655' : '#8f8f8f'; g.fillRect(X(o.x) - 1.2, Y(o.y) - 1.2, 2.6, 2.6); return; }
-      g.save(); g.translate(X(o.x), Y(o.y)); g.scale(k, k);
+      const by = alone ? [0, 0] : E.pushAt(R, o, t);
+      g.save(); g.translate(X(o.x + by[0]), Y(o.y + by[1])); g.scale(k, k);
       let im, size;
       if (o.id >= 0) {
         const tu = R.turrets.get(o);
-        let d = o.dir + (SPIN[o.id] ? SPIN[o.id] * t : 0);
+        let d = o.dir + spin(o) * t;
         if (tu) { const i = E.last(tu.t, t); if (i >= 0) d = tu.d[i]; }
-        g.rotate(d);
+        const seen = SPIN[o.id] && R.turnOf ? R.turnOf(o, t) : null; if (seen != null) d += seen;
+        g.rotate(alone ? 0 : d);
         im = pic('items/' + (ITEMS[o.id] || 'x') + '.png'); size = o.scale * 2.5 + 5.5 + (PAD[o.id] || 0);
         if (o.id === 15) g.globalAlpha = 0.6;      // a trap: hidden from others, faint for you
         if (im) g.rotate(Math.PI / 2);
       } else {
-        // The game turns each one by chance when the page loads and that isn't in the data: any turn, always the same one.
-        g.rotate((Math.sin(o.sid * 127.1) * 43758.5453 % 1 + 1) % 1 * (Math.PI + 1));
+        // The game turns each one by chance when the page loads and that isn't in the data: any turn, always the same one
+        // (the clip editor reads it from the recording: turnOf).
+        const seen = R.turnOf ? R.turnOf(o, t) : null;
+        g.rotate(alone ? 0 : seen != null ? seen : (Math.sin(o.sid * 127.1) * 43758.5453 % 1 + 1) % 1 * (Math.PI + 1));
         const n = [['tree', 'tree_snow', 'tree_desert'], ['bush', 'bush_snow', 'cactus'], ['rock', 'rock_snow', 'rock_desert'], ['gold', 'gold', 'gold']][o.type];
         im = n && ((packed(n[b]) && pic('world/' + n[b] + '.png')) || (!(o.type === 1 && b === 2) && packed(n[0]) && pic('world/' + n[0] + '.png')));      // (a texture pack's; otherwise drawn like the game does)
         size = o.scale * 2.1 + 5.5;
@@ -115,7 +129,7 @@
       const skin = SKINS[q.skin] || SKINS[0], a = Math.PI / 4;
       circle(Math.cos(a) * s, Math.sin(a) * s, 14, skin, 5.5); circle(Math.cos(a) * s, -Math.sin(a) * s, 14, skin, 5.5);
       if (!hold && w && w[7]) tool();
-      if (hold) { const im = pic('items/' + (ITEMS[L.build] || 'x') + '.png'); if (im) { g.save(); g.translate(s + 22, 0); g.rotate(Math.PI / 2); g.drawImage(im, -42, -42, 84, 84); g.restore(); } }
+      if (hold) { const im = pic('items/' + (ITEMS[L.build] || 'x') + '.png'); if (im) { const h = HOLD[L.build] || [45, 20], z = h[0] * 2.5 + 5.5 + (PAD[L.build] || 0); g.save(); g.translate(s - h[1] + z / 2, 0); g.rotate(Math.PI / 2); g.drawImage(im, -z / 2, -z / 2, z, z); g.restore(); } }
       circle(0, 0, s, skin, 5.5);
       if (L.hat > 0) {
         g.rotate(Math.PI / 2);
@@ -147,7 +161,7 @@
       g.fillStyle = c('mapGrass', '#b6db66'); g.fillRect(0, 0, W, H);
       const band = (y0, y1, f) => { const a = Math.max(0, Y(y0)), b = Math.min(H, Y(y1)); if (b > a) { g.fillStyle = f; g.fillRect(0, a, W, b - a); } };
       band(-1e6, SNOW, c('mapSnow', '#ffffff')); band(MAP - SNOW, 1e6, c('mapDesert', '#dbc666'));
-      band(MAP / 2 - RIVER / 2 - BANK, MAP / 2 + RIVER / 2 + BANK, c('mapBank', '#dbc666')); band(MAP / 2 - RIVER / 2, MAP / 2 + RIVER / 2, c('mapRiver', '#91b2db'));
+      band(MAP / 2 - SAND, MAP / 2 + SAND, c('mapBank', '#dbc666')); const wet = R.water ? R.water(T) : RIVER; band(MAP / 2 - wet / 2, MAP / 2 + wet / 2, c('mapRiver', '#91b2db'));
       if (k > 0.3 && !look.hideGrid) {
         const step = 60 * k; g.strokeStyle = 'rgba(0,0,0,.06)'; g.lineWidth = Math.max(1, 4 * k); g.beginPath();
         for (let x = ((W / 2 - cx * k) % step + step) % step; x < W; x += step) { g.moveTo(x, 0); g.lineTo(x, H); }
@@ -209,8 +223,10 @@
         if (im) { const z = s.type === 5 ? 160 : 103; g.drawImage(im, -z / 2, -z / 2, z, z); } else circle(0, 0, 10, '#939393', 5.5);
         g.restore();
       }
-      for (const x of here) if (x[2].layer > 0) drawPlayer(x[0], x[1], t);
       for (const x of layers[2]) drawObject(x, t);
+      for (const x of here) if (x[2].layer > 0) drawPlayer(x[0], x[1], t);
+      for (const x of layers[3]) drawObject(x, t);
+      for (const x of layers[4]) drawObject(x, t);
       // past the edge of the map, then the game's own evening tint
       g.fillStyle = 'rgba(0,0,0,.35)'; const l = X(0), r = X(MAP), u = Math.max(0, Y(0)), d = Math.min(H, Y(MAP));
       if (u > 0) g.fillRect(0, 0, W, u); if (d < H) g.fillRect(0, d, W, H - d); if (l > 0) g.fillRect(0, u, l, d - u); if (r < W) g.fillRect(r, u, W - r, d - u);
@@ -257,8 +273,16 @@
         g.globalAlpha = 1;
       }
     }
+    // One thing by itself, unturned, on its ground: size x size pixels, scale of them to a unit. null while its picture is loading.
+    function single(o, t, size, scale, colors, n) {
+      const c = new OffscreenCanvas(size, size), was = [g, W, H, k, cx, cy, only, look];
+      g = c.getContext('2d', { willReadFrequently: true }); W = H = size; k = scale; cx = o.x; cy = o.y; only = null; look = colors || {}; alone = true; points = n || 0;
+      try { ground(); drawObject(o, t); g.fillStyle = 'rgba(0,0,70,.35)'; g.fillRect(0, 0, W, H); return pic.waiting() ? null : g.getImageData(0, 0, size, size).data; } finally { [g, W, H, k, cx, cy, only, look] = was; alone = false; points = 0; }
+    }
     const times = new Map(), last = (list, t) => { let ts = times.get(list); if (!ts) times.set(list, ts = list.map((x) => x.t)); return E.last(ts, t); };
-    return { draw, toWorld: (x, y) => ({ x: (x - W / 2) / k + cx, y: (y - H / 2) / k + cy }),
+    return { draw, single, spin: (o, colors) => { const was = look; look = colors || {}; const v = spin(o); look = was; return v; }, turns: (o) => !!SPIN[o.id],
+      // a tree the game draws itself has 5 or 7 points: the first one of its size to be drawn decides for all
+      starred: (o) => o.id < 0 && o.type === 0 && !packed(['tree', 'tree_snow', 'tree_desert'][biome(o.y)]) && !packed('tree'), toWorld: (x, y) => ({ x: (x - W / 2) / k + cx, y: (y - H / 2) / k + cy }),
       // the player under the pointer
       hit(x, y) { let best = null, bd = 1e9; for (const q of R.players) { if (!q.track.seenAt(T) || !(q.hp.at(T) > 0)) continue; q.track.at(T, p0); const d = Math.hypot(X(p0.x) - x, Y(p0.y) - y); if (d < Math.max(14, q.scale * 1.3 * k) && d < bd) { bd = d; best = q; } } return best; } };
   };

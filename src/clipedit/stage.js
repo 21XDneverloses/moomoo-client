@@ -7,10 +7,10 @@
 //   stage.load({ data, sets, cfg, from, to (ms: the part that is needed) }) -> { duration }
 //   over: null (the whole picture) or edit.js 'plan'.over (see-through, to go over the recording); was: the mods' settings while recording
 //   stage.mods({ settingKey: value }, over)     stage.frame(ms)
-/* global ReplayEngine, ReplayDraw, stageClock, stageMods */
+/* global ReplayEngine, ReplayDraw, ClipTurns, stageClock, stageMods */
 (function () {
   const { OP, LEN, EACH, parse, build, last } = ReplayEngine;
-  const TICK = 111, canvas = document.getElementById('gameCanvas');
+  const canvas = document.getElementById('gameCanvas');
   let R = null, draw = null, list = [], strings = [], at = 0, time = -1, base = 1e6, cfg = {}, mouse = null, held = new Set(), started = false, dirty = () => {};
   const G = () => window[Symbol.for('mmc.gameData')];
   const feed = (kind, ...args) => window[Symbol.for('mmc.gameFeed')](kind, args);
@@ -146,21 +146,21 @@
     const g = G(), e = (animal ? g.animals : g.players).get(u.sid);
     if (!e || !e.visible || (!animal && e.name !== u.name)) return null;
     g.sample(e, stageClock.now);
-    return { x: e.x, y: e.y, d: animal || !u.me || !mouse ? u.track.at(time - TICK, out).d : aim() };
+    return { x: e.x, y: e.y, d: animal || !u.me || !mouse ? u.track.facing(time) : aim() };
   }
-  const out = { x: 0, y: 0, d: 0 };
   const aim = () => Math.atan2(mouse.y - view.h / 2, mouse.x - view.w / 2);
 
+  let shown = -1;
   function frame(t) {
     if (!R) return;
     document.body.style.visibility = over && t < 0 ? 'hidden' : '';      // (the match had not begun)
-    t = Math.max(0, Math.min(R.duration, t));
+    shown = t; t = Math.max(0, Math.min(R.duration, t + late));
     if (t < time || time < 0) rewind();
     // after a jump the cards get a few frames to settle
     if (t - time > 400) for (const back of [240, 120]) if (t - back > time) { runTo(t - back); time = t - back; camera(time); hooks(); }
     runTo(t); time = t;
     const g = G();
-    for (const q of R.players) { if (q.spawns[0] > t) continue; const e = g.players.get(q.sid); if (e && e.name === q.name) e.dir = q.me && mouse ? aim() : q.track.at(t - TICK, out).d; }
+    for (const q of R.players) { if (q.spawns[0] > t) continue; const e = g.players.get(q.sid); if (e && e.name === q.name) e.dir = q.me && mouse ? aim() : q.track.facing(t); }
     camera(t); if (!over) hooks(); world();
   }
   // ---- over the recording ----
@@ -196,11 +196,13 @@
     if (custom && cfg.reloadStyle === 'bars') { const h = Math.max(3, 6 * z); return box(e.x - 50 * z - 4, low ? top + th : top - h - 7, 100 * z + 8 + hat, h + 6); }
     const y = low ? top + th + 4 + 5 * z : top - 10 * z; return box(e.x - 17 * z - 4, y - 5 * z - 4, 34 * z + 8 + hat, 10 * z + 8);
   }
+  const BIG = { MOOSTAFA: 50 / 30, MOOFIE: 50 / 30, Treasure: 35 / 30, 'Crab King': 50 / 30 };      // bosses have bigger letters
   function nameOf(e, tight) {      // tight: only where its letters surely are
     mg.setTransform(1, 0, 0, 1, 0, 0); mg.font = '30px "Hammersmith One", sans-serif';
     if (!e.isPlayer) {      // (a cow, pig or sheep has a name that isn't in the data: room for the longest)
-      const b = R.animals.findLast((x) => x.sid === e.sid), kind = b && R.kinds.get(b.type), w = mg.measureText(kind && kind.name && !/^(cow|pig|sheep)/i.test(kind.name) ? kind.name : 'Jononthecool').width / 2 + 8;
-      return box(e.x - w, e.y - e.scale - 53, 2 * w, 38);
+      const b = R.animals.findLast((x) => x.sid === e.sid), kind = b && R.kinds.get(b.type), name = kind && kind.name && !/^(cow|pig|sheep)/i.test(kind.name) ? kind.name : 'Jononthecool';
+      const big = BIG[name] || 1, w = mg.measureText(name).width / 2 * big + 8 * big;
+      return box(e.x - w, e.y - e.scale - 34 - 19 * big, 2 * w, 38 * big);
     }
     const q = R.players.findLast((x) => x.sid === e.sid && x.name === e.name && x.spawns[0] <= time), L = q && q.look.at(time), icon = L && (L.leader || L.icon > 0) ? 100 : 0;
     const w = mg.measureText((e.name || 'unknown') + (L && L.team ? '[' + L.team + '] ' : '')).width / 2 + 8 + (q && q.clan ? mg.measureText('solo:' + q.clan).width / 2 : L && L.team ? (tight ? 28 : 45) : 0) + (tight ? 0 : icon);      // (older clips don't have the clan)
@@ -218,9 +220,52 @@
     const c = G().camera, k = G().viewport.scale, x0 = (x - innerWidth / 2) / k + c.x, y0 = (y - innerHeight / 2) / k + c.y, x1 = x0 + w / k, y1 = y0 + h / k;
     const near = (a, b, r) => Math.hypot(a - Math.max(x0, Math.min(x1, a)), b - Math.max(y0, Math.min(y1, b))) < r;
     if (h / k > 48) return false;
-    for (const edge of [6700, 7700]) if (y1 > edge && y0 < edge + 200) return true;
-    return R.objects.some((o) => o.id < 0 && o.from <= time && o.to > time && near(o.x, o.y, o.scale * 1.1 + 6));
+    if (flow == null) for (const edge of [6800, 7562]) if (y1 > edge && y0 < edge + 38) return true;
+    return R.objects.some((o) => free(o) && o.from <= time && o.to > time && turnOf(o, time) == null && near(o.x, o.y, o.scale * 1.1 + 6));
   }
+  // ---- how far things are turned, read from the recording (turns.js) ----
+  // For what turns by itself: how much further than its own turning says.
+  let turns = new Map(), points = new Map(), sums = new Map(), drawnAlone = new Map(), tools = null;
+  const LAGS = [-24, -18, -12, -6, 0, 6, 12, 18, 24]; let lags = LAGS.map(() => 0), late = 0;      // ms from where the clip should be by edit.js LAG
+  const free = (o) => o.id < 0 || (o.id > 8 && o.id < 13);
+  const turnOf = (o) => { const x = turns.get(o); return x === undefined ? null : x; };
+  let widths = [], flow = null;      // how wide the river was, and where in its wave the clip starts
+  const view2 = new OffscreenCanvas(2, 2), vg = view2.getContext('2d', { willReadFrequently: true });
+  function learn(t, pic) {
+    if (!tools || !tools.single) return true;
+    const g = G(), k = g.viewport.scale, W = innerWidth, H = innerHeight, keep = shown;
+    frame(t);
+    const cam = { ...g.camera }, near = R.objects.filter((o) => free(o) && o.from <= time && o.to > time && Math.abs(o.x - cam.x) * k < W / 2 + o.scale * k * 0.5 && Math.abs(o.y - cam.y) * k < H / 2 + o.scale * k * 0.5);
+    const done = () => { if (keep >= 0) frame(keep); };
+    if (near.some((o) => { if (drawnAlone.has(o)) return false; const z = Math.ceil(o.scale * 2.6 * k), each = (tools.starred(o) ? [5, 7] : [0]).map((n) => [n, tools.single(o, time, z, k, cfg, n)]); if (each.some((x) => !x[1])) return true; drawnAlone.set(o, each.map(([n, d]) => [n, ClipTurns.rings(d, z, z, z / 2, z / 2, o.scale * 1.08 * k)])); return false; })) { done(); return false; }      // (a picture is still loading)
+    if (view2.width !== W || view2.height !== H) { view2.width = W; view2.height = H; }
+    vg.drawImage(pic, 0, 0, W, H); const d = vg.getImageData(0, 0, W, H).data;
+    const all = [...seen(g.players), ...seen(g.animals)], off = [...hudPlaces(), ...all.flatMap((e) => [nameOf(e), barOf(e), box(e.x - e.scale - 20, e.y - e.scale - 20, 2 * e.scale + 40, 2 * e.scale + 40)])];
+    for (const side of [-1, 1]) {
+      const row = (w) => (7200 + side * w / 2 - cam.y) * k + H / 2, a = Math.round(Math.min(row(716), row(806))), b = Math.round(Math.max(row(716), row(806))); if (a < 0 || b > H) continue;
+      const got = []; for (let x = 8; x < W; x += 16) if (!off.some((q) => x >= q[0] && x < q[0] + q[2] && q[1] < b && a < q[1] + q[3])) { const y = ClipTurns.edge(d, W, x, a, b); if (y >= 0) got.push(y); }
+      if (got.length > 12) { got.sort((p, q) => p - q); widths.push([time, Math.abs((got[got.length >> 1] - H / 2) / k + cam.y - 7200) * 2]); }
+    }
+    for (const o of near) {
+      const by0 = ReplayEngine.pushAt(R, o, time), x = (o.x + by0[0] - cam.x) * k + W / 2, y = (o.y + by0[1] - cam.y) * k + H / 2, r = o.scale * 1.08 * k, mine = off.filter((q) => q[0] < x + r && x - r < q[0] + q[2] && q[1] < y + r && y - r < q[1] + q[3]);
+      const above = o.id < 0 ? [] : near.filter((q) => q.id < 0 && q.type === 0).map((q) => [(q.x - cam.x) * k + W / 2, (q.y - cam.y) * k + H / 2, q.scale * k]).filter((q) => Math.hypot(q[0] - x, q[1] - y) < q[2] + r);
+      const clear = (a, b) => !mine.some((q) => a >= q[0] && b >= q[1] && a < q[0] + q[2] && b < q[1] + q[3]) && !above.some((q) => Math.hypot(a - q[0], b - q[1]) < q[2]), seenNow = ClipTurns.rings(d, W, H, x, y, r, clear);
+      const s = sums.get(o) || {}, by = tools.turns(o) ? (o.dir + tools.spin(o, cfg) * time) * 180 / Math.PI : 0;
+      for (const [n, q] of drawnAlone.get(o)) s[n] = ClipTurns.add(s[n], ClipTurns.compare(q, seenNow, undefined, by)); sums.set(o, s);
+      // While the camera moves, the place of something that stands still tells how far the video is behind the data.
+      const known = o.id < 0 && turns.has(o) && drawnAlone.get(o).find((q) => q[0] === (points.get(o) || 0));
+      if (known) LAGS.forEach((ms, i) => { const c = camera(Math.max(0, t + ms)), a = (o.x + by0[0] - c.x) * k + W / 2, b = (o.y + by0[1] - c.y) * k + H / 2; lags[i] += ClipTurns.at(known[1], ClipTurns.rings(d, W, H, a, b, r, clear), turns.get(o) * 180 / Math.PI); });
+    }
+    flow = ClipTurns.wave(widths);
+    { let b = 0; for (let i = 1; i < lags.length; i++) if (lags[i] < lags[b]) b = i;
+      const l = lags[b - 1], r = lags[b + 1], bend = l + r - 2 * lags[b]; if (b && b < lags.length - 1 && bend > 0.5) late = LAGS[b] + (l - r) / (2 * bend) * (LAGS[1] - LAGS[0]); }
+    // trees of one size have the same number of points
+    const votes = {}, kind = (o) => o.scale + ' ' + Math.sign(Math.max(0, o.y - 12000)) + Math.sign(Math.max(0, 2400 - o.y)), fits = new Map();
+    for (const [o, s] of sums) { const f = {}; fits.set(o, f); for (const n in s) { const b = f[n] = ClipTurns.best(s[n]); if (b && n > 0) { const v = votes[kind(o)] = votes[kind(o)] || { 5: 0, 7: 0 }; v[n] += b.fit * s[n].seen; } } }
+    for (const [o, f] of fits) { const v = votes[kind(o)], n = tools.starred(o) ? (v && v[7] < v[5] ? 7 : 5) : 0, b = f[n]; if (b && b.sure) { turns.set(o, b.turn); if (n) points.set(o, n); } else { turns.delete(o); points.delete(o); } }
+    done(); return true;
+  }
+  const learned = () => ({ late, flow, things: R.objects.flatMap((o, i) => (turns.has(o) ? [[i, turns.get(o), points.get(o) || 0]] : [])) });
   const small = new OffscreenCanvas(2, 2), sg = small.getContext('2d');      // the holes, at half the size
   const solid = document.createElement('canvas'), kg = solid.getContext('2d');     // lines on a player or a building: those are drawn again
   const both = document.createElement('canvas'), bg = both.getContext('2d');
@@ -252,8 +297,8 @@
       const cam = g.camera, k = g.viewport.scale, disc = (x, y, z) => { const a = (x - cam.x) * k + W / 2, b = (y - cam.y) * k + H / 2; if (a < -z * k || b < -z * k || a > W + z * k || b > H + z * k) return; const l = a - z * k, u = b - z * k, d = 2 * z * k; if (!lines && !fill.some((q) => q[0] < l + d && l < q[0] + q[2] && q[1] < u + d && u < q[1] + q[3])) return; boxes.push([Math.floor(a - z * k), Math.floor(b - z * k), Math.ceil(2 * z * k) + 1, Math.ceil(2 * z * k) + 1]); kg.moveTo(a + z * k, b); kg.arc(a, b, z * k, 0, 7); };
       kg.setTransform(hw / W, 0, 0, hh / H, 0, 0); kg.beginPath();
       for (const e of all) disc(e.x, e.y, e.scale + 9);
-      // (spinning spikes and windmills turn on their own: how far isn't in the data)
-      for (const o of R.objects) if (o.id >= 0 && !(o.id > 8 && o.id < 13) && o.from <= time && o.to > time) disc(o.x, o.y, o.scale * (o.id > 12 ? 1.5 : 1.3));
+      // (one that turns by itself: only if the recording told how far)
+      for (const o of R.objects) if (o.id >= 0 && o.from <= time && o.to > time && (!free(o) || turnOf(o, time) != null)) disc(o.x, o.y, o.scale * (o.id > 12 ? 1.5 : 1.3));
       kg.fill(); kg.setTransform(1, 0, 0, 1, 0, 0);
       tg.setTransform(1, 0, 0, 1, 0, 0); tg.clearRect(0, 0, hw, hh); tg.drawImage(small, 0, 0); tg.setTransform(hw / W, 0, 0, hh / H, 0, 0); tg.fillStyle = '#fff'; for (const q of fill) tg.fillRect(...q);
       kg.globalCompositeOperation = 'source-in'; kg.drawImage(thin, 0, 0); kg.globalCompositeOperation = 'source-over';
@@ -347,7 +392,8 @@
     else mods(cfg);
     see(null);
     draw = ReplayDraw(canvas, R, x.sets, () => dirty(), true);
-    if (typeof draw !== 'function') draw = draw.draw;
+    tools = draw; if (typeof draw !== 'function') draw = draw.draw;
+    late = Number(x.turns && x.turns.late) || 0; lags = LAGS.map(() => 0); widths = []; flow = x.turns && Number.isFinite(x.turns.flow) ? x.turns.flow : null; const told = ((x.turns && x.turns.things) || []).filter(([i]) => R.objects[i]); turns = new Map(told.map(([i, v]) => [R.objects[i], v])); points = new Map(told.filter((q) => q[2]).map(([i, , n]) => [R.objects[i], n])); R.pointsOf = (o) => points.get(o); R.water = (t) => ClipTurns.waveAt(t, flow == null ? 1500 : flow); sums = new Map(); drawnAlone = new Map(); R.turnOf = turnOf;
     exact = !!x.exact;
     prepare(Number.isFinite(x.from) ? x.from : 0, Number.isFinite(x.to) ? x.to : R.duration);
     if (x.was) { mods(x.was); frame(Math.min(R.duration, ((x.from || 0) + (x.to || 0)) / 2)); measure(); time = -1; mods(Object.fromEntries(Object.keys(x.was).map((k) => [k, x.cfg[k]]))); }
@@ -355,8 +401,8 @@
     return { duration: R.duration, view: (() => { const v = list.find((e) => e.op === OP.VIEW); return v ? { w: v.d[v.p], h: v.d[v.p + 1] } : null; })() };
   }
   // after a change: the same moment again, from the start of the match
-  const again = () => { if (R && time >= 0) { const t = time; time = -1; frame(t); } };
-  window.stage = { load, mods, frame, again, get time() { return time; }, get holes() { return holes; }, onPictures(fn) { dirty = fn; }, last };
+  const again = () => { if (R && time >= 0) { time = -1; frame(shown); } };
+  window.stage = { learn, learned, load, mods, frame, again, get time() { return time; }, get holes() { return holes; }, onPictures(fn) { dirty = fn; }, last };
 
   // ---- inside the editor (an iframe there) ----
   if (window.parent !== window) {
@@ -367,6 +413,7 @@
       const m = e.data;
       if (m.load) window.parent.postMessage({ stage: 'loaded', ...load(m.load) }, '*');
       if (m.px > 0 && m.px !== ratio) { ratio = m.px; if (time >= 0) again(); }
+      if (m.learn) { let ok = true; try { ok = learn(m.learn.t, m.learn.pic); } finally { m.learn.pic.close(); } window.parent.postMessage({ stage: 'learned', n: m.learn.n, ok, turns: learned() }, '*'); }
       if (m.mods) { mods(m.mods, m.over); if (time >= 0) again(); }
       if (Number.isFinite(m.t)) { frame(m.t); window.parent.postMessage({ stage: 'drawn', n: m.n, t: m.t, holes: over ? holes : null }, '*', holes && over ? [holes.map || holes.data.buffer] : []); holes = null; }
     });

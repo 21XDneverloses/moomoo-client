@@ -42,6 +42,17 @@
       return out;
     }
   }
+  // Which way someone faces on the screen: from how they were drawn when an update came to where it says, in one update's time.
+  Track.prototype.facing = function (t) {
+    const i = last(this.t, t); if (i < 0) return this.d[0];
+    let d = null;
+    for (let j = Math.max(0, i - 8); j <= i; j++) {
+      const end = j === i ? t : this.t[j + 1];
+      const fresh = d === null || last(this.seen, this.t[j]) !== last(this.seen, this.t[j - 1]);
+      d = fresh ? this.d[j] : turn(d, this.d[j], Math.min(1, (end - this.t[j]) / TICK));
+    }
+    return d;
+  };
   class Steps {             // a value that changes in steps
     constructor() { this.t = []; this.v = []; }
     add(t, v) { this.t.push(t); this.v.push(v); }
@@ -258,6 +269,31 @@
     }
     return out;
   }
+  // Things that a swing hits are pushed 10 away from the player and glide back within half a second.
+  // The recording has the swings and if they hit; what they reached follows from the places.
+  // -> where thing o is off its place at t: [x, y]
+  const PUSH = 10, REST = 900, CELL = 400, ANGLE = Math.PI / 2.6;
+  function pushes(R) {
+    if (R.pushed) return R.pushed;
+    const pushed = R.pushed = new Map(), cells = new Map(), p = { x: 0, y: 0, d: 0 };
+    for (const o of R.objects) { const c = Math.floor(o.x / CELL) + ',' + Math.floor(o.y / CELL); if (!cells.has(c)) cells.set(c, []); cells.get(c).push(o); }
+    for (const q of R.players) for (let i = 0; i < q.hits.t.length; i++) {
+      const t = q.hits.t[i], reach = REACH[q.hits.weapon[i]]; if (!q.hits.hit[i] || !reach || !q.track.seenAt(t)) continue;
+      q.track.at(t, p); const cx = Math.floor(p.x / CELL), cy = Math.floor(p.y / CELL);
+      for (let a = cx - 1; a <= cx + 1; a++) for (let b = cy - 1; b <= cy + 1; b++) for (const o of cells.get(a + ',' + b) || []) {
+        if (o.from > t || o.to < t || Math.hypot(o.x - p.x, o.y - p.y) - o.scale > reach) continue;
+        const d = Math.atan2(o.y - p.y, o.x - p.x); if (off(d, p.d) > ANGLE) continue;
+        if (!pushed.has(o)) pushed.set(o, []); pushed.get(o).push([t, Math.cos(d) * PUSH, Math.sin(d) * PUSH]);
+      }
+    }
+    for (const l of pushed.values()) l.sort((a, b) => a[0] - b[0]);
+    return pushed;
+  }
+  function pushAt(R, o, t, out = [0, 0]) {
+    out[0] = out[1] = 0; const l = pushes(R).get(o); if (!l) return out;
+    for (let i = l.length - 1; i >= 0; i--) { const ago = t - l[i][0]; if (ago < 0) continue; if (ago > REST) break; const f = Math.pow(0.99, ago); out[0] += l[i][1] * f; out[1] += l[i][2] * f; }
+    return out;
+  }
   function pack(strings, floats) {
     const j = new TextEncoder().encode(JSON.stringify(strings)), pad = (4 - (j.length % 4)) % 4;
     const out = new Uint8Array(8 + j.length + pad + floats.length * 4), dv = new DataView(out.buffer);
@@ -265,6 +301,6 @@
     out.set(new Uint8Array(floats.buffer, floats.byteOffset, floats.byteLength), 8 + j.length + pad);
     return out;
   }
-  const api = { OP, LEN, EACH, build, parse, pack, last, numbers, Track, Steps };
+  const api = { OP, LEN, EACH, build, parse, pack, last, numbers, pushAt, Track, Steps };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ReplayEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
