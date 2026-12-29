@@ -1011,6 +1011,8 @@ if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./cursor'), 
 // The client's logo for the restyled main menu (our own artwork).
 try { config.logoSvg = require('fs').readFileSync(require('path').join(__dirname, 'launcher', 'logo.svg'), 'utf8'); } catch (e) { /* no logo */ }
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./visuals'), args: [config] });
+// Lighting (lighting.js): day and night, player glow and weather, drawn in the game's own frame.
+if (G.visuals) contextBridge.executeInMainWorld({ func: require('./lighting'), args: [config] });
 // Keystrokes overlay (passive input listeners only); every part is a live setting.
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./keystrokes'), args: [config] });
 // SHOP modules (the user's Invisible Hat Shop script), each a live setting.
