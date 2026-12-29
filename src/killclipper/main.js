@@ -19,6 +19,7 @@ const SCHEME = 'mmcclip';
 const registerScheme = (protocol) => protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 const { modsOf } = require('../clipedit/edit');
+const looks = require('../looks');
 const LOBBY_MS = 30000;         // recording rests this long after you leave a match
 const RESTART = ['kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcMode'];   // settings that need a new recording
 const vendorOf = (gpu, platform) => (platform === 'darwin' ? 'VideoToolbox' : /nvidia/i.test(gpu) ? 'NVENC' : /amd|radeon/i.test(gpu) ? 'AMF' : /intel/i.test(gpu) ? 'Quick Sync' : 'hardware');
@@ -254,6 +255,7 @@ module.exports.setup = function setup(d) {
       const m = cfg().kcMods === false ? null : await r.cut(ev.wall, from, from + c.durMs, tmp);
       if (!m) return;
       m.mods = modsOf(cfg());        // what is already in the picture
+      m.look = looks.pick(cfg());  // and in which colours (a theme may be on or off when the clip is edited)
       const at = LIBS.find((l) => lib.get(l, c.id));      // moved or deleted meanwhile
       if (at !== 'killclipper') { if (at) await fs.promises.rename(tmp, lib.dataOf(at, c.id)); else { await fs.promises.rm(tmp, { force: true }); return; } }
       await lib.setMatch(at, c.id, m); changedClips();

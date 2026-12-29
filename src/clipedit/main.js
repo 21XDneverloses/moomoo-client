@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const ED = require('./edit');
 const TURNS = require('./turns');
+const looks = require('../looks');
 const { work } = require('../replay/store');
 
 const STRIP = 8, REDRAW_FPS = 60, VIDEO_FPS = 120;       // px under the picture (shoot.js); the most frames a second
@@ -46,7 +47,10 @@ module.exports = function setup(d) {
     return x && Number.isFinite(x.offMs) && fs.existsSync(file) ? { file, offMs: x.offMs, url: urlOf(l, c.id).replace(/\.mp4$/, '.clean.mp4') } : null;
   }
   const wasOf = (c) => c.match.mods || ED.modsOf(cfg());      // the mods in the recording (clips from before 1.0.70 don't say)
-  const stageLoad = (data, plan, c) => ({ was: ED.settingsOf(wasOf(c), cfg()), over: plan.over, from: c.match.fromMs, to: c.match.toMs, data, sets: textures() || {}, cfg: { ...cfg(), ...plan.set } });
+  // The colours in the recording. Clips from before themes don't say: those were
+  // made with your own look, which is kept aside while a theme is on.
+  const lookOf = (c) => looks.pick(c.match.look || (cfg().look ? cfg().lookBackup : null));
+  const stageLoad = (data, plan, c) => ({ was: ED.settingsOf(wasOf(c), cfg()), over: plan.over, from: c.match.fromMs, to: c.match.toMs, data, sets: textures() || {}, cfg: { ...cfg(), ...lookOf(c), ...plan.set } });
 
   // ---- the finished video ----
   const hidden = (more, partition) => new BrowserWindow({ show: false, width: 200, height: 100, skipTaskbar: true, focusable: false, transparent: true, backgroundColor: '#00000000', title: 'Killclipper', ...more,

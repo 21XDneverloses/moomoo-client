@@ -10,6 +10,7 @@ const createFrameTrace = require('./frametrace');
 const promptDialog = require('./prompt/main');
 const servers = require('./servers');
 const killclipper = require('./killclipper/main');
+const looks = require('./looks');
 
 killclipper.registerScheme(protocol);
 
@@ -321,6 +322,10 @@ const DEFAULTS = {
   themeText: '#ffffff',
   themeAccent: '#7ee559', // highlights, toggles, sliders, XP bar fill
   themeRadius: 8,         // corner radius, px
+  // THEMES tab (1.0.71, looks.js): the one-click theme that is on, and your own
+  // look from before it. A theme only writes the colour settings above / below.
+  look: '',
+  lookBackup: {},
   // FOCUS MODE card (all live; see focus.js): Cmd/Ctrl+Shift+F hides what is
   // switched on below. Names / chat bubbles need the in-canvas patch (off in Plain Mode).
   focusOn: false,
@@ -1373,6 +1378,8 @@ const PANEL_KEYS = {
   themeText: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   themeAccent: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   themeRadius: { type: 'number', min: 0, max: 16, int: true },
+  look: { type: 'string', pattern: /^[a-z0-9-]{0,24}$/ },
+  lookBackup: { type: 'object' },
   focusOn: { type: 'boolean' },
   focusNameMode: { type: 'string', values: ['hide', 'anon', 'show'] },
   focusChatBubbles: { type: 'boolean' },
@@ -1537,6 +1544,18 @@ function cleanKeybinds(v) {
   return out;
 }
 ipcMain.on('mmc:settings', (e) => { e.returnValue = { ...config }; });
+// Your own look, kept while a theme is on: only the settings a theme may change, each checked.
+function cleanLook(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  for (const k of looks.LOOK_KEYS) {
+    const spec = PANEL_KEYS[k], x = v[k];
+    if (typeof x !== spec.type || (spec.values && !spec.values.includes(x)) || (spec.pattern && !spec.pattern.test(x))) continue;
+    if (spec.type === 'number' && !(x >= spec.min && x <= spec.max)) continue;
+    out[k] = x;
+  }
+  return out;
+}
 // One setting from the menu (or a profile / preset): checked, saved, handed to the page.
 function applySetting(key, value, save = true) {
   const spec = PANEL_KEYS[key];
@@ -1544,6 +1563,7 @@ function applySetting(key, value, save = true) {
   if (spec.values && !spec.values.includes(value)) return false;
   if (spec.pattern && !spec.pattern.test(value)) return false;
   if (key === 'hudLayout') { value = cleanLayout(value); if (!value) return false; }
+  if (key === 'lookBackup') { value = cleanLook(value); if (!value) return false; }
   if (key === 'keybinds') { value = cleanKeybinds(value); if (!value) return false; }
   if (key === 'zoom') { if (!Number.isFinite(value)) return false; setZoom(value); return true; }
   if (spec.type === 'number') {
@@ -1606,6 +1626,15 @@ function applyValues(values) {
   pushCap();
   return { changed, needs: changed.some((k) => RESTART_KEYS.includes(k)) ? 'restart' : changed.some((k) => reloadKeys().includes(k)) ? 'reload' : null };
 }
+// One-click themes: 'look' from a menu is the whole theme, '' is your own look back.
+function setLook(id) {
+  const vals = looks.change(id, config, DEFAULTS);
+  if (!vals) return;
+  const res = applyValues(vals);
+  if (!res.changed.includes('look')) applySetting('look', id);   // the same theme again: the menus still redraw
+  logLine(`look ${id || 'own'} (${res.changed.length} changed)`);
+}
+const applyProfile = (vals) => applyValues(looks.forProfile(vals, config, DEFAULTS));
 function profileInfo(extra) {
   if (!config.profiles || typeof config.profiles !== 'object') config.profiles = {};
   const names = [...new Set([config.activeProfile || 'Default', ...Object.keys(config.profiles)])].sort((a, b) => a.localeCompare(b));
@@ -1630,7 +1659,7 @@ ipcMain.on('mmc:profile', (e, action, a, b) => {
     delete config.profiles[to];
     config.profiles[to] = from;
     config.activeProfile = to;
-    res = applyValues(from);
+    res = applyProfile(from);
     delete config.profiles[to];
   } else if (action === 'switch') {
     if (!exists(name)) return fail('No profile called ' + name + '.');
@@ -1639,7 +1668,7 @@ ipcMain.on('mmc:profile', (e, action, a, b) => {
       const vals = config.profiles[name] || {};
       config.activeProfile = name;
       delete config.profiles[name];
-      res = applyValues(vals);
+      res = applyProfile(vals);
     }
   } else if (action === 'rename') {
     const to = cleanName(b);
@@ -1657,7 +1686,7 @@ ipcMain.on('mmc:profile', (e, action, a, b) => {
       const vals = config.profiles[next] || {};
       config.activeProfile = next;
       delete config.profiles[next];
-      res = applyValues(vals);
+      res = applyProfile(vals);
     } else delete config.profiles[name];
   } else if (action === 'preset') {
     const p = PRESETS[a];
@@ -1670,6 +1699,8 @@ ipcMain.on('mmc:profile', (e, action, a, b) => {
 });
 
 ipcMain.on('mmc:set', (_e, key, value) => {
+  if (key === 'look') { if (typeof value === 'string') setLook(value); return; }
+  if (key === 'lookBackup') return;   // only setLook writes it
   if (!applySetting(key, value)) return;
   pushCap(); // also rebuilds the menu
 });

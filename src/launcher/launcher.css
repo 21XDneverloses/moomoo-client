@@ -260,6 +260,10 @@ html:not(.light) option, html:not(.light) optgroup { background: #1a1d21; color:
 .texmgr .tx-top h2 { font-family: var(--display); font-weight: 400; font-size: 22px; }
 html.light .texmgr .tx-tile .x { background: rgba(0,0,0,.45); }
 
+/* Themes page (themes-ui.js draws the picker; these colours follow the launcher's theme) */
+#themeMgr { --lk-text: var(--ink); --lk-muted: var(--ink-soft); --lk-accent: var(--accent); --lk-ink: var(--accent-ink); --lk-tile: var(--glass); --lk-btn: var(--field-hover); --lk-line: var(--line); }
+#themeMgr .lk-top b, #themeMgr .lk-tile b { font-weight: 600; }
+
 /* Killclipper page (clips-ui.js) */
 .kc-head { display: flex; align-items: center; gap: 14px; margin-top: 18px; }
 .kc-head .ptitle { margin: 0; }

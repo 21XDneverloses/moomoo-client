@@ -21,7 +21,7 @@ module.exports = function themePage(initial) {
   if (window[KEY]) return;
   window[KEY] = true;
 
-  const DEF = { themeOn: true, themePanel: '#141418', themeOpacity: 75, themeText: '#ffffff', themeAccent: '#7ee559', themeRadius: 8 };
+  const DEF = { themeOn: true, themePanel: '#141418', themeOpacity: 75, themeText: '#ffffff', themeAccent: '#7ee559', themeRadius: 8, look: '' };
   const cfg = {};
   for (const k of Object.keys(DEF)) cfg[k] = initial[k] === undefined ? DEF[k] : initial[k];
 
@@ -84,12 +84,21 @@ module.exports = function themePage(initial) {
   ${T}#mmc-settings-host > .mmc-gbar:not(.off) { background: var(--mmc-accent); box-shadow: inset 0 -4px 0 var(--mmc-accent-dark); }
   `;
 
+  // With a one-click theme (looks.js) the main menu's own title and buttons follow it too.
+  const L = 'html.mmc-theme.mmc-look.mmc-menu ';
+  const LOOK = `
+  ${L}#gameName { color: color-mix(in srgb, var(--mmc-accent) 45%, #fff) !important; }
+  ${L}#menuDialog::after { background: var(--mmc-accent); box-shadow: inset 0 -3px 0 var(--mmc-accent-dark), 0 3px 0 rgba(0,0,0,.15); }
+  ${L}#enterGame { background-color: var(--mmc-accent) !important; }
+  `;
+
   const style = document.createElement('style');
   style.id = 'mmc-theme';
   const paint = () => {
-    style.textContent = vars() + RULES;
+    style.textContent = vars() + RULES + LOOK;
     style.disabled = !cfg.themeOn;
     if (document.documentElement) document.documentElement.classList.toggle('mmc-theme', !!cfg.themeOn);
+    if (document.documentElement) document.documentElement.classList.toggle('mmc-look', !!cfg.themeOn && !!cfg.look);
   };
   const mount = () => {
     (document.head || document.documentElement).appendChild(style);

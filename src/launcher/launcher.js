@@ -26,6 +26,7 @@ function go(page) {
   document.querySelector('main').scrollTop = 0;
   if (page === 'versions') loadVersions();
   if (page === 'textures') showTextures();
+  if (page === 'themes') showThemes();
   if (page === 'clips') showClips(); else if (clipsUi) clipsUi.hide();
   if (page === 'replays') showReplays(); else if (replaysUi) replaysUi.hide();
 }
@@ -45,6 +46,20 @@ function showTextures() {
     $('#texMgr').append(texMgr.node);
   }
   if (texMgr) texMgr.refresh();
+}
+
+// ---- Themes (themes-ui.js, the same picker as the game's THEMES tab) ----
+let themesUi = null;
+function showThemes() {
+  /* global buildThemes, mmcLooks */
+  if (!themesUi) {
+    themesUi = buildThemes({ looks: mmcLooks, look: () => cfg.look, pick: (id) => mmc.set('look', id) });
+    const st = document.createElement('style');
+    st.textContent = themesUi.css;
+    document.head.append(st);
+    $('#themeMgr').append(themesUi.node);
+  }
+  themesUi.paint();
 }
 
 // ---- Killclipper (clips-ui.js) ----
@@ -104,6 +119,7 @@ function paintTheme() {
 
 function paint() {
   paintTheme();
+  if (themesUi) themesUi.paint();
   if (clipsUi) clipsUi.paint();
   if (replaysUi) replaysUi.paint();
   if (typeof paintPicker === 'function' && document.getElementById('pickRegion')) try { paintPicker(); } catch { /* before the picker is set up */ }
@@ -116,7 +132,9 @@ function paint() {
 }
 paint();
 if (info.page) go(info.page);
-mmc.onCfg((k, v) => { cfg[k] = v; paint(); });
+// a theme or a profile changes many settings at once: painted once, after the last
+let painting = 0;
+mmc.onCfg((k, v) => { cfg[k] = v; if (!painting) painting = setTimeout(() => { painting = 0; paint(); }, 0); });
 
 // ---- players online (count from the app's live counter) ----
 const onlineText = (n) => `${n.toLocaleString('en-US')} playing on MooMoo Client`;

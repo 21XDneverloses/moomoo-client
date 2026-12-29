@@ -331,11 +331,26 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     :host(.th) .online { background: var(--mmc-panel-strong, rgba(20,20,24,.92)); color: var(--mmc-text, #fff); }
     :host(.th) .gearbtn:hover { background: var(--mmc-accent, #7ee559); color: #fff; }
     :host(.th) .toast .x { background: rgba(255,255,255,.1); color: var(--mmc-text, #fff); }
+    /* a one-click theme is on (looks.js): the last lime parts follow its accent */
+    :host(.th.lk) .card.on::before { background: var(--mmc-accent); }
+    :host(.th.lk) .card.on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mmc-accent) 45%, transparent), 0 4px 0 rgba(0,0,0,.28); }
+    :host(.th.lk) .card.on .art .ico { background: color-mix(in srgb, var(--mmc-accent) 20%, transparent); color: color-mix(in srgb, var(--mmc-accent) 60%, #fff);
+      box-shadow: inset 0 -3px 0 rgba(0,0,0,.2), 0 0 0 1px color-mix(in srgb, var(--mmc-accent) 30%, transparent); }
+    :host(.th.lk) .cfoot .bar:not(.off):not(.val) { box-shadow: inset 0 -3px 0 var(--mmc-accent-dark); }
+    :host(.th.lk) .kbflash:not(.off) { color: var(--mmc-accent); }
+    :host(.th.lk) .online i { background: var(--mmc-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mmc-accent) 30%, transparent); }
+    :host(.th.lk) .texwrap { --tx-accent: var(--mmc-accent); }
+    :host(.th.lk) .search svg, :host(.th.lk) .side h3, :host(.th.lk) .pico { color: var(--mmc-text-dim); }
+    :host(.th) .lk { --lk-text: var(--mmc-text, #fff); --lk-muted: var(--mmc-text-dim, #aaa); --lk-accent: var(--mmc-accent, #7ee559); }
   `;
   // Theme defaults (Reset Theme puts back only these; main.js has the same).
   const THEME_DEF = { themeOn: true, themePanel: '#141418', themeOpacity: 75, themeText: '#ffffff', themeAccent: '#7ee559', themeRadius: 8 };
   // The menu follows the dark theme (not in Plain Mode, which adds nothing to the page).
-  function paintTheme() { if (host && state) host.classList.toggle('th', !PLAIN && !!state.themeOn); }
+  function paintTheme() {
+    if (!host || !state) return;
+    host.classList.toggle('th', !PLAIN && !!state.themeOn);
+    host.classList.toggle('lk', !PLAIN && !!state.themeOn && !!state.look);
+  }
 
   // Line icons (24 x 24, drawn with the text colour).
   const ICONS = {
@@ -1571,6 +1586,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     openMod = null;
     texMgr = null;
     texOnChange = null;
+    themesUi = null;
     host.remove();
     host = null; root = null; ui = null;
     ensure();
@@ -1602,6 +1618,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           row('Grid', 'The game\'s map grid (the same switch as the Map Grid card). Applies right away.',
             el('div', { class: 'slotbar', style: 'width:100%' }, el('slot', { name: 'gb-' + GRID_ROW.id })))),
         section('THEME',
+          row('One-Click Themes', 'Change the whole look at once, and get your own back with one click.', el('button', { class: 'mini', style: 'width:100%', onclick: () => showTab('themes') }, 'Open Themes')),
           row('Dark Theme', 'Dark see-through panels with light text for the game\'s HUD (leaderboard, counters, buttons, minimap, age bar, item bar, chat, shop) and the client\'s own boxes and menus. Off = the game\'s own look. Does not change the game world.', toggle('themeOn', null, paintTheme)),
           row('Panel Colour', '', colorPick('themePanel', THEME_DEF.themePanel)),
           row('Panel Opacity', '0 = fully see-through. The menus stay at least 90% so they are easy to read.', slider('themeOpacity', 0, 100, 5, (v) => v + '%')),
@@ -1705,6 +1722,15 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       sync(false).then((n) => { if (n) texMgr.refresh(); }).catch(() => {});
     } else texMgr.refresh();
   }
+  // ---- THEMES tab: one-click themes (launcher/themes-ui.js, shared with the launcher) ----
+  let themesUi = null;
+  function showThemes() {
+    if (!themesUi) {
+      themesUi = require('./launcher/themes-ui')({ looks: require('./looks'), look: () => state.look, pick: (id) => ipcRenderer.send('mmc:set', 'look', id) });
+      ui.lookPane.replaceChildren(el('style', {}, themesUi.css), el('div', { class: 'scroll', style: 'padding-top:14px' },
+        PLAIN ? el('div', { class: 'info' }, 'Plain Mode is on, so themes only show after you switch it off.') : '', themesUi.node));
+    } else themesUi.paint();
+  }
   function showTab(t) {
     ensure();
     ui.tab = t;
@@ -1716,8 +1742,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     ui.gamePane.classList.toggle('on', t === 'game');
     ui.profPane.classList.toggle('on', t === 'profiles');
     ui.texPane.classList.toggle('on', t === 'textures');
+    ui.lookPane.classList.toggle('on', t === 'themes');
     if (t === 'profiles') paintProfiles();
     if (t === 'textures') showTextures();
+    if (t === 'themes') showThemes();
     if (t === 'game') { linksHome(); mountGame(); } else { unmountGame(); linksToCards(); }
     if (!panelOpen) showPanel(t);
   }
@@ -1727,7 +1755,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   function build() {
     cards = [];
     const keyHint = kbd(keyName(menuKey));
-    const navs = [['mods', 'MODS'], ['settings', 'SETTINGS'], ['profiles', 'PROFILES'], ['textures', 'TEXTURES'], ['game', 'GAME']].map(([t, label]) => el('button', { 'data-t': t, onclick: () => showTab(t) }, label));
+    const navs = [['mods', 'MODS'], ['settings', 'SETTINGS'], ['themes', 'THEMES'], ['profiles', 'PROFILES'], ['textures', 'TEXTURES'], ['game', 'GAME']].map(([t, label]) => el('button', { 'data-t': t, onclick: () => showTab(t) }, label));
     const logo = el('div', { class: 'logo' });
     logo.innerHTML = LOGO;
     const ver = el('div', { class: 'ver' }, '');
@@ -1753,6 +1781,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     const gamePane = el('div', { class: 'pane' }, el('div', { class: 'gamewrap' }, gameMsg, el('slot', { name: 'game' })));
     const profPane = el('div', { class: 'pane' });
     const texPane = el('div', { class: 'pane' });
+    const lookPane = el('div', { class: 'pane' });
     const profSel = el('select', { title: 'Profile', onchange: () => profileAction('switch', profSel.value) });
 
     const pendText = el('span', {}, '');
@@ -1772,7 +1801,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           el('h3', {}, 'PROFILE'), profSel,
           el('button', { class: 'sbtn ghost', onclick: () => showTab('game') }, 'GAME SETTINGS'),
           (() => { const b = el('button', { class: 'sbtn', onclick: editHud }, 'EDIT HUD LAYOUT'); return b; })()),
-        el('div', { class: 'content' }, gridPane, optPane, setPane, profPane, texPane, gamePane)),
+        el('div', { class: 'content' }, gridPane, optPane, setPane, profPane, lookPane, texPane, gamePane)),
       el('div', { class: 'foot' },
         el('span', { class: 'msg' }, 'Changes apply right away. ', keyHint, ' or ', kbd(isMac ? '⌘,' : 'Ctrl+,'), ' opens this · ', kbd('Esc'), ' closes it.'),
         pend));
@@ -1830,7 +1859,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     document.documentElement.append(host);
     paintTheme();
     return { backdrop, escBackdrop, esc, gear, online, onlineText, escNote, toast, toastText, toastBtn, gpuInfo: sp.gpuInfo, ver,
-      keyHint, kbFlash, profPane, texPane, profSel, navs, chips, cats, empty, gridPane, optPane, setPane, gamePane, gameMsg, pend, pendText, pendBtn, optBar: null, tab: 'mods', searchIn };
+      keyHint, kbFlash, profPane, texPane, lookPane, profSel, navs, chips, cats, empty, gridPane, optPane, setPane, gamePane, gameMsg, pend, pendText, pendBtn, optBar: null, tab: 'mods', searchIn };
   }
 
   function ensure() {
@@ -1848,8 +1877,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     if (document.pointerLockElement) document.exitPointerLock();
     if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   }
+  let lookStale = false;
   function showPanel(tab) {
     ensure();
+    if (lookStale) { lookStale = false; state = ipcRenderer.sendSync('mmc:settings'); rebuild(); }
     closeEsc();
     ui.gpuInfo.textContent = gpuText();
     if (zoomCtl) zoomCtl.paint();
@@ -1894,10 +1925,24 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     if (!state) return;
     state[key] = value;
     if (key === 'themeOn') paintTheme();
+    if (key === 'look') { lookChanged(); return; }
     if (key === 'zoom' && zoomCtl) zoomCtl.paint();
     for (const p of togglePainters) p();
     repaintCards();
   });
+
+  // A theme went on or off (here, in the launcher or with a profile; 'look' is
+  // sent last): every control is drawn again with the new colours. A closed
+  // menu does that when it is opened next.
+  function lookChanged() {
+    if (!ui) return;
+    if (!panelOpen) { lookStale = true; paintTheme(); return; }
+    const sc = ui.lookPane.querySelector('.scroll'), y = sc ? sc.scrollTop : 0;
+    state = ipcRenderer.sendSync('mmc:settings');
+    rebuild();
+    const now = ui.lookPane.querySelector('.scroll');
+    if (now) now.scrollTop = y;
+  }
 
   // The game's checkboxes changed (from a card, the GAME tab or the game's own menu).
   document.addEventListener('change', (e) => {
