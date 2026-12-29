@@ -102,7 +102,7 @@ function page() {
 }
 
 function html(o = {}) {
-  const r = patchBundle(DRAW, { light: true, clean: true });
+  const r = patchBundle(DRAW, { light: true, clean: true, effects: !!o.effects });
   if (!r.applied.light && !o.plain) throw new Error('the lighting hooks were not found');
   return '<!doctype html><meta charset="utf-8"><body class="' + (o.menu ? '' : 'hud') + '" style="margin:0;overflow:hidden;background:#000"><div id="mainMenu" style="position:fixed;left:0;top:0;display:none">menu</div>' +
     '<canvas id="gameCanvas" style="width:100vw;height:100vh;display:block"></canvas><script>window.requestAnimFrame=window.requestAnimFrame||requestAnimationFrame;' + (o.plain ? DRAW : r.text) + '\n' + (o.extra || '') + '\n(' + page.toString() + ')();</script></body>';
