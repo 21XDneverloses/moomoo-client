@@ -213,6 +213,7 @@
       g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingQuality = 'high';
       T = t; k = o.scale; cx = o.x; cy = o.y; look = o.look || {};
       only = o.spots || null;
+      if (o.labels) g.clearRect(0, 0, W, H);      // only names, bars and the dark edges, see-through
       if (!o.spots) { scene(t, o); return; }
       g.clearRect(0, 0, W, H); if (!o.spots.length) return;
       // (on whole pixels: a half covered one would get too little of the night)
@@ -220,11 +221,15 @@
       g.save(); g.beginPath(); for (const s of o.spots) { const a = on(s[0]), b = on(s[1]); g.rect(a, b, on(s[0] + s[2]) - a, on(s[1] + s[3]) - b); } g.clip(); scene(t, o); g.restore();
     }
     function scene(t, o) {
-      ground();
+      if (!o.labels) ground();
       const here = [];
       for (const q of R.players) if (q.track.seenAt(t) && q.hp.at(t) > 0) { const pos = (o.place && o.place(q, false)) || q.track.at(t, { x: 0, y: 0, d: 0 }); if (inView(pos.x, pos.y, 160)) here.push([q, pos, q.look.at(t)]); }
       const beasts = [];
       for (const b of R.animals) if (b.track.seenAt(t) && b.hp.at(t) > 0) { const pos = (o.place && o.place(b, true)) || b.track.at(t, { x: 0, y: 0, d: 0 }), kind = R.kinds.get(b.type) || { scale: 60, src: '', mlt: 1, health: 100 }; if (inView(pos.x, pos.y, kind.scale * 2)) beasts.push([b, pos, kind]); }
+      if (!o.labels) things(t, o, here, beasts);
+      signs(t, o, here, beasts);
+    }
+    function things(t, o, here, beasts) {
       for (const x of layers[0]) drawObject(x, t);
       if (o.follow && o.trail) trail(o.follow, t);
       for (const x of here) if (!(x[2].layer > 0)) drawPlayer(x[0], x[1], t);
@@ -254,7 +259,8 @@
       g.fillStyle = 'rgba(0,0,0,.35)'; const l = X(0), r = X(MAP), u = Math.max(0, Y(0)), d = Math.min(H, Y(MAP));
       if (u > 0) g.fillRect(0, 0, W, u); if (d < H) g.fillRect(0, d, W, H - d); if (l > 0) g.fillRect(0, u, l, d - u); if (r < W) g.fillRect(r, u, W - r, d - u);
       g.fillStyle = 'rgba(0,0,70,.35)'; g.fillRect(0, 0, W, H);
-
+    }
+    function signs(t, o, here, beasts) {
       const mine = R.me && R.me.look.at(t).team;
       if (o.screen && R.me && 1080 * k < H * 0.96) { R.me.track.at(t, p0); g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 1.5; g.setLineDash([8, 6]); g.strokeRect(X(p0.x - 960), Y(p0.y - 540), 1920 * k, 1080 * k); g.setLineDash([]); }
       if (o.follow) {
@@ -263,7 +269,7 @@
         if (!seen) { g.globalAlpha = 0.4; drawPlayer(q, { x: p0.x, y: p0.y, d: p0.d }, t); g.globalAlpha = 1; words(E.last(q.track.t, t) < 0 ? 'first seen here later' : 'last seen here', X(p0.x), Y(p0.y) + Math.max(14, 60 * k), 14, '#fff'); }
         g.strokeStyle = '#7ee559'; g.lineWidth = 2.5; g.beginPath(); g.arc(X(p0.x), Y(p0.y), Math.max(11, (q.scale + 22) * k), 0, TAU); g.stroke();
       }
-      if (o.names || o.bars) {
+      if (o.names || o.bars || o.labels) {
         for (const [q, pos, L] of here) {
           const good = q.me || (!!mine && L.team === mine), size = Math.max(11, Math.min(34, 30 * k)), who = q.me ? 'Self' : good ? 'Team' : 'Enemy';
           g.globalAlpha = look.nameAlphaOn ? Math.max(0, Math.min(1, look['nameAlpha' + who] / 100)) : 1;

@@ -11,7 +11,7 @@
 // to the recorder window (recorder.js). It only reads the canvas.
 const { codecs, autoMbps } = require('./plan');
 const FPS = 60, KEY_MS = 1000, QUEUE_MAX = 8;
-const SLOW_MS = 1.5, SLOW_N = 120;      // copying takes this long on average over so many frames: half the rate, then off
+const SLOW_MS = 1.5, SLOW_N = 120;      // copying takes this long on average over so many frames, twice in a row: half the rate, then off
 
 // In the game's world: is a copy due, and has the renderer drawn everything up to here?
 function hook(take) {
@@ -91,7 +91,9 @@ module.exports = function killclipperClean(ipcRenderer, contextBridge) {
     // Never at the game's expense
     r.ms += performance.now() - t;
     if (++r.n < SLOW_N) return;
-    if (r.ms / r.n > SLOW_MS || r.drop > r.n / 10) {
+    r.bad = r.ms / r.n > SLOW_MS || r.drop > r.n / 10 ? r.bad + 1 : 0;
+    if (r.bad >= 2) {        // twice in a row: not just a short hiccup
+      r.bad = 0;
       log(r, `too slow at ${r.fps}fps (${(r.ms / r.n).toFixed(1)} ms a copy, ${r.drop} skipped)`);
       if (r.fps > FPS / 2) { r.fps = FPS / 2; setFps(r.fps); } else { stop(r); return; }
     }
@@ -109,7 +111,7 @@ module.exports = function killclipperClean(ipcRenderer, contextBridge) {
     if (!o || !port || typeof VideoEncoder === 'undefined') return;
     if (!setFps) setFps = contextBridge.executeInMainWorld({ func: hook, args: [take] });
     // base: this page's clock as wall time, the same way the match data has it
-    run = { port, w: o.w, h: o.h, codec: o.codec, soft: !!o.soft, base: Date.now() - performance.now(), fps: FPS, fails: new Set(), enc: null, size: null, key: -Infinity, opening: false, drop: 0, ms: 0, n: 0 };
+    run = { port, w: o.w, h: o.h, codec: o.codec, soft: !!o.soft, base: Date.now() - performance.now(), fps: FPS, fails: new Set(), enc: null, size: null, key: -Infinity, opening: false, drop: 0, ms: 0, n: 0, bad: 0 };
     port.onmessage = (m) => { if (m.data === 'stop' && run && run.port === port) stop(run); };
     port.start();
     setFps(FPS);

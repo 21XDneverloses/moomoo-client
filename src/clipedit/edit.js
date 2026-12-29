@@ -49,11 +49,14 @@
   // drawn again. Only the Hurt Flash is all over the picture: without it the whole
   // clip is drawn again.
   //   mods, was: { id: on } now / while recording   cfg: the client's settings
-  //   -> { how: 'video' | 'over' | 'full', set: the stage's settings, over: null | { gone: [ids], kept, added, names, hp } }
+  //   -> { how: 'video' | 'over' | 'full' | 'clean', set: the stage's settings, over: null | { gone: [ids], kept, added, names, hp } }
   // kept and added are settings again: of what is in the recording and stays, and of what is new.
-  function plan(mods, was, cfg) {
+  // clean: the clip has a second video, of the game without any mods. When a mod goes, that is the picture ('clean') and
+  // all mods that are on, the names and the bars are drawn over it: nothing has to be mended.
+  function plan(mods, was, cfg, clean) {
     const pick = (f) => Object.fromEntries(MODS.map((m) => [m.id, !!f(m.id)]));
     const gone = MODS.filter((m) => !mods[m.id] && was[m.id]).map((m) => m.id), added = pick((id) => mods[id] && !was[id]), kept = pick((id) => mods[id] && was[id]);
+    if (clean && gone.length) return { how: 'clean', set: settingsOf(mods, cfg), over: { clean: true, names: !!mods.names, bars: !!mods.bars } };
     if (gone.includes('hurt')) return { how: 'full', set: settingsOf(mods, cfg), over: null };
     const how = gone.length || Object.values(added).some(Boolean) ? 'over' : 'video';
     // a health number that stays is only drawn where its bar is drawn again
@@ -96,6 +99,14 @@
       b.lines.forEach((l, i) => { const y = b.top + (i + 0.5) * b.size * 1.15; g.strokeText(l, x.x * W, y); g.fillText(l, x.x * W, y); });
     }
   }
+  // The clean video with the game's own boxes ([[x, y, w, h]], as shares of the picture) from the recording.
+  // c: the part of the picture that is shown (crop())
+  function compose(g, clean, rec, boxes, W, H, c = { x: 0, y: 0, w: 1 }) {
+    const put = (p) => { const w = p.displayWidth || p.videoWidth, h = p.displayHeight || p.videoHeight; g.drawImage(p, c.x * w, c.y * h, c.w * w, c.w * h, 0, 0, W, H); };
+    put(clean); if (!rec || !boxes || !boxes.length) return;
+    g.save(); g.beginPath(); for (const [x, y, w, h] of boxes) { const a = Math.round((x - c.x) / c.w * W), b = Math.round((y - c.y) / c.w * H); g.rect(a, b, Math.round((x + w - c.x) / c.w * W) - a, Math.round((y + h - c.y) / c.w * H) - b); }
+    g.clip(); put(rec); g.restore();
+  }
   const whole = (durMs) => ({ pieces: [{ from: 0, to: durMs, speed: 1, zoom: 1, x: 0.5, y: 0.5 }], texts: [], redraw: false, mods: {} });
   // Only an edit that makes sense gets through (it comes from a page). null = nothing left to make.
   function clean(e, durMs) {
@@ -106,6 +117,6 @@
     const texts = (Array.isArray(e.texts) ? e.texts : []).slice(0, MAX_TEXTS).map((x) => ({ text: String(x.text || '').slice(0, 200), from: Math.max(0, num(x.from, 0)), to: Math.max(0, num(x.to, 0)), x: clamp(num(x.x, 0.5), 0, 1), y: clamp(num(x.y, 0.5), 0, 1), size: clamp(num(x.size, 0.07), 0.02, 0.4), color: /^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#ffffff' }));
     return { pieces, texts, redraw: !!e.redraw, mods: Object.fromEntries(MODS.map((m) => [m.id, !!(e.mods && e.mods[m.id])])) };
   }
-  const api = { LAG, MIN_PIECE, SPEEDS, MAX_ZOOM, COLORS, MODS, modsOf, settingsOf, plan, fixed, lenOf, total, startOf, locate, crop, textBox, drawTexts, whole, clean, clamp };
+  const api = { LAG, MIN_PIECE, SPEEDS, MAX_ZOOM, COLORS, MODS, modsOf, settingsOf, plan, fixed, lenOf, total, startOf, locate, crop, textBox, drawTexts, compose, whole, clean, clamp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ClipEdit = api;
 })(typeof window !== 'undefined' ? window : globalThis);

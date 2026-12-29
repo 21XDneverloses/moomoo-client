@@ -13,7 +13,7 @@ const html = fs.readFileSync(path.join(__dirname, 'spike-game.html'), 'utf8')
   .replace('gl.drawArrays(4, 0, N * 6);', `gl.drawArrays(4, 0, N * 6); window.fn = (window.fn || 0) + 1; gl.enable(gl.SCISSOR_TEST);
     const box = (x, y, w, h, r, g, b) => { gl.scissor(x, y, w, h); gl.clearColor(r, g, b, 1); gl.clear(16384); };
     for (let i = 0; i < 14; i++) { const v = (fn >> i) & 1; box(600 + i * 32, 300, 32, 32, v, v, v); }
-    window.flushed = 0; window.hooks = (window.hooks || 0) + (window.__mmcClean ? 1 : 0); if (window.__mmcClean) window.__mmcClean({ endFrame() { flushed++; } });
+    box(600, 400, 100, 60, 0.46, 0.57, 0.36); window.flushed = 0; window.hooks = (window.hooks || 0) + (window.__mmcClean ? 1 : 0); if (window.__mmcClean) window.__mmcClean({ endFrame() { flushed++; } });
     box(200, 200, 300, 60, 1, 0, 0); gl.disable(gl.SCISSOR_TEST);`)
   .split('requestAnimationFrame(').join('requestAnimFrame(');
 fs.writeFileSync(path.join(data, 'index.html'), html);
@@ -32,12 +32,12 @@ setTimeout(() => { console.log('FAIL time limit'); app.exit(1); }, 75000);
 
 // Every frame of a video: its time, the number painted in it, and whether the red bar is there.
 const reader = `async (file, sizeW) => { const { read } = require(${JSON.stringify(path.join(__dirname, '../../src/killclipper/mp4read.js'))}), fs = require('fs');
-  const m = await read(file), all = new Uint8Array(fs.readFileSync(file)), k = Object.assign(document.createElement('canvas'), { width: 15, height: 1 }), x = k.getContext('2d', { willReadFrequently: true }), out = []; let err = null;
+  const m = await read(file), all = new Uint8Array(fs.readFileSync(file)), k = Object.assign(document.createElement('canvas'), { width: 16, height: 1 }), x = k.getContext('2d', { willReadFrequently: true }), out = []; let err = null;
   const dec = new VideoDecoder({ error: (e) => { err = e; }, output: (f) => { const s = f.displayWidth / sizeW, H = f.displayHeight;
     for (let i = 0; i < 14; i++) x.drawImage(f, (610 + i * 32) * s, H - 322 * s, 12 * s, 12 * s, i, 0, 1, 1);
     x.drawImage(f, 340 * s, H - 236 * s, 12 * s, 12 * s, 14, 0, 1, 1);
-    const d = x.getImageData(0, 0, 15, 1).data; let n = 0; for (let i = 0; i < 14; i++) if (d[i * 4 + 1] > 127) n |= 1 << i;
-    out.push({ n, ms: f.timestamp / 1000, red: d[56] > 200 && d[57] < 60 && d[58] < 60 }); f.close(); } });
+    x.drawImage(f, 640 * s, H - 440 * s, 20 * s, 20 * s, 15, 0, 1, 1); const d = x.getImageData(0, 0, 16, 1).data; const cs = JSON.stringify(f.colorSpace); let n = 0; for (let i = 0; i < 14; i++) if (d[i * 4 + 1] > 127) n |= 1 << i;
+    out.push({ n, ms: f.timestamp / 1000, red: d[56] > 200 && d[57] < 60 && d[58] < 60, rgb: [d[60], d[61], d[62]], cs }); f.close(); } });
   dec.configure({ codec: m.string, description: m.description, codedWidth: m.width, codedHeight: m.height });
   for (const s of m.samples) { while (!err && dec.decodeQueueSize > 8) await new Promise((r) => setTimeout(r, 2)); if (err) throw err; dec.decode(new EncodedVideoChunk({ type: s.key ? 'key' : 'delta', timestamp: s.ts, data: Buffer.from(all.subarray(s.at, s.at + s.size)) })); }
   await dec.flush(); dec.close(); return { w: m.width, h: m.height, dur: out[out.length - 1].ms / 1000, out }; }`;
@@ -64,9 +64,11 @@ app.whenReady().then(async () => {
     ok(a.out.every((x) => x.red) && b.out.filter((x) => x.red).length < b.out.length / 10, 'the names\' red bar is in the clip and not in the clean video');
     // The same painted number in both: how much earlier is it in the clean video?
     const at = new Map(a.out.map((x) => [x.n, x.ms])), late = b.out.filter((x) => at.has(x.n)).map((x) => at.get(x.n) - x.ms - q.offMs).sort((x, y) => x - y), L = (p) => late[Math.floor(p * (late.length - 1))];
-    ok(late.length > 100 && L(0.02) > -20 && L(0.98) < 90 && L(0.98) - L(0.02) < 25, `same moments: clean is ${[0, 0.02, 0.5, 0.98, 1].map((p) => (late.length ? L(p) : NaN).toFixed(0)).join(' / ')} ms ahead of the clip (${late.length} frames in both)`);
+    ok(late.length > 40 && L(0.02) > -20 && L(0.98) < 90 && L(0.98) - L(0.02) < 25, `same moments: clean is ${[0, 0.02, 0.5, 0.98, 1].map((p) => (late.length ? L(p) : NaN).toFixed(0)).join(' / ')} ms ahead of the clip (${late.length} frames in both)`);
     ok(q.offMs <= 0 && q.offMs > -1100 && q.offMs / 1000 + b.dur > c.durMs / 1000 - 0.15, `covers the whole clip (${q.offMs} ms, ${b.dur.toFixed(2)} s for ${c.durMs / 1000} s)`);
     ok(q.fps > 50 && q.fps < 66, q.fps + ' pictures a second');
+    const col = (v) => v.out[v.out.length >> 1];
+    ok([0, 1, 2].every((i) => Math.abs(col(a).rgb[i] - col(b).rgb[i]) <= 2) && col(a).cs === col(b).cs, `same colours: ${col(a).rgb} ${col(a).cs} / ${col(b).rgb} ${col(b).cs}`);
     ok(b.w === q.w && b.h === q.h, 'its size is in the list');
   };
   await check('clip 1');

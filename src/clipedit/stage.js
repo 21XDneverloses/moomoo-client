@@ -154,7 +154,7 @@
   function frame(t) {
     if (!R) return;
     document.body.style.visibility = over && t < 0 ? 'hidden' : '';      // (the match had not begun)
-    shown = t; t = Math.max(0, Math.min(R.duration, t + late));
+    shown = t; t = Math.max(0, Math.min(R.duration, t + (over && over.clean ? 0 : late)));
     if (t < time || time < 0) rewind();
     // after a jump the cards get a few frames to settle
     if (t - time > 400) for (const back of [240, 120]) if (t - back > time) { runTo(t - back); time = t - back; camera(time); hooks(); }
@@ -387,7 +387,7 @@
     paint(running());
   }
   // While time passes, a mod that keeps count (damage numbers) has to be on if it was or will be.
-  const running = () => Object.fromEntries(PAINTED.map((k) => [k, k === 'damageNumbers' ? !!(over.was[k] || over.added[k]) : cfg[k]]));
+  const running = () => (over.clean ? {} : Object.fromEntries(PAINTED.map((k) => [k, k === 'damageNumbers' ? !!(over.was[k] || over.added[k]) : cfg[k]])));
   // The bar under someone, and their reload in the client's own style, by the same code as in the game.
   const E = { healthBarWidth: 50, healthBarPad: 4.5, nameY: 34 };
   function units(g, e, good, health) {
@@ -410,13 +410,20 @@
     const text = document.getElementById('mmGameDataLabels'); if (text && !over) text.style.clipPath = '';
     if (over) paint(running());
   }
+  // Over the clean video: names, bars and every mod that is on. The game's own boxes come from the recording (holes.boxes).
+  function signs() {
+    hooks(); barsOn = over.bars; const cam = G().camera, c = canvas.getContext('2d');
+    draw(time, { x: cam.x, y: cam.y, scale: G().viewport.scale, names: over.names, bars: over.bars, noTexts: true, place, look: cfg, bar, labels: true });
+    const hud = hudPlaces().filter((q) => q[2] > 0 && q[3] > 0); for (const q of hud) c.clearRect(...q);
+    holes = { boxes: hud.map(([x, y, w, h]) => [x / innerWidth, y / innerHeight, w / innerWidth, h / innerHeight]) };
+  }
   // the ground, buildings and players (also again when a picture has arrived)
   function scene(names, bars, spots) {
     barsOn = bars; const cam = G().camera; draw(time, { x: cam.x, y: cam.y, scale: G().viewport.scale, names, bars, noTexts: true, place, look: cfg, spots, bar });
   }
   function world() {
     if (!G().camera || !G().viewport || time < 0) return;
-    if (over) overlay(); else scene(!!cfg.clipNames, !!cfg.clipBars);
+    if (over && over.clean) signs(); else if (over) overlay(); else scene(!!cfg.clipNames, !!cfg.clipBars);
   }
 
   function mods(more, o) {
@@ -467,7 +474,7 @@
       if (m.px > 0 && m.px !== ratio) { ratio = m.px; if (time >= 0) again(); }
       if (m.learn) { const q = m.learn, now = R, say = (ok) => window.parent.postMessage({ stage: 'learned', n: q.n, ok, turns: learned(), again: unclear() }, '*'); let d = null; try { d = pixels(q.pic); } finally { q.pic.close(); } new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }).then(() => { let ok = true; try { if (R === now) { lookForShop(q.t, d); if (!q.quick) ok = learn(q.t, d); } } finally { say(ok); } }); }
       if (m.mods) { mods(m.mods, m.over); if (time >= 0) again(); }
-      if (Number.isFinite(m.t)) { frame(m.t); window.parent.postMessage({ stage: 'drawn', n: m.n, t: m.t, holes: over ? holes : null }, '*', holes && over ? [holes.map || holes.data.buffer] : []); holes = null; }
+      if (Number.isFinite(m.t)) { frame(m.t); window.parent.postMessage({ stage: 'drawn', n: m.n, t: m.t, holes: over ? holes : null }, '*', holes && over && !holes.boxes ? [holes.map || holes.data.buffer] : []); holes = null; }
     });
     window.addEventListener('resize', () => { if (time >= 0) again(); });
     window.parent.postMessage({ stage: 'ready' }, '*');
