@@ -125,6 +125,11 @@ const chunksOf = (list) => list.filter((m) => m.type === 'data').map((m) => ({ s
   set(false); out = []; join(); clock += 3000; set(true); ok(!out.length, 'switched on mid-match: waits for the next update');
   run('move', [5, 1010, 3000, 0], look(5, { weapon: 3 }), []); clock += 2500; run('move', [5, 1020, 3000, 0], [], []);
   ok(out[0].type === 'start' && E.build(chunksOf(out)).objects.length === 2, 'and has the buildings that were already there');
+  // someone the game knew already, off the screen when the replay began, walks in
+  clock += 500; run('move', [8, 1200, 3000, 0], look(8, { hat: 7 }), []); clock += 2500; run('move', [8, 1250, 3000, 0], [], []);
+  { const Q = E.build(chunksOf(out)), far = Q.players.filter((q) => q.name === 'far'); ok(far.length === 1 && !far[0].track.seenAt(1000) && far[0].track.seenAt(Q.duration - 100) && far[0].look.at(Q.duration).hat === 7, 'someone who walks in later is in it, with name and hat'); }
+  { const old = [{ strings: ['me'], data: new Float32Array([E.OP.PLAYER, 0, 5, 0, 10, 20, 0, 100, 100, 35, 0, 1, E.OP.MOVES, 100, 2, 5, 11, 20, 0, 9, 50, 60, 157]) }, { strings: [], data: new Float32Array([E.OP.MOVES, 200, 1, 9, 70, 60, 157]) }], Q = E.build(old), nine = Q.players.filter((q) => q.sid === 9);
+    ok(nine.length === 1 && nine[0].name === '' && !nine[0].track.seenAt(50) && at(nine[0], 200).x === 70 && !Q.damaged && E.complete(E.complete(old))[0].data.length === old[0].data.length + 12, 'an older replay without them: put in where they first move, once'); }
   run('config', { animals: [] }); ok(out[out.length - 1].why === 'left', 'a new connection ends it');
   out = []; join(); clock += 100; hide(); ok(out[out.length - 1].type === 'end', 'closing the page ends it');
 

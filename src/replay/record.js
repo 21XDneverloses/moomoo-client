@@ -47,7 +47,7 @@ module.exports = function replayRecord(initial) {
   const head = (op, t) => { buf[n++] = op; buf[n++] = t; };
 
   function putPlayer(t, sid, p, x, y, hp, me) {
-    room(ROOM);
+    room(ROOM); R.put.add(sid);
     head(OP.PLAYER, t);
     buf[n++] = sid; buf[n++] = text(p.name); buf[n++] = x; buf[n++] = y; buf[n++] = num(p.dir, 0);
     buf[n++] = num(hp, 100); buf[n++] = num(p.maxHp, 100); buf[n++] = num(p.scale, 35); buf[n++] = num(p.skin, 0); buf[n++] = me;      // 1 = you, 2 = on your screen already, 0 = joined (seen once an update moves them)
@@ -75,7 +75,7 @@ module.exports = function replayRecord(initial) {
     const G = data(), self = G && G.self;
     if (!self) return;
     clearTimeout(endTimer);
-    R = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), t0: now, flushed: now, strings: new Map(), fresh: [], kills: null, dead: false };
+    R = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), t0: now, flushed: now, strings: new Map(), fresh: [], put: new Set(), kills: null, dead: false };
     n = 0; boxAt = -1e9; boxWas = '';
     post({ type: 'start', wall: Math.round(Date.now() - (performance.now() - now)), name: String(self.name || '').slice(0, 40) });
     for (const k of (G.animalKinds ? G.animalKinds.values() : [])) {
@@ -145,6 +145,12 @@ module.exports = function replayRecord(initial) {
       if (Array.isArray(a) && a.length >= 4) {
         // [sid, x, y, dir] for everyone who moved or turned
         const max = Math.min(a.length - 3, 4000);
+        // (someone the game knew already, who was off the screen when this replay began)
+        for (let i = 0; i < max; i += 4) if (!R.put.has(a[i])) {
+          const G = data(), p = G && G.players.get(a[i]), q = people.get(a[i]) || (p && remember(p)); if (!q) continue;
+          putPlayer(t, a[i], q, num(a[i + 1], 0), num(a[i + 2], 0), p ? p.health : 100, 2); if (q.look) putLook(t, a[i], q.look);
+        }
+        room(ROOM);
         head(OP.MOVES, t); const at = n++; let c = 0;
         for (let i = 0; i < max; i += 4) {
           const q = people.get(a[i]); if (q) q.dir = num(a[i + 3], q.dir);
@@ -178,7 +184,7 @@ module.exports = function replayRecord(initial) {
     else if (kind === 'objectsKilled') { head(OP.OBJOWNER, t); buf[n++] = num(a, -1); }
     else if (kind === 'turretShoot') { head(OP.TURRET, t); buf[n++] = num(a, -1); buf[n++] = num(b, 0); }
     else if (kind === 'text') { if ([a, b, args[2]].every(Number.isFinite)) { head(OP.TEXT, t); buf[n++] = a; buf[n++] = b; buf[n++] = args[2]; } }
-    else if (kind === 'removePlayer') { for (const [sid, q] of people) if (q.id === a) { head(OP.LEFT, t); buf[n++] = sid; people.delete(sid); break; } }
+    else if (kind === 'removePlayer') { for (const [sid, q] of people) if (q.id === a) { head(OP.LEFT, t); buf[n++] = sid; people.delete(sid); R.put.delete(sid); break; } }
     else if (kind === 'itemCount' || kind === 'team' || kind === 'store') putRaw(t, kind, args.slice(0, 3));
     else if (kind === 'assign' && Array.isArray(a) && a.length && a.length % 2 === 0 && typeof a[1] === 'string') putRaw(t, kind, [a.slice(0, 200)]);
     else if (kind === 'property' && a !== 'kills' && typeof a === 'string') {

@@ -170,7 +170,7 @@
   // that stay; the game's own buttons and lists lie on top and are left alone.
   const PAINTED = ['hitboxes', 'hbPlace', 'hitRange', 'ownRings', 'turretDots', 'reloadDots', 'damageNumbers'];
   const LINES = { hb: 1, place: 1, range: 1, rings: 1, turret: 1, dmg: 1 };
-  let over = null, cards = {}, hudAt = null;
+  let over = null, cards = {}, hudAt = null, inBar = false;      // inBar: the recording has the building counts on the item bar, so there is no card
   const mask = document.createElement('canvas'), mg = mask.getContext('2d');
   const outline = (n) => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.width < innerWidth * 0.9 ? [r.left - 4, r.top - 4, r.width + 8, r.height + 8] : null; };
   function measure() {
@@ -205,8 +205,9 @@
       return box(e.x - w, e.y - e.scale - 34 - 19 * big, 2 * w, 38 * big);
     }
     const q = R.players.findLast((x) => x.sid === e.sid && x.name === e.name && x.spawns[0] <= time), L = q && q.look.at(time), icon = L && (L.leader || L.icon > 0) ? 100 : 0;
-    const w = mg.measureText((e.name || 'unknown') + (L && L.team ? '[' + L.team + '] ' : '')).width / 2 + 8 + (q && q.clan ? mg.measureText('solo:' + q.clan).width / 2 : L && L.team ? (tight ? 28 : 45) : 0) + (tight ? 0 : icon);      // (older clips don't have the clan)
-    return box(e.x - w, e.y - e.scale - 34 - (icon && !tight ? 38 : 19), 2 * w, icon && !tight ? 70 : 38);
+    const w = mg.measureText((e.name || (q ? 'somebody unknown' : 'unknown')) + (L && L.team ? '[' + L.team + '] ' : '')).width / 2 + 8 + (q && q.clan ? mg.measureText('solo:' + q.clan).width / 2 : L && L.team ? (tight ? 28 : 45) : 0) + (tight ? 0 : icon);      // (older clips don't have the clan)
+    const more = q && !q.name && !tight ? 5 : 0;
+    return box(e.x - w, e.y - e.scale - 34 - (icon && !tight ? 38 : 19) - more, 2 * w, (icon && !tight ? 70 : 38) + 2 * more);
   }
   function hudPlaces() {
     if (hudAt) return hudAt.map(([x, y, w, h]) => [x / view.w * innerWidth, y / view.h * innerHeight, w / view.w * innerWidth, h / view.h * innerHeight]);
@@ -235,6 +236,28 @@
   function pixels(pic) {      // (a step of its own: reading a picture back takes a while, and the editor stays quick)
     const W = innerWidth, H = innerHeight; if (view2.width !== W || view2.height !== H) { view2.width = W; view2.height = H; }
     vg.drawImage(pic, 0, 0, W, H); return { W, H, d: vg.getImageData(0, 0, W, H).data };
+  }
+  // ---- the open shop: its letters stay as they are in the recording (turns.js 'shop') ----
+  let masks = [], shops = [];      // [[time, which mask or -1]]
+  function lookForShop(t, { d, W, H }) {
+    const m = ClipTurns.shop(d, W, H, W / view.w, H / view.h, (Number(cfg.shopZoom) || 100) / 100); let n = -1;
+    if (m) { n = masks.findIndex((q) => !ClipTurns.unlike(q.m, m)); if (n < 0) { masks.push({ m }); n = masks.length - 1; } }
+    if (!shops.some((q) => q[0] === t)) { shops.push([t, n]); shops.sort((a, b) => a[0] - b[0]); }
+  }
+  // the moments to look at again: in the middle of two that differ
+  const unclear = () => shops.flatMap((q, i) => { const p = shops[i - 1]; return p && p[1] !== q[1] && q[0] - p[0] > 110 ? [(p[0] + q[0]) / 2] : []; });
+  function picture(q) {
+    if (!q.c) { const { COLS, ROWS } = ClipTurns, c = q.c = new OffscreenCanvas(COLS, ROWS), g = c.getContext('2d'), i = g.createImageData(COLS, ROWS); for (let p = 0; p < q.m.length; p++) i.data[p * 4 + 3] = q.m[p] ? 255 : 0; g.putImageData(i, 0, 0); }
+    return q.c;
+  }
+  // takes the shop out of what is drawn on g, where 1 is one pixel of this window
+  function leaveShop(g) {
+    let i = -1; while (i + 1 < shops.length && shops[i + 1][0] <= shown) i++;
+    const z = (Number(cfg.shopZoom) || 100) / 50, w = ClipTurns.COLS * z * innerWidth / view.w, h = ClipTurns.ROWS * z * innerHeight / view.h;
+    for (const n of new Set([shops[i], shops[i + 1]].filter(Boolean).map((q) => q[1]))) {
+      if (n < 0) continue; const x = innerWidth / 2 - w / 2, y = innerHeight / 2 - h / 2;
+      if (cfg.shopClear) { g.globalCompositeOperation = 'destination-out'; g.drawImage(picture(masks[n]), x, y, w, h); g.globalCompositeOperation = 'source-over'; } else g.clearRect(x + 2, innerHeight / 2 - 102 * z / 2 * innerHeight / view.h, w - 4, 204 * z / 2 * innerHeight / view.h);      // (it has a dark back: all of it)
+    }
   }
   function learn(t, seenAt) {
     if (!tools || !tools.single) return true;
@@ -271,7 +294,7 @@
     for (const [o, f] of fits) { const v = votes[kind(o)], n = tools.starred(o) ? (v && v[7] < v[5] ? 7 : 5) : 0, b = f[n]; if (b && b.sure) { turns.set(o, b.turn); if (n) points.set(o, n); } else { turns.delete(o); points.delete(o); } }
     done(); return true;
   }
-  const learned = () => ({ late, flow, things: R.objects.flatMap((o, i) => (turns.has(o) ? [[i, turns.get(o), points.get(o) || 0]] : [])) });
+  const learned = () => ({ late, flow, masks: masks.map((q) => q.s || (q.s = ClipTurns.zip(q.m))), shops, things: R.objects.flatMap((o, i) => (turns.has(o) ? [[i, turns.get(o), points.get(o) || 0]] : [])) });
   const small = new OffscreenCanvas(2, 2), sg = small.getContext('2d');      // the holes, at half the size
   const solid = document.createElement('canvas'), kg = solid.getContext('2d');     // lines on a player or a building: those are drawn again
   const both = document.createElement('canvas'), bg = both.getContext('2d');
@@ -296,13 +319,15 @@
     const touched = [...redo]; if (over.bars && over.label) for (const e of all) { const q = box(e.x - 27, e.y + e.scale + 33, 54, 23); if (e.health > 0 && touched.some((b) => meet(q, b)) && !unsure(q)) { redo.push(q); labels.push(q); } }
     // a swinging weapon that one of them touches: all of it, so it has no notch (but not over what else is written there)
     if (touched.length && tools.swinging) {
-      const text = over.names ? all.map((e) => nameOf(e, true)) : [], me = g.self; if (me) text.push(box(me.x - 58, me.y + me.scale + 33, 116, 58));
+      const text = over.names ? all.map((e) => nameOf(e, true)) : [], me = g.self; if (me) text.push(box(me.x - 58, me.y + me.scale + 33, 116, 58), box(me.x - 22, me.y - 22, 44, 44));      // (the middle: the pointer that shows where you aim)
       for (const q of R.players) {
-        if (q.me || !q.track.seenAt(time) || !(q.hp.at(time) > 0)) continue; const pos = place(q, false); if (!pos) continue;
+        if (!q.track.seenAt(time) || !(q.hp.at(time) > 0)) continue; const pos = place(q, false); if (!pos) continue;
         const cam = g.camera, l = tools.swinging(q, pos, time, { x: cam.x, y: cam.y, scale: g.viewport.scale, w: innerWidth, h: innerHeight });
         if (l.some((a) => touched.some((b) => meet(a, b)))) for (const a of l) if (!unsure(a) && !text.some((b) => meet(a, b))) { redo.push(a); labels.push(a); }
       }
     }
+    // cards that stay: they are in the recording, so nothing goes over them (unless a card that goes lies there)
+    const stay = [['ks', 'keystrokes'], ['xp', 'weaponXp'], ['slots', 'buildCounts'], ['turret', 'turretHatBar']].filter(([id, key]) => !has(id) && over.was[key] && !(id === 'slots' && inBar)).flatMap(([id]) => cards[id] || []).filter((q) => !was.some((id) => (cards[id] || []).some((m) => meet(m, q))));
     const lines = was.some((id) => LINES[id]), mine = was.flatMap((id) => cards[id] || []), hud = hudPlaces().filter((q) => !mine.some((m) => m[0] < q[0] + q[2] && q[0] < m[0] + m[2] && m[1] < q[1] + q[3] && q[1] < m[1] + m[3])), W = innerWidth, H = innerHeight, w = Math.round(W * r), h = Math.round(H * r), hw = Math.round(W / 2), hh = Math.round(H / 2);
     for (const [x, a, b] of [[mask, w, h], [small, hw, hh], [solid, hw, hh], [thin, hw, hh], [both, hw, hh]]) if (x.width !== a || x.height !== b) { x.width = a; x.height = b; }
     sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(0, 0, hw, hh); sg.fillStyle = '#fff'; holes = null;
@@ -332,7 +357,8 @@
       kg.setTransform(hw / W, 0, 0, hh / H, 0, 0);
       const leave = (q) => { sg.clearRect(...q); kg.clearRect(...q); };
       for (const q of hud) leave(q);
-      for (const [id, key] of [['ks', 'keystrokes'], ['xp', 'weaponXp'], ['slots', 'buildCounts']]) if (!has(id) && over.was[key]) for (const q of cards[id]) leave(q);
+      leaveShop(sg); leaveShop(kg);
+      for (const [id, key] of [['ks', 'keystrokes'], ['xp', 'weaponXp'], ['slots', 'buildCounts']]) if (!has(id) && over.was[key] && !(id === 'slots' && inBar)) for (const q of cards[id]) leave(q);
       if (lines && over.names) for (const e of all) leave(nameOf(e, true));
       if (lines && over.kept.hpMode !== 'none' && !own().up) for (const e of all) leave(box(e.x - 25, e.y + e.scale + 36, 50, 19));      // the health number
       holes = { w: hw, h: hh };
@@ -349,7 +375,8 @@
       mg.setTransform(1, 0, 0, 1, 0, 0); mg.clearRect(0, 0, w, h); for (const l of layers()) mg.drawImage(l, 0, 0, w, h);
       mg.globalCompositeOperation = 'destination-in'; mg.drawImage(both, 0, 0, w, h); mg.globalCompositeOperation = 'source-over';
       c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(mask, 0, 0); c.restore();
-      for (const q of hud) c.clearRect(...q);
+      for (const q of [...hud, ...stay]) c.clearRect(...q);
+      leaveShop(c);
     } else scene(false, false, []);
     const text = document.getElementById('mmGameDataLabels');
     if (text) text.style.clipPath = over.label ? `path("${labels.map(([x, y, a, b]) => `M${x.toFixed(1)} ${y.toFixed(1)}h${a.toFixed(1)}v${b.toFixed(1)}h${(-a).toFixed(1)}z`).join('') || 'M0 0'}")` : '';
@@ -397,7 +424,7 @@
     if (o !== undefined) see(o);
   }
   function load(x) {
-    const chunks = parse(x.data instanceof Uint8Array ? x.data : new Uint8Array(x.data));
+    const chunks = ReplayEngine.complete(parse(x.data instanceof Uint8Array ? x.data : new Uint8Array(x.data)));
     R = build(chunks); strings = []; list = [];
     for (const c of chunks) {
       for (const s of c.strings) strings.push(s);
@@ -410,6 +437,7 @@
       }
     }
     // Drawn by the page here, not inside the game's own frame; there is no item bar to put counts on.
+    inBar = x.cfg.bcLayout === 'hotbar';
     cfg = { ...x.cfg, clipStage: true, hpInCanvas: false, fxInCanvas: false, bcLayout: x.cfg.bcLayout === 'hotbar' ? 'vertical' : x.cfg.bcLayout, mapDetail: false, mapExpand: false };
     if (!started) { started = true; for (const m of ['hud', 'keystrokes', 'gamedata', 'hudmods']) stageMods[m](cfg); }
     else mods(cfg);
@@ -417,7 +445,7 @@
     draw = ReplayDraw(canvas, R, x.sets, () => dirty(), true);
     tools = draw; if (typeof draw !== 'function') draw = draw.draw;
     moves = { t: [], x: [], y: [] }; for (const e of list) if (e.op === OP.MOUSE) { moves.t.push(e.t); moves.x.push(e.d[e.p]); moves.y.push(e.d[e.p + 1]); }
-    late = Number(x.turns && x.turns.late) || 0; lags = LAGS.map(() => 0); widths = []; flow = x.turns && Number.isFinite(x.turns.flow) ? x.turns.flow : null; const told = ((x.turns && x.turns.things) || []).filter(([i]) => R.objects[i]); turns = new Map(told.map(([i, v]) => [R.objects[i], v])); points = new Map(told.filter((q) => q[2]).map(([i, , n]) => [R.objects[i], n])); R.pointsOf = (o) => points.get(o); R.water = (t) => ClipTurns.waveAt(t, flow == null ? 1500 : flow); sums = new Map(); drawnAlone = new Map(); R.turnOf = turnOf;
+    late = Number(x.turns && x.turns.late) || 0; lags = LAGS.map(() => 0); widths = []; masks = ((x.turns && x.turns.masks) || []).map((s) => ({ s, m: ClipTurns.unzip(s) })); shops = ((x.turns && x.turns.shops) || []).slice(); flow = x.turns && Number.isFinite(x.turns.flow) ? x.turns.flow : null; const told = ((x.turns && x.turns.things) || []).filter(([i]) => R.objects[i]); turns = new Map(told.map(([i, v]) => [R.objects[i], v])); points = new Map(told.filter((q) => q[2]).map(([i, , n]) => [R.objects[i], n])); R.pointsOf = (o) => points.get(o); R.water = (t) => ClipTurns.waveAt(t, flow == null ? 1500 : flow); sums = new Map(); drawnAlone = new Map(); R.turnOf = turnOf;
     exact = !!x.exact;
     prepare(Number.isFinite(x.from) ? x.from : 0, Number.isFinite(x.to) ? x.to : R.duration);
     if (x.was) { mods(x.was); frame(Math.min(R.duration, ((x.from || 0) + (x.to || 0)) / 2)); measure(); time = -1; mods(Object.fromEntries(Object.keys(x.was).map((k) => [k, x.cfg[k]]))); }
@@ -437,7 +465,7 @@
       const m = e.data;
       if (m.load) window.parent.postMessage({ stage: 'loaded', ...load(m.load) }, '*');
       if (m.px > 0 && m.px !== ratio) { ratio = m.px; if (time >= 0) again(); }
-      if (m.learn) { const q = m.learn, now = R, say = (ok) => window.parent.postMessage({ stage: 'learned', n: q.n, ok, turns: learned() }, '*'); let d = null; try { d = pixels(q.pic); } finally { q.pic.close(); } new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }).then(() => { let ok = true; try { if (R === now) ok = learn(q.t, d); } finally { say(ok); } }); }
+      if (m.learn) { const q = m.learn, now = R, say = (ok) => window.parent.postMessage({ stage: 'learned', n: q.n, ok, turns: learned(), again: unclear() }, '*'); let d = null; try { d = pixels(q.pic); } finally { q.pic.close(); } new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }).then(() => { let ok = true; try { if (R === now) { lookForShop(q.t, d); if (!q.quick) ok = learn(q.t, d); } } finally { say(ok); } }); }
       if (m.mods) { mods(m.mods, m.over); if (time >= 0) again(); }
       if (Number.isFinite(m.t)) { frame(m.t); window.parent.postMessage({ stage: 'drawn', n: m.n, t: m.t, holes: over ? holes : null }, '*', holes && over ? [holes.map || holes.data.buffer] : []); holes = null; }
     });

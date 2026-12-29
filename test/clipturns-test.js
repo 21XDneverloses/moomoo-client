@@ -27,6 +27,19 @@ ok('no wave in noise', T.wave([[0, 724], [100, 799], [200, 724], [300, 799], [40
 { const d = new Uint8ClampedArray(S * S * 4); for (let i = 0; i < S * S; i++) d.set(i < S * 71 ? [200, 180, 100, 255] : [145, 178, 219, 255], i * 4); ok('edge', T.edge(d, S, 50, 40, 110) === 71); ok('no edge', T.edge(d, S, 50, 80, 110) === -1); }
 // what the editor sends for saving
 { const c = T.clean({ late: 999, flow: 'x', things: [[1, 2, 5], [2, NaN, 7], ['a', 1], null, [3, 1, 9]] }); ok('clean', c.late === 30 && c.flow === null && JSON.stringify(c.things) === '[[1,2,5],[3,1,0]]'); ok('clean nothing', T.clean(undefined) === null && T.clean('x') === null); }
+// the open shop: which places are its letters
+{
+  const W = 1000, H = 700, shop = (rows, more = []) => { const d = new Uint8ClampedArray(W * H * 4), put = (x, y, w, h, c) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) d.set([...c, 255], (j * W + i) * 4); };
+    put(0, 0, W, H, [118, 144, 94]); for (const m of more) put(...m); rows.forEach((wide, i) => { put(360, 270 + i * 50, 80, 14, [255, 255, 255]); put(660 - wide, 270 + i * 50, wide, 14, [128, 238, 238]); }); return T.shop(d, W, H, 1, 1); };
+  const at = (m, x, y) => m[((y - (H / 2 - T.ROWS)) >> 1) * T.COLS + ((x - (W / 2 - T.COLS)) >> 1)], open = shop([50, 75, 50]);
+  ok('shop: hat and button', open && at(open, 400, 276) && at(open, 640, 276) && at(open, 640, 326)); ok('shop: not between them', !at(open, 520, 276) && !at(open, 400, 300));
+  ok('shop closed', shop([]) === null); ok('one button is no shop', shop([50]) === null);
+  const over = shop([50, 75, 50], [[450, 268, 100, 18, [200, 200, 196]], [380, 262, 40, 6, [142, 204, 81]]]); ok('shop: a name and a bar behind it are not kept', !at(over, 500, 276) && !at(over, 400, 264));
+  ok('same shop', !T.unlike(open, over) && T.unlike(null, null) === false); ok('another button', T.unlike(open, shop([75, 75, 50]))); ok('opened', T.unlike(null, open));
+  const z = T.zip(open); ok('shop packed', T.unzip(z).every((v, i) => v === open[i]));
+  const c = T.clean({ masks: [z], shops: [[0, -1], [400, 0], [800, 3], ['x', 0]] }); ok('clean keeps the shop', c.masks[0] === z && JSON.stringify(c.shops) === '[[0,-1],[400,0]]');
+  const e = T.clean({ masks: [z, '<b>'], shops: [[0, 1]] }); ok('clean: one bad mask, no shop', !e.shops.length);
+}
 // a hit pushes what it reaches 10 away, and that fades
 {
   const O = { x: 100, y: 0, scale: 50, from: 0, to: 1e9 }, far = { ...O, x: 900 }, behind = { ...O, x: -100 };

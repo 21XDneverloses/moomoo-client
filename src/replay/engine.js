@@ -59,8 +59,28 @@
     at(t) { const i = last(this.t, t); return i < 0 ? this.v[0] : this.v[i]; }
   }
 
+  // Replays from before 1.0.70 miss whoever the game knew already and who was off your screen when it began:
+  // they only move. They are put in where that starts, without a name (it isn't in the file).
+  function complete(chunks) {
+    const known = new Set();
+    return chunks.map((c) => {
+      const d = c.data, out = []; let from = 0;
+      for (let i = 0; i + 1 < d.length;) {
+        const op = d[i], each = EACH[op], n = each ? d[i + 2] : 1, p = i + (each ? 3 : 2), size = each || LEN[op];
+        if (size === undefined || !(n >= 0) || p + n * size > d.length) break;
+        if (op === OP.PLAYER) known.add(d[p]); else if (op === OP.LEFT) known.delete(d[p]);
+        else if (op === OP.MOVES) for (let k = p; k < p + n * 4; k += 4) if (!known.has(d[k])) { known.add(d[k]); out.push(d.subarray(from, i), [OP.PLAYER, d[i + 1], d[k], -1, d[k + 1], d[k + 2], d[k + 3], 100, 100, 35, 0, 2]); from = i; }
+        i = p + n * size;
+      }
+      if (!out.length) return c;
+      out.push(d.subarray(from)); const data = new Float32Array(out.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of out) { data.set(x, o); o += x.length; }
+      return { ...c, data };
+    });
+  }
+
   // chunks: [{ strings: [..], data: Float32Array }]
   function build(chunks) {
+    chunks = complete(chunks);
     const strings = [], S = (i) => (i >= 0 && strings[i] != null ? strings[i] : '');
     const players = [], bySid = new Map(), animals = [], beast = new Map(), objects = [], obj = new Map(), kinds = new Map();
     const shots = [], texts = [], kills = [], deaths = [], turrets = new Map();
@@ -313,6 +333,6 @@
     out.set(new Uint8Array(floats.buffer, floats.byteOffset, floats.byteLength), 8 + j.length + pad);
     return out;
   }
-  const api = { OP, LEN, EACH, build, parse, pack, last, numbers, pushAt, aimAt, Track, Steps };
+  const api = { OP, LEN, EACH, complete, build, parse, pack, last, numbers, pushAt, aimAt, Track, Steps };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ReplayEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

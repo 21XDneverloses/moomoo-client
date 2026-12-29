@@ -133,6 +133,7 @@ function learn() {
   const n = opening, old = () => n !== opening;      // (another clip was opened meanwhile)
   return scan = (async () => {
     const v = document.createElement('video'), rest = (ms) => new Promise((r) => setTimeout(r, ms)); v.muted = true; v.crossOrigin = 'anonymous'; v.preload = 'auto'; v.src = video.src;
+    let again = [];
     try {
       await new Promise((r, j) => { v.onloadeddata = r; v.onerror = () => j(new Error('the clip can\'t be read twice')); });
       for (const ms of moments(info.durMs, ED.locate(edit, T).src)) for (let tries = 0; tries < 20; tries++) {
@@ -144,8 +145,17 @@ function learn() {
         if (old()) { pic.close(); return; }
         const got = await new Promise((r) => { heard = r; stage.contentWindow.postMessage({ learn: { t: matchMs(ms), pic, n } }, '*', [pic]); });
         if (old()) return;
-        if (got.ok) { turns = got.turns; break; }
+        if (got.ok) { turns = got.turns; again = got.again; break; }
         await rest(150);
+      }
+      // where the shop opens, closes or changes: looked at more closely
+      for (let i = 0, next = turns && again[0]; i < 80 && next !== undefined && next !== null; i++) {
+        while (playing && !old()) await rest(100);
+        if (old()) return;
+        const ms = next - matchMs(0); await new Promise((r) => { v.onseeked = r; v.currentTime = ms / 1000; }); if (old()) return;
+        const f = new VideoFrame(v, { timestamp: 0 }), pic = await createImageBitmap(f, { resizeWidth: info.view.w, resizeHeight: info.view.h }); f.close(); if (old()) { pic.close(); return; }
+        const got = await new Promise((r) => { heard = r; stage.contentWindow.postMessage({ learn: { t: next, pic, n, quick: true } }, '*', [pic]); });
+        if (old()) return; turns = got.turns; next = got.again[0];
       }
       if (!playing) show();
     } catch (e) { if (!old()) console.error('turns: ' + e.message); } finally { v.removeAttribute('src'); v.load(); }

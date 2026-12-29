@@ -12,6 +12,8 @@
     ['bow_1', 'Hunting Bow', 120, 120, -6, 0, 0], ['great_hammer_1', 'Great Hammer', 140, 140, -9, 25, 400], ['shield_1', 'Wooden Shield', 120, 120, 6, 0, 0], ['crossbow_1', 'Crossbow', 120, 120, -4, 0, 0, 1], ['crossbow_2', 'Repeater Crossbow', 120, 120, -4, 0, 0, 1],
     ['grab_1', 'McGrabby', 130, 210, -8, 53, 700], ['musket_1', 'Musket', 205, 205, 25, 0, 0, 1]];
   const ITEMS = ['apple', 'cookie', 'cheese', 'wood_wall', 'stone_wall', 'castle_wall', 'spikes', 'greater_spikes', 'poison_spikes', 'spinning_spikes', 'windmill', 'faster_windmill', 'power_mill', 'mine', 'sapling', 'pit_trap', 'boost_pad', 'turret', 'platform', 'healing_pad', 'spawn_pad', 'blocker', 'teleporter'];
+  // how large an accessory is and how far behind the middle of its player (capes: 90, and no further than all of them)
+  const WORN = { 11: [97, 25], 12: [105, 18], 13: [138, 22], 14: [115, 20], 15: [95, 15], 17: [80, 12], 18: [178, 26], 19: [138, 22], 20: [95, 20], 21: [178, 26] };
   const FLAT = new Set([15, 16, 18, 19, 20, 21, 22]);               // walked on: under the players
   // how much larger or smaller than its body the game draws a building's picture
   const PAD = { 6: -23, 7: -23, 8: -23, 9: -23, 10: 25, 11: 25, 12: 25 };
@@ -142,7 +144,7 @@
       if (s * k < 5) { const z = 5 / (s * k); g.scale(z, z); circle(0, 0, s, q.me ? '#7ee559' : SKINS[q.skin] || SKINS[0], 14); g.restore(); return; }
       g.rotate(pos.d + swing(q, t));
       const acc = L.acc > 0 && pic('accessories/access_' + L.acc + '.png');
-      if (acc) g.drawImage(acc, -20 - 48, -48, 96, 96);
+      if (acc) { const [z, back] = WORN[L.acc] || [90, 0]; g.drawImage(acc, -20 - back - z / 2, -z / 2, z, z); }
       const tool = () => { const im = weapon(L, w); if (im) g.drawImage(im, s + w[4] - w[2] / 2, w[5] - w[3] / 2, w[2], w[3]); };
       if (!hold && w && !w[7]) tool();
       const skin = SKINS[q.skin] || SKINS[0], a = Math.PI / 4;
