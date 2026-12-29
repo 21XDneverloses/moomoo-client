@@ -1195,7 +1195,7 @@ let texQuiet = false;   // the pack manager's own setting changes (it updates th
 let tex = null;
 function setupTextures() {   // after loadConfig()
   try {
-    tex = require('./texmain')({ ipcMain, dialog, shell, app, cfg: () => config, log: logLine,
+    tex = require('./texmain')({ ipcMain, dialog, shell, app, cfg: () => config, log: logLine, fetch: (u, o) => session.defaultSession.fetch(u, o),
       set: (k, v) => { texQuiet = true; try { applySetting(k, v); } finally { texQuiet = false; } refreshFetch(); },
       gameWin: () => win, launcherWin: () => launcher, refetch: () => refreshFetch() });
   } catch (e) { logLine('texture-packs unavailable: ' + e.message); }
