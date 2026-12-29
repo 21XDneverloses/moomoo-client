@@ -73,6 +73,11 @@
 //          client's own drawings, the game calls window.__mmcClean(renderer)
 //          (killclipper/clean.js), which copies the picture for the clip
 //          editor. Only reads; does nothing unless Killclipper records.
+//  effects Kill, swing, break and place effects (1.0.71): at the same spot,
+//          just before the clean copy, the game calls
+//          window.__mmcEffects(ctx, camX, camY, players) (effects.js). Before
+//          the copy, so clips keep the effects whatever mods are picked. Only
+//          draws.
 //  tex     Texture Packs (1.0.48): images, world sprites and building
 //          sprites ask window.__mmcTex* (texpage.js) first, see texpatch.js.
 //          Applied whenever the script is patched (Plain Mode off); does
@@ -237,7 +242,7 @@ function findBox(text, A, fillAt) {
 const DIRECT = /([\w$]+)=([\w$]+)\.getContext\("webgl",\{(?=alpha:!!([\w$]+)\.overlay,)/g;
 
 function patchBundle(text, o) {
-  const applied = { native: false, grid: false, tex: false, direct: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, nameAlpha: false, mapColor: false, shots: false, spin: false, world: false, bars: false, clean: false, motion: false };
+  const applied = { native: false, grid: false, tex: false, direct: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, nameAlpha: false, mapColor: false, shots: false, spin: false, world: false, bars: false, clean: false, effects: false, motion: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -418,6 +423,17 @@ function patchBundle(text, o) {
     if (u.length === 1) {
       const c = CLEAN_CTX.exec(text.slice(Math.max(0, u[0].index - 200), u[0].index));
       if (c) { edits.push([u[0].index, 0, 'window.__mmcClean&&window.__mmcClean(' + c[1] + ');']); applied.clean = true; }
+    }
+  }
+  if (o.effects) {
+    // (listed after 'clean': of two edits at one spot the later one ends up in front)
+    const u = [...text.matchAll(UNITS)], f = FLOAT_UPDATE.exec(text);
+    if (u.length === 1 && f && f.index > u[0].index) {
+      const c = CLEAN_CTX.exec(text.slice(Math.max(0, u[0].index - 200), u[0].index));
+      // the camera's left / top edge must already be set there: const l=...-w/2,t=...-h/2;
+      const cam = new RegExp('const ' + f[4].replace(/\$/g, '\\$') + '=[^;]{1,80},' + f[5].replace(/\$/g, '\\$') + '=[^;]{1,80};');
+      const from = Math.max(0, u[0].index - 30000);
+      if (c && cam.test(text.slice(from, u[0].index))) { edits.push([u[0].index, 0, 'window.__mmcEffects&&window.__mmcEffects(' + [c[1], f[4], f[5], u[0][1]].join(',') + ');']); applied.effects = true; }
     }
   }
   if (o.bars) {

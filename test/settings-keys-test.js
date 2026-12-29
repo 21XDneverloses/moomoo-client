@@ -50,6 +50,10 @@ NEW.push('cursorOn', 'cursorStyle', 'cursorColor', 'cursorSize', 'cursorOutline'
   'hbarOn', 'hbarLength', 'hbarThick', 'hbarVertical', 'hbarSide', 'hbarWho');
 NEW.push('killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast', 'kcMods');
 NEW.push('replayOn', 'replayMarkKey', 'replayDiskMB');
+const FX = ['fxKill', 'fxKillStyle', 'fxKillColor', 'fxKillSize', 'fxKillAnimals', 'fxSwing', 'fxSwingWho', 'fxSwingMode', 'fxSwingColor', 'fxSwingOpacity', 'fxBreak', 'fxBreakAmount', 'fxBreakAuto', 'fxBreakColor', 'fxPlace', 'fxPlaceStyle', 'fxPlaceWho', 'fxPlaceColor'];
+NEW.push(...FX);
+for (const k of ['fxKill', 'fxSwing', 'fxBreak', 'fxPlace']) ok(DEFAULTS[k] === false, k + ' must start off');
+for (const k of FX) ok(used.has(k), 'the menu has a control for ' + k);
 ok(DEFAULTS.replayOn === false, 'Match Replay starts off');
 ok(DEFAULTS.killclipper === false, 'Killclipper starts off');
 for (const k of NEW) ok(valid(k, DEFAULTS[k]), 'default of ' + k + ' (' + JSON.stringify(DEFAULTS[k]) + ') fails its own check, so it would not save');

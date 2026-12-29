@@ -714,6 +714,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     '#mmc-settings-host > .mmc-gbar[slot="gb-set-grid"]{height:38px;border-radius:8px}' +
     '#mmc-settings-host > .mmc-gbar:hover, #mmc-settings-host > a.settingsLink[slot]:hover{filter:brightness(1.07)}';
 
+  const fxPreview = (what) => row('Preview', 'Shows it once in the middle of the window.', el('button', { class: 'btn', onclick: () => window.postMessage({ __mmc: 'fx-test', what }, '*') }, 'Play'));
+
   const MODS = [
     { id: 'stats', name: 'Stats Box', icon: 'stats', cats: ['hud'], desc: 'FPS, frame time, ping, CPU, memory, graphics card.',
       key: 'statsBox',
@@ -919,6 +921,37 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Low Health Pulse', 'A slow pulse while your health is low.', toggle('hurtLow')),
         row('Low Health Below', 'When the pulse starts.', slider('hurtLowPct', 10, 60, 5, (v) => v + '%')),
         row('Preview', 'Shows one flash with these settings.', el('button', { class: 'btn', onclick: () => window.postMessage({ __mmc: 'hurt-test' }, '*') }, 'Flash'))] },
+    { id: 'fxkill', name: 'Kill Effects', icon: 'burst', cats: ['visual', 'combat'], desc: 'An effect where someone you killed stood.',
+      key: 'fxKill',
+      options: () => [
+        el('div', { class: 'info' }, 'For your own kills: the server doesn\'t say when others kill someone. Only you see it, and it is in your clips too.'),
+        row('Style', '', choice('fxKillStyle', [['burst', 'Burst'], ['shockwave', 'Shockwave'], ['lightning', 'Lightning'], ['confetti', 'Confetti'], ['stars', 'Stars']])),
+        row('Colour', 'Confetti has its own colours.', colorPick('fxKillColor', '#ffd84a')),
+        row('Size', '', slider('fxKillSize', 50, 200, 10, (v) => v + '%')),
+        row('Animals Too', 'Also for cows, wolves and bosses you kill.', toggle('fxKillAnimals')),
+        fxPreview('kill')] },
+    { id: 'fxswing', name: 'Swing Trails', icon: 'sword', cats: ['visual', 'combat'], desc: 'A trail behind melee weapons as they swing.',
+      key: 'fxSwing',
+      options: () => [
+        row('Show For', '', choice('fxSwingWho', [['all', 'Everyone'], ['self', 'Only Me']])),
+        row('Colour By', 'Weapon Material = white, gold, diamond, ruby or emerald, like the weapon.', choice('fxSwingMode', [['one', 'One Colour'], ['tier', 'Weapon Material']])),
+        row('Colour', 'For One Colour.', colorPick('fxSwingColor', '#ffffff')),
+        row('Strength', '', slider('fxSwingOpacity', 10, 100, 5, (v) => v + '%')),
+        fxPreview('swing')] },
+    { id: 'fxbreak', name: 'Break Effects', icon: 'stack', cats: ['visual'], desc: 'Pieces fly when a building is destroyed.',
+      key: 'fxBreak',
+      options: () => [
+        row('Pieces', 'How many.', slider('fxBreakAmount', 50, 200, 10, (v) => v + '%')),
+        row('Building Colours', 'Wood, stone, green... like the building. Off = your colour below.', toggle('fxBreakAuto')),
+        row('Colour', 'When Building Colours is off.', colorPick('fxBreakColor', '#a5743f')),
+        fxPreview('break')] },
+    { id: 'fxplace', name: 'Place Effects', icon: 'home', cats: ['visual'], desc: 'A small effect where a building is placed.',
+      key: 'fxPlace',
+      options: () => [
+        row('Style', '', choice('fxPlaceStyle', [['ring', 'Ring'], ['dust', 'Dust'], ['sparks', 'Sparks']])),
+        row('Show For', 'Enemy traps never get one.', choice('fxPlaceWho', [['all', 'Everyone'], ['self', 'Only Me']])),
+        row('Colour', '', colorPick('fxPlaceColor', '#ffffff')),
+        fxPreview('place')] },
     { id: 'damage', name: 'Damage Numbers', icon: 'burst', cats: ['combat'], desc: 'Big floating damage and heal numbers.',
       key: 'damageNumbers',
       options: () => [

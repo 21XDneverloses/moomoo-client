@@ -297,6 +297,7 @@ module.exports = function hudModsPage(initial) {
   // after every window / document listener that might stop the move.
   const GAME_INPUT = 'touch-controls-fullscreen';
   let aimDir = null, heldDir = null, aimEl = null;
+  window.__mmcAim = () => aimDir;   // (effects.js: your swing trail)
   const readAim = (e) => {
     if (e.isTrusted === false || typeof e.clientX !== 'number') return;
     aimDir = Math.atan2(e.clientY - window.innerHeight / 2, e.clientX - window.innerWidth / 2);

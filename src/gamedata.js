@@ -230,6 +230,7 @@ module.exports = function gameDataPage(initial) {
     }
     // Killclipper (killclipper/detect.js) is told each message after it was read, with the same time.
     const GAME_TAP = Symbol.for('mmc.gameTap'), REPLAY_TAP = Symbol.for('mmc.replayTap');   // (replay/record.js)
+    const FX_TAP = Symbol.for('mmc.fxTap');   // effects.js is told before: it needs what a building was before it is gone
     let seenAt = 0;
     function observe(kind, args) {
       const now = seenAt = performance.now();
@@ -559,7 +560,7 @@ module.exports = function gameDataPage(initial) {
       // The network dispatcher calls decoded handlers with an undefined receiver.
       // Reflect.apply preserves the receiver, result, exceptions and argument list.
       if (!stopped && thisArg == null && Array.isArray(args) && args.length <= 10) {
-        try { const kind = classify(this); if (kind) { observe(kind, args); packets++; const tap = window[GAME_TAP]; if (tap) tap(kind, args, seenAt); const rt = window[REPLAY_TAP]; if (rt) rt(kind, args, seenAt); } } catch { errors++; }
+        try { const kind = classify(this); if (kind) { const fx = window[FX_TAP]; if (fx) { try { fx(kind, args, performance.now()); } catch { errors++; } } observe(kind, args); packets++; const tap = window[GAME_TAP]; if (tap) tap(kind, args, seenAt); const rt = window[REPLAY_TAP]; if (rt) rt(kind, args, seenAt); } } catch { errors++; }
       }
       return invoke(originalApply, this, [thisArg, args]);
     }
