@@ -63,8 +63,9 @@
     const label = kept.hp && ['dots', 'bars', 'names'].some((id) => gone.includes(id));
     return { how, set: settingsOf({ ...added, hp: added.hp || label }, cfg), over: { gone, kept: settingsOf(kept, cfg), added: settingsOf(added, cfg), was: settingsOf(was, cfg), names: kept.names, bars: kept.bars, label } };
   }
-  // Building Slots on the game's own item bar can't be taken out: that bar isn't drawn again.
-  const fixed = (id, was, cfg) => id === 'slots' && !!was.slots && cfg.bcLayout === 'hotbar';
+  // Building Slots on the game's own item bar: putting them on needs to know where its slots are, taking them
+  // off also what is behind them (the clean video). bar: the clip knows its slots (from the stage)
+  const fixed = (id, was, cfg, clean, bar) => id === 'slots' && cfg.bcLayout === 'hotbar' && !(bar && (clean || !was.slots));
 
   const lenOf = (p) => (p.to - p.from) / p.speed;
   const total = (e) => e.pieces.reduce((s, p) => s + lenOf(p), 0);

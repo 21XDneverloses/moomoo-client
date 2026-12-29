@@ -52,7 +52,7 @@
     else if (op === OP.RAW) {
       let m; try { m = JSON.parse(S(d[p])); } catch (x) { return; }
       if (!Array.isArray(m) || !Array.isArray(m[1])) return;
-      if (m[0] === 'state') known(m[1][0] || {}); else if (m[0] === 'hud') hudAt = m[1]; else if (['itemCount', 'team', 'store', 'assign', 'property'].includes(m[0])) feed(m[0], ...m[1]);
+      if (m[0] === 'state') known(m[1][0] || {}); else if (m[0] === 'hud') hudAt = m[1]; else if (m[0] === 'bar') barAt = m[1]; else if (['itemCount', 'team', 'store', 'assign', 'property'].includes(m[0])) feed(m[0], ...m[1]);
     }
   }
   let view = { w: innerWidth, h: innerHeight };
@@ -84,7 +84,7 @@
   }
   const maps = ['players', 'animals', 'objects', 'bosses'];
   function save() {
-    const g = G(), by = -base, x = { at, view: { ...view }, mouse: mouse && { ...mouse }, held: [...held], team: g.selfTeam, me: g.self && g.self.sid, hudAt, hud: document.body.classList.contains('hud') };
+    const g = G(), by = -base, x = { at, view: { ...view }, mouse: mouse && { ...mouse }, held: [...held], team: g.selfTeam, me: g.self && g.self.sid, hudAt, barAt, hud: document.body.classList.contains('hud') };
     for (const m of maps) x[m] = [...g[m]].map(([k, v]) => [k, copy(v, by)]);
     x.tribe = [...g.tribe]; x.hats = [...g.ownedHats]; x.counts = { ...g.itemCounts }; x.wxp = copy(g.wxp, by); x.hurt = copy(g.hurt, by);
     return x;
@@ -96,7 +96,7 @@
     for (const m of maps) for (const [k, v] of x[m]) if (m !== 'players' || k !== x.me) g[m].set(k, copy(v, by));
     for (const v of x.tribe) g.tribe.add(v); for (const v of x.hats) g.ownedHats.add(v);
     Object.assign(g.itemCounts, x.counts); Object.assign(g.wxp, copy(x.wxp, by)); Object.assign(g.hurt, copy(x.hurt, by));
-    view = { ...x.view }; hudAt = x.hudAt; at = x.at; for (const c of x.held) key(c, 1);
+    view = { ...x.view }; hudAt = x.hudAt; barAt = x.barAt; at = x.at; for (const c of x.held) key(c, 1);
     if (x.mouse) point(x.mouse.x, x.mouse.y);
     document.body.classList.toggle('hud', x.hud);
   }
@@ -107,7 +107,7 @@
     feed('config', { animals: [...R.kinds].map(([id, k]) => ({ id, name: k.name, src: k.src, scale: k.scale, health: k.health, boss: k.boss })) });
     G().hurt.at = -1e9;
     document.body.classList.add('hud');
-    at = 0; time = -1; hudAt = null;
+    at = 0; time = -1; hudAt = barAt = null;
     if (saved && !whole) { stageClock.set(base + from); restore(saved); time = from; }
   }
   const hooks = () => { for (const f of window[Symbol.for('mmc.frameHooks')] || []) f(stageClock.now); };
@@ -213,6 +213,34 @@
     if (hudAt) return hudAt.map(([x, y, w, h]) => [x / view.w * innerWidth, y / view.h * innerHeight, w / view.w * innerWidth, h / view.h * innerHeight]);
     const W = view.w, H = view.h, u = innerWidth / W, v = innerHeight / H;      // (clips from before 1.0.70 don't say: where the game has them)
     return [[18, 18, 194, 32], [W - 444, 18, 426, 54], [W - 262, 18, 244, 332], [W - 90, 354, 72, 52], [18, H - 208, 130, 50], [18, H - 152, 134, 134], [W - 142, H - 178, 124, 162], [W / 2 - 40, H - 126, 80, 30], [W / 2 - 165, H - 98, 330, 25], [W / 2 - 302, H - 73, 604, 71]].map(([x, y, w, h]) => [x * u, y * v, w * u, h * v]);
+  }
+  // ---- the item bar ----
+  // The building counts belong on the game's item bar, which is in the recording. To put them on, the
+  // client's own code gets slots to look for (empty ones, where the game had them). To take them off,
+  // the top of each slot is drawn again over the clean video: its colour and the picture the recorder kept.
+  let barAt = null, barPics = [];
+  const slotEls = new Map(), onBar = () => !!cfg.buildCounts && cfg.bcLayout === 'hotbar', FIRST = 16;      // (the 16 weapons come first)
+  const barSlots = () => { const u = innerWidth / view.w, v = innerHeight / view.h; return barAt[3].map(([i, x, y, w, h]) => [i, x * u, y * v, w * u, h * v]); };
+  function setSlots() {
+    const there = over && barAt && onBar() && !barAt[0] ? barSlots() : [], now = new Set(there.map(([i]) => i));
+    for (const [i, x, y, w, h] of there) {
+      let e = slotEls.get(i); if (!e) { e = document.createElement('div'); e.id = 'actionBarItem' + i; e.style.cssText = 'position:fixed;pointer-events:none'; document.body.append(e); slotEls.set(i, e); }
+      const s = `${x},${y},${w},${h}`; if (e.dataset.at !== s) { e.dataset.at = s; Object.assign(e.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' }); } e.style.display = '';
+    }
+    for (const [i, e] of slotEls) if (!now.has(i)) e.style.display = 'none';
+  }
+  const barPic = (i) => { const l = barPics.filter((p) => p.i === i); return l.findLast((p) => p.t <= time) || l[0]; };
+  // -> the places that are drawn here, not taken from the recording
+  function bareSlots(c) {
+    if (!barAt || !barAt[0] || onBar()) return [];
+    const out = [], v = innerHeight / view.h;
+    for (const [i, x, y, w, h] of barSlots()) {
+      if (i < FIRST) continue; const p = barPic(i); if (!p || !p.im.complete || !p.im.width) continue;
+      const low = Math.min(h, (barAt[0] + 1) * v, p.im.height / 66 * w); c.clearRect(x, y, w, h);
+      c.save(); c.beginPath(); c.rect(x, y, w, low); c.clip(); c.beginPath(); c.roundRect(x, y, w, h, barAt[2] * v); c.fillStyle = barAt[1]; c.fill(); c.drawImage(p.im, x, y, w, p.im.height / p.im.width * w); c.restore();
+      out.push([x, y, w, low]);
+    }
+    return out;
   }
   // Drawing the world again is right where it is known exactly. Trees and rocks are
   // turned by chance, and the water's edge moves: a small spot there
@@ -414,7 +442,8 @@
   function signs() {
     hooks(); barsOn = over.bars; const cam = G().camera, c = canvas.getContext('2d');
     draw(time, { x: cam.x, y: cam.y, scale: G().viewport.scale, names: over.names, bars: over.bars, noTexts: true, place, look: cfg, bar, labels: true });
-    const hud = hudPlaces().filter((q) => q[2] > 0 && q[3] > 0); for (const q of hud) c.clearRect(...q);
+    let hud = hudPlaces().filter((q) => q[2] > 0 && q[3] > 0); for (const q of hud) c.clearRect(...q);
+    const own = bareSlots(c); if (own.length) hud = hud.flatMap((q) => { const s = own.find((b) => Math.abs(b[0] - q[0]) < 2 && Math.abs(b[1] - q[1]) < 2 && Math.abs(b[2] - q[2]) < 2); return s ? [[q[0], q[1] + s[3], q[2], q[3] - s[3]]] : [q]; });
     holes = { boxes: hud.map(([x, y, w, h]) => [x / innerWidth, y / innerHeight, w / innerWidth, h / innerHeight]) };
   }
   // the ground, buildings and players (also again when a picture has arrived)
@@ -423,6 +452,7 @@
   }
   function world() {
     if (!G().camera || !G().viewport || time < 0) return;
+    setSlots();
     if (over && over.clean) signs(); else if (over) overlay(); else scene(!!cfg.clipNames, !!cfg.clipBars);
   }
 
@@ -443,9 +473,10 @@
         i = p + n * size;
       }
     }
-    // Drawn by the page here, not inside the game's own frame; there is no item bar to put counts on.
+    barPics = []; for (const e of list) if (e.op === OP.RAW && S(e.d[e.p]).startsWith('["barpic"')) try { const [i, src] = JSON.parse(S(e.d[e.p]))[1]; if (!/^data:image\//.test(src)) continue; const im = new Image(); im.onload = () => dirty(); im.src = src; barPics.push({ i, t: e.t, im }); } catch (x) { /* not readable */ }
+    // Drawn by the page here, not inside the game's own frame.
     inBar = x.cfg.bcLayout === 'hotbar';
-    cfg = { ...x.cfg, clipStage: true, hpInCanvas: false, fxInCanvas: false, bcLayout: x.cfg.bcLayout === 'hotbar' ? 'vertical' : x.cfg.bcLayout, mapDetail: false, mapExpand: false };
+    cfg = { ...x.cfg, clipStage: true, hpInCanvas: false, fxInCanvas: false, mapDetail: false, mapExpand: false };
     if (!started) { started = true; for (const m of ['hud', 'keystrokes', 'gamedata', 'hudmods']) stageMods[m](cfg); }
     else mods(cfg);
     see(null);
@@ -457,7 +488,7 @@
     prepare(Number.isFinite(x.from) ? x.from : 0, Number.isFinite(x.to) ? x.to : R.duration);
     if (x.was) { mods(x.was); frame(Math.min(R.duration, ((x.from || 0) + (x.to || 0)) / 2)); measure(); time = -1; mods(Object.fromEntries(Object.keys(x.was).map((k) => [k, x.cfg[k]]))); }
     see(x.over);
-    return { duration: R.duration, view: (() => { const v = list.find((e) => e.op === OP.VIEW); return v ? { w: v.d[v.p], h: v.d[v.p + 1] } : null; })() };
+    return { duration: R.duration, bar: barPics.length > 0 || list.some((e) => e.op === OP.RAW && S(e.d[e.p]).startsWith('["bar"')), view: (() => { const v = list.find((e) => e.op === OP.VIEW); return v ? { w: v.d[v.p], h: v.d[v.p + 1] } : null; })() };
   }
   // after a change: the same moment again, from the start of the match
   const again = () => { if (R && time >= 0) { time = -1; frame(shown); } };

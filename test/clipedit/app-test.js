@@ -12,10 +12,14 @@ fs.mkdirSync(out, { recursive: true });
 process.env.MMC_USER_DATA = data;
 if (!process.env.KC_HARDWARE) process.env.MMC_KC_SOFTWARE_TEST = '1';
 fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ showLauncher: false, autoUpdate: false, discordPresence: false, showOnlineCount: false, blockAds: false, fpsUnlock: false, fpsCap: 60, cpuSaver: false, pickServer: false,
-  killclipper: true, kcLength: 5, kcAfter: 1, kcRes: '480', kcFps: 30, kcCodec: 'auto', keystrokes: true, damageNumbers: true, hitboxes: false }));
+  killclipper: true, kcLength: 5, kcAfter: 1, kcRes: '480', kcFps: 30, kcCodec: 'auto', keystrokes: true, damageNumbers: true, hitboxes: false, buildCounts: true, bcLayout: 'hotbar' }));
 const page = path.join(data, 'index.html');
 const t = fs.readFileSync(path.join(__dirname, '../replay/app-test.js'), 'utf8'), html = /fs\.writeFileSync\(page, `([\s\S]*?)`\);\nprocess/.exec(t)[1];
-fs.writeFileSync(page, html.replace("${require('./handlers')}", () => require('../replay/handlers')).replace(/\\\\/g, '\\').replace('window.play = () => {', 'window.play = () => { document.body.classList.add("inGame");'));
+// the game's item bar: two weapons and three buildings, each with its own picture
+const bar = `<div id="ageText" style="position:fixed;left:0;right:0;bottom:90px;text-align:center;color:#fff">AGE 1</div><div id="actionBar" style="position:fixed;left:0;right:0;bottom:10px;text-align:center;font-size:0">${[0, 9, 19, 22, 26].map((i) => `<div class="actionBarItem" id="actionBarItem${i}" style="display:inline-block;width:66px;height:66px;margin:0 5px;border-radius:4px;background-color:rgba(0,0,0,.25)"></div>`).join('')}</div><script>
+for (const e of document.querySelectorAll('.actionBarItem')) { const c = document.createElement('canvas'); c.width = c.height = 66; const g = c.getContext('2d'); g.fillStyle = '#c0392b'; g.fillRect(8, 8, 50, 50); g.fillStyle = '#f1c40f'; g.fillRect(30, 4, 30, 14); e.style.backgroundImage = 'url(' + c.toDataURL() + ')'; }
+</script>`;
+fs.writeFileSync(page, html.replace('</body>', () => bar + '</body>').replace("${require('./handlers')}", () => require('../replay/handlers')).replace(/\\\\/g, '\\').replace('window.play = () => {', 'window.play = () => { document.body.classList.add("inGame");'));
 process.env.MMC_URL = 'file://' + page;
 const { app, BrowserWindow, ipcMain } = require('electron');
 app.on('window-all-closed', (e) => e.preventDefault && e.preventDefault());
@@ -90,7 +94,8 @@ async function main() {
   for (const id of await v(`ED.MODS.map((m) => m.id)`)) { await v(`document.querySelector('#mods input[data-id="${id}"]').click(); 1`); await sleep(500); const a = (await W.webContents.capturePage()).toBitmap(), k = await v(`(() => { const r = shot.getBoundingClientRect(); return [r.x, r.y, r.right, r.bottom, innerWidth].map(Math.round); })()`);
     await v(`document.querySelector('#mods input[data-id="${id}"]').click(); 1`); await sleep(500); const b = (await W.webContents.capturePage()).toBitmap(); let n = 0; for (let y = k[1]; y < k[3]; y++) for (let x = k[0]; x < k[2]; x++) { const i = (y * k[4] + x) * 4; if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 30) n++; } seen.push(id + ' ' + n); }
   console.log('     pixels each switch changes at 3.0 s: ' + seen.join(', '));
-  for (const id of ['names', 'bars', 'hp', 'ks', 'hb', 'rings', 'xp', 'slots']) ok(Number(seen.find((s) => s.startsWith(id + ' ')).split(' ')[1]) > 40, `switching ${id} changes the picture`);
+  for (const id of ['names', 'bars', 'hp', 'ks', 'hb', 'rings', 'xp']) ok(Number(seen.find((s) => s.startsWith(id + ' ')).split(' ')[1]) > 40, `switching ${id} changes the picture`);
+  ok(await v(`document.querySelector('#mods input[data-id="slots"]').disabled && edit.mods.slots`), 'counts on the item bar stay when there is no clean video'); { const a = E.parse(require('../../src/replay/compact').unpackFile(fs.readFileSync(mmr))).flatMap((q) => q.strings), hud = a.filter((q) => q.startsWith('["hud"')).pop(); ok(a.filter((q) => q.startsWith('["barpic"')).length === 5 && /^\["bar",\[(1\d|2\d),/.test(a.filter((q) => q.startsWith('["bar"')).pop()), 'the slots and their pictures are in the data: ' + a.filter((q) => q.startsWith('["bar"')).pop()); ok(JSON.parse(hud)[1].some((q) => q[2] < 100 && q[1] > 420 && q[1] < 460), 'the age text has its own place'); }
   await v(`for (const id of ['hb', 'rings', 'xp']) edit.mods[id] = true; edit.mods.ks = false; edit.pieces[0].to = 4000; sendMods(); paint(); 1`); await sleep(500); await shot(W, 'editor-mods');
   // a mod taken out: the video keeps playing under it
   await v(`edit.mods = { ...was, dmg: false, bars: false }; edit.pieces[0].to = info.durMs; sendMods(); paint(); go(500); window.mended = 0; { const f = mend; mend = (h) => { if (h) mended++; f(h); }; } start(); 1`); await sleep(2000); const ran = await v(`[T, mended, stageState]`); await v(`stop(); 1`); await sleep(300); await shot(W, 'editor-out'); ok(ran[0] > 1500 && ran[1] > 3, 'with mods taken out it plays: ' + ran.join());
@@ -108,13 +113,22 @@ async function main() {
     ok(await v(`scan === null && plan().how === 'clean'`), 'nothing has to be read from it'); await shot(W, 'clean-editor');
     const teal = `(() => { const m = $('mix'), d = m.getContext('2d').getImageData(0, 0, m.width, m.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 16) + Math.abs(d[i + 1] - 128) + Math.abs(d[i + 2] - 128) < 60) n++; return n / (d.length / 4); })()`, t0 = await v(teal);
     ok(t0 > 0.5 && t0 < 1, `the picture is the clean one (${(t0 * 100).toFixed(0)}%), the game's own boxes are the recording's`);
+    // the building counts: only on the item bar, and they come off it
+    const slot = JSON.parse(E.parse(require('../../src/replay/compact').unpackFile(fs.readFileSync(mmr))).flatMap((q) => q.strings).filter((q) => q.startsWith('["bar"')).pop())[1][3], vw = game().getContentSize()[0], u = c.w / vw;
+    const card = `(() => { const d = stage.contentDocument, q = d.getElementById('mmc-builds'); return !!q && q.getClientRects().length > 0 && getComputedStyle(q).display !== 'none'; })()`; ok(!await v(card), 'no list of buildings on the side');
+    ok(!await v(`document.querySelector('#mods input[data-id="slots"]').disabled`), 'the counts can be taken off');
+    await v(`edit.mods = { ...was, slots: false }; sendMods(); paint(); 1`); await sleep(700); await shot(W, 'clean-no-counts'); ok(!await v(card), 'and still no list');
     await v(`go(300); start(); 1`); await sleep(1800); const x = await v(`[T, pure.currentTime * 1000 + ${off} + ED.LAG - video.currentTime * 1000, pure.paused]`); await v('stop(); 1'); ok(x[0] > 900 && Math.abs(x[1]) < 150 && !x[2], 'both play together: ' + x.join());
     await v(`edit.mods = { ...was }; sendMods(); paint(); 1`); await sleep(400); ok(await v(`$('mix').hidden && plan().how === 'video'`), 'all mods back: the recording itself');
-    await v(`edit.mods = { ...was, names: false, bars: false, dmg: false, ks: false }; edit.pieces[0].to = 2500; sendMods(); paint(); 1`); await sleep(300);
+    await v(`edit.mods = { ...was, names: false, bars: false, dmg: false, ks: false, slots: false }; edit.pieces[0].to = 2500; sendMods(); paint(); 1`); await sleep(300);
     const s = await v(`ce.save(edit)`); ok(s && s.ok, 'it is saved: ' + JSON.stringify(s));
     const e3 = index().filter((q) => /edited/.test(q.title)).pop(), px = still(path.join(dir, e3.file), 1.5, 'clean-saved'); const teal3 = (X, Y) => { const i = (Math.round(Y * c.h) * c.w + Math.round(X * c.w)) * 3; return Math.abs(px[i] - 16) + Math.abs(px[i + 1] - 128) + Math.abs(px[i + 2] - 128) < 60; };
+    { // each slot: nothing white (the counts' letters), the yellow of the picture's top reaches the right edge as in the picture
+      const at = (x, y) => { const i = (Math.round(y * u) * c.w + Math.round(x * u)) * 3; return [px[i], px[i + 1], px[i + 2]]; }; let white = 0, off = 0;
+      for (const [i, x, y] of slot) if (i > 15) { for (let a = 12; a < 64; a++) for (let b = 2; b < 24; b++) { const q = at(x + a, y + b); if (Math.min(...q) > 150) white++; } const q = at(x + 50, y + 11), z = at(x + 20, y + 13); if (Math.abs(q[0] - 241) + Math.abs(q[1] - 196) + Math.abs(q[2] - 15) > 60 || Math.abs(z[0] - 192) + Math.abs(z[1] - 57) + Math.abs(z[2] - 43) > 60) off++; }
+      ok(white === 0 && off === 0, `the counts are off the saved clip's item bar (${white} light pixels, ${off} slots with a wrong picture)`); }
     let n = 0, all = 0; for (let y = 0.25; y < 0.7; y += 0.01) for (let x = 0.35; x < 0.65; x += 0.01) { all++; if (teal3(x, y)) n++; }      // (the edges are darker: vignette)
-    ok(n / all > 0.93 && !teal3(0.85, 0.3) && !teal3(0.5, 0.9), `the saved one too: ${(n / all * 100).toFixed(0)}% clean in the middle, the game's boxes over it`);
+    ok(n / all > 0.93 && !teal3((slot[0][1] + 33) * u / c.w, (slot[0][2] + 50) * u / c.h), `the saved one too: ${(n / all * 100).toFixed(0)}% clean in the middle, the game's boxes over it`);
     fs.rmSync(file, { force: true }); delete lib.get('killclipper', c.id).clean; void before; await lib.remove('killclipper', e3.id); W.webContents.send('ce:open'); await until(() => v(`info && !info.clean && $('load').hidden && video.readyState >= 2`), 10000);
     await v(`edit.redraw = true; edit.mods = { ...was, xp: true, dmg: false }; edit.pieces[0].to = 4000; paint(); 1`); await until(() => v(`stageState === 'loaded'`), 15000);
   }

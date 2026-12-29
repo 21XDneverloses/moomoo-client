@@ -167,7 +167,8 @@
       parts.push([q.name || 'unknown', '#fff', 1]);
       const wide = parts.map(([s, , z]) => { g.font = font(size * z); return g.measureText(s).width; }), all = wide.reduce((a, b) => a + b, 0);
       g.textAlign = 'left'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 8 * k; g.strokeStyle = DARK;
-      let at = x - all / 2; parts.forEach(([s, c, z], i) => { g.font = font(size * z); g.strokeText(s, at, y); g.fillStyle = color || c; g.fillText(s, at, y); at += wide[i]; });
+      let at = x - all / 2; parts.forEach(([s, c, z], i) => { g.font = font(size * z); g.strokeText(s, at, y); g.fillStyle = i === parts.length - 1 && color ? color : c;      // (Name Colours: only the name, not the tag)
+        g.fillText(s, at, y); at += wide[i]; });
       if (L.leader) { const im = pic('icons/crown.png'); if (im) g.drawImage(im, x - all / 2 - 65 * k, y - 35 * k, 60 * k, 60 * k); }
     }
     function box(x, y, w, h, r, c) { if (w <= 0) return; g.beginPath(); g.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); g.fillStyle = c; g.fill(); }

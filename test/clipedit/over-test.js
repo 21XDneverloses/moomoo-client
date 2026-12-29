@@ -35,16 +35,29 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); 
       if (process.argv[2]) for (const [n, s] of [['rec', rec], ['want', want], ['top', top], ['got', r.png]]) require('fs').writeFileSync(path.join(process.argv[2], `${look}-${name}-${n}.png`.replace(/[ ,]+/g, '-')), Buffer.from(s, 'base64'));
     }
     // a card that stays is in the recording: a name that goes from behind it leaves the card alone
+    let spot;      // (on the item bar there is no card: the place where it would be)
     if (look === 'plain') for (const [what, sel, bar] of [['a card that stays', '#mmks .panel', false], ['building counts as a card', 'slots', false], ['building counts on the item bar: no card there', 'slots', true]]) {
       const c2 = { ...cfg, bcLayout: bar ? 'hotbar' : 'vertical' }, load = (d) => p.evaluate(([d, c, w]) => stage.load({ data: new Uint8Array(d), sets: {}, cfg: { ...c, ...w }, was: w, over: null, exact: true, from: 2000, to: 5000 }), [d, c2, ED.settingsOf(was, c2)]);
       await load(data); await pic(ED.settingsOf(was, c2), null);
-      const spot = await p.evaluate((sel) => { const el = sel === 'slots' ? window[Symbol.for('mmc.hud')].parts.filter((m) => m.id === 'builds').map((m) => m.el) : [...document.querySelectorAll(sel)], r = el.map((n) => n.getBoundingClientRect()).sort((a, b) => b.width * b.height - a.width * a.height)[0], G = window[Symbol.for('mmc.gameData')], c = G.camera, k = G.viewport.scale; return { r: [r.left, r.top, r.width, r.height], x: (r.left + r.width / 2 - innerWidth / 2) / k + c.x, y: (r.top + r.height / 2 - innerHeight / 2) / k + c.y + 35 + 34 }; }, sel);
+      if (!bar) spot = await p.evaluate((sel) => { const el = sel === 'slots' ? window[Symbol.for('mmc.hud')].parts.filter((m) => m.id === 'builds').map((m) => m.el) : [...document.querySelectorAll(sel)], r = el.map((n) => n.getBoundingClientRect()).sort((a, b) => b.width * b.height - a.width * a.height)[0], G = window[Symbol.for('mmc.gameData')], c = G.camera, k = G.viewport.scale; return { r: [r.left, r.top, r.width, r.height], x: (r.left + r.width / 2 - innerWidth / 2) / k + c.x, y: (r.top + r.height / 2 - innerHeight / 2) / k + c.y + 35 + 34 }; }, sel);
       // the same match with one more player, who stands there
       const seven = [O.PLAYER, 0, 7, S('Somebody behind the card'), spot.x, spot.y, 0, 100, 100, 35, 1, 0]; for (let i = 0; i < f.length;) { const each = E.EACH[f[i]], own = f.slice(i, i += each ? 3 + f[i + 2] * each : 2 + E.LEN[f[i]]); if (own[0] === O.MOVES) { own[2]++; own.push(7, spot.x, spot.y, 0); } seven.push(...own); }
       const plan = ED.plan({ ...was, names: false }, was, c2); await load([...E.pack(str, new Float32Array(seven))]);
       const [top] = await pic(plan.set, plan.over);
       const n = await p.evaluate(async ([s, [x, y, w, h]]) => { const im = new Image(); im.src = 'data:image/png;base64,' + s; await im.decode(); const g = new OffscreenCanvas(1280, 720).getContext('2d'); g.drawImage(im, 0, 0); const count = (x, y, w, h) => { const d = g.getImageData(Math.ceil(x), Math.ceil(y), Math.floor(w), Math.floor(h)).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 0; return n; }; return { card: count(x + 1, y + 1, w - 3, h - 3), side: count(x > 640 ? x - 66 : x + w + 6, y, 60, h) }; }, [top, spot.r]);
       ok((bar ? n.card > 0 : n.card === 0) && n.side > 0, `${what}, over a name that goes: ${n.card} pixels drawn over it, ${n.side} beside it`);
+    }
+    // building counts put on: on the item bar where the game had it, never as a card
+    if (look === 'plain') {
+      const s2 = [...str], bar = f.slice(); s2.push(JSON.stringify(['bar', [0, 'rgba(0, 0, 0, 0.25)', 4, [[0, 500, 640, 66, 66], [19, 576, 640, 66, 66], [22, 652, 640, 66, 66]]]])); bar.splice(0, 0, O.RAW, 0, s2.length - 1);
+      const c2 = { ...cfg, bcLayout: 'hotbar' }, off = { ...was, slots: false };
+      const back = await p.evaluate(([d, c, w]) => stage.load({ data: new Uint8Array(d), sets: {}, cfg: { ...c, ...w }, was: w, over: null, exact: true, from: 2000, to: 5000 }), [[...E.pack(s2, new Float32Array(bar))], c2, ED.settingsOf(off, c2)]);
+      ok(back.bar && !ED.fixed('slots', off, c2, false, back.bar) && ED.fixed('slots', was, c2, false, true) && !ED.fixed('slots', was, c2, true, true) && ED.fixed('slots', off, c2, true, false), 'the switch works where the clip knows its item bar');
+      for (const [name, on] of [['on', true], ['off', false]]) {
+        const plan = ED.plan({ ...off, slots: on, ks: false }, off, c2, true); await p.evaluate(([m, o]) => { stage.mods(m, o); stage.frame(0); stage.frame(2400); }, [plan.set, plan.over]);
+        const got = await p.evaluate(() => ({ badges: [...document.querySelectorAll('#mmc-bc-badges span')].filter((b) => b.getClientRects().length).map((b) => [b.textContent, Math.round(b.getBoundingClientRect().right), Math.round(b.getBoundingClientRect().top)].join(' ')), card: (() => { const q = document.getElementById('mmc-builds'); return !!q && q.getClientRects().length > 0; })() }));
+        ok(!got.card && (on ? got.badges.length === 2 && got.badges.every((b) => / (640|716) 642$/.test(b)) : !got.badges.length), `counts ${name}: ${got.badges.join(', ') || 'none'}; ${got.card ? 'a card' : 'no card'}`);
+      }
     }
     await p.close();
   }

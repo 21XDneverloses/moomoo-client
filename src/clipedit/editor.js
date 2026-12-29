@@ -149,6 +149,7 @@ function tick() {
 }
 
 // ---- mods ----
+let stageBar = false;      // the clip knows the slots of the item bar
 const forStage = () => { const p = ED.plan(edit.mods, was, cfg, !!info.clean); return { mods: p.set, over: p.over }; };
 function sendMods() { if (stageState === 'loaded') { stage.contentWindow.postMessage(forStage(), '*'); show(); learn(); } }
 window.addEventListener('message', (e) => {
@@ -156,7 +157,7 @@ window.addEventListener('message', (e) => {
   if (e.data.stage === 'ready') { stageState = 'ready'; stage.contentWindow.postMessage({ load: { ...stageData, over: forStage().over, cfg: { ...stageData.cfg, ...forStage().mods } } }, '*'); }
   else if (e.data.stage === 'drawn') { asked = 0; if (edit) mend(staged() && !drawn() ? e.data.holes : null); if (wish >= 0 && edit && staged()) ask(wish); }
   else if (e.data.stage === 'learned') { if (heard && e.data.n === opening) { heard(e.data); heard = null; } }
-  else if (e.data.stage === 'loaded') { asked = 0; wish = -1; stageState = 'loaded'; paint(); learn(); }
+  else if (e.data.stage === 'loaded') { asked = 0; wish = -1; stageState = 'loaded'; stageBar = !!e.data.bar; paint(); learn(); }
 });
 // ---- how trees and spinning things are turned: read from the clip (stage.js 'learn') ----
 // A second, hidden video looks at a picture every half second or so while nothing plays; the nearest ones first.
@@ -211,7 +212,7 @@ function paint() {
     : edit.redraw ? 'The Hurt Flash covers the whole picture. Without it the clip is drawn again from the match, so it looks a little different from the recording, and the game\'s own item bar, map and leaderboard are not in it.' + (info.match.fromMs < -300 ? ` The match began ${mm(-info.match.fromMs)} into this clip; the picture stands still until then.` : '')
       : 'The recording, with the mods you had on. To switch mods, pick "Choose mods" or tick one.';
   const m = $('mods'); m.hidden = !stageData; m.classList.toggle('off', !edit.redraw); if (!m.children.length) for (const x of ED.MODS) { const l = el('label'), i = el('input'); i.type = 'checkbox'; i.dataset.id = x.id; i.onchange = () => { stop(); change(() => { edit.redraw = true; edit.mods[x.id] = i.checked; }); sendMods(); }; l.append(i, x.name); m.append(l); }
-  for (const i of m.querySelectorAll('input')) { i.checked = !!edit.mods[i.dataset.id]; i.disabled = ED.fixed(i.dataset.id, was, cfg); i.parentNode.title = i.disabled ? 'In this recording it is on the game\'s own item bar, so it can\'t be taken out.' : ''; }
+  for (const i of m.querySelectorAll('input')) { i.checked = !!edit.mods[i.dataset.id]; i.disabled = stageState === 'loaded' && ED.fixed(i.dataset.id, was, cfg, !!info.clean, stageBar); i.parentNode.title = i.disabled ? 'It is on the game\'s own item bar, and this clip doesn\'t know enough about that bar to change it. Newer clips do.' : ''; }
   // pieces
   const P = $('pieces'); P.textContent = ''; let at = 0;
   edit.pieces.forEach((p, i) => {

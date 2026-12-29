@@ -76,7 +76,7 @@ module.exports = function replayRecord(initial) {
     if (!self) return;
     clearTimeout(endTimer);
     R = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), t0: now, flushed: now, strings: new Map(), fresh: [], put: new Set(), kills: null, dead: false };
-    n = 0; boxAt = -1e9; boxWas = '';
+    n = 0; boxAt = -1e9; boxWas = ''; barWas = ''; pics = new Map(); ready = [];
     post({ type: 'start', wall: Math.round(Date.now() - (performance.now() - now)), name: String(self.name || '').slice(0, 40) });
     for (const k of (G.animalKinds ? G.animalKinds.values() : [])) {
       room(ROOM); head(OP.KIND, 0);
@@ -104,12 +104,37 @@ module.exports = function replayRecord(initial) {
     room(ROOM); head(OP.RAW, t); buf[n++] = text(s, 4000);
   }
   // Where the game's own boxes are, so the clip editor doesn't paint over them. Looked at once a second.
-  const BOXES = '#leaderboard, #mapDisplay, .actionBarItem, #foodDisplay, #woodDisplay, #stoneDisplay, #scoreDisplay, #killCounter, #ageBar, #ageText, #storeButton, #allianceButton, #chatButton, #upgradeHolder, #itemInfoHolder, #storeMenu, #allianceMenu, #chatHolder, #pingDisplay, #settingsButton, #topInfoHolder';
+  const BOXES = '#leaderboard, #mapDisplay, .actionBarItem, #foodDisplay, #woodDisplay, #stoneDisplay, #scoreDisplay, #killCounter, #ageBar, #ageText, #storeButton, #allianceButton, #chatButton, #upgradeHolder, #itemInfoHolder, #storeMenu, #allianceMenu, #chatHolder, #pingDisplay, #settingsButton, #menuButton, .gameButton, #topInfoHolder';
   let boxAt = -1e9, boxWas = '';
   function boxes(t, now) {
     if (now - boxAt < 1000 || !document.querySelectorAll) return; boxAt = now;
-    const list = []; for (const e of document.querySelectorAll(BOXES)) { const r = e.getBoundingClientRect(); if (r.width > 1 && r.height > 1 && r.width < innerWidth * 0.7 && list.length < 60) list.push([Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]); }
+    const list = []; for (const e of document.querySelectorAll(BOXES)) { let r = e.getBoundingClientRect(); if (r.width >= innerWidth * 0.7 && r.height > 1 && e.textContent && document.createRange) { const q = document.createRange(); q.selectNodeContents(e); r = q.getBoundingClientRect(); }      // (a line of text as wide as the window: only its words)
+      if (r.width > 1 && r.height > 1 && r.width < innerWidth * 0.7 && list.length < 60) list.push([Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]); }
     const s = JSON.stringify(list); if (list.length && s !== boxWas) { boxWas = s; putRaw(t, 'hud', list); }
+    slots(t);
+  }
+  // The item bar, slot by slot, so the clip editor can put the building counts on it or take them off:
+  //   'bar'    [how far down the counts reach (0: there are none), the slots' colour, their round corners, [[number, x, y, w, h]]]
+  //   'barpic' [number, the top TOP pixels of its picture]: kept once, and only if there are counts
+  const TOP = 24, SLOT = /^actionBarItem(\d+)$/;
+  let barWas = '', pics = new Map(), ready = [];
+  function slots(t) {
+    for (const [r, x] of ready.splice(0)) if (r === R) putRaw(t, 'barpic', x);
+    const list = [], els = []; let look = null, low = 0;
+    for (const e of document.querySelectorAll('.actionBarItem')) {
+      const m = SLOT.exec(e.id || ''), r = m && e.getBoundingClientRect(); if (!r || !(r.width > 1) || (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) continue;
+      list.push([+m[1], Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]); els.push([+m[1], e]); look = look || getComputedStyle(e);
+    }
+    if (!list.length) return;
+    const counts = document.getElementById('mmc-bc-badges'), top = list[0][2];
+    if (counts && !counts.classList.contains('off')) for (const b of counts.children) { const r = b.getBoundingClientRect(); if (r.height > 1) low = Math.max(low, Math.ceil(r.bottom - top)); }
+    if (low > list[0][4]) low = list[0][4];
+    const x = [low, look.backgroundColor, parseFloat(look.borderTopLeftRadius) || 0, list], s = JSON.stringify(x);
+    if (s !== barWas) { barWas = s; putRaw(t, 'bar', x); }
+    if (low) for (const [i, e] of els) {
+      const url = (/^url\("?(data:image[^")]+|blob:[^")]+)"?\)/.exec(getComputedStyle(e).backgroundImage) || [])[1]; if (!url || pics.get(i) === url) continue; pics.set(i, url);
+      const im = new Image(), r = R; im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = Math.min(TOP, im.height); c.getContext('2d').drawImage(im, 0, 0); let u = c.toDataURL(); if (u.length > 3800) u = c.toDataURL('image/webp', 0.9); if (u.length <= 3800) ready.push([r, [i, u]]); }; im.src = url;
+    }
   }
   function putKey(t, code, v) { room(ROOM); head(OP.KEY, t); buf[n++] = text(code); buf[n++] = v; }
   function putView(t) { room(ROOM); head(OP.VIEW, t); buf[n++] = window.innerWidth || 0; buf[n++] = window.innerHeight || 0; }
