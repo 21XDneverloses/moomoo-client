@@ -24,6 +24,7 @@ module.exports = function setup(d) {
   const changed = () => { const w = launcherWin(); if (alive(w)) w.webContents.send('mmc:rp-changed'); };
   const toast = (text, bad) => { const w = gameWin(); if (alive(w)) w.webContents.send('mmc:rp-toast', text, !!bad); };
   const server = () => { try { return new URL(gameWin().webContents.getURL()).searchParams.get('server') || ''; } catch { return ''; } };
+  const auto = () => ({ on: !!cfg().replayAuto, hide: String(cfg().replayAutoHide || '') });      // the viewer's automatic markers (moments.js)
   const limit = () => Math.max(10, Number(cfg().replayDiskMB) || 100) * 1e6;
 
   async function finish(id, t) {
@@ -98,10 +99,11 @@ module.exports = function setup(d) {
           const r = store.get(showing);
           if (!r) return { error: 'This replay isn\'t on the disk any more.' };
           viewer.setTitle(r.title + ' · Match Replay');
-          return { replay: r, colors: store.COLORS, data: await store.read(showing), theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent } };
+          return { replay: r, auto: auto(), colors: store.COLORS, data: await store.read(showing), theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent } };
         }
         if (action === 'textures') return textures();
         if (action === 'marks') { const r = await store.change(id, { marks: x }); changed(); return r ? { marks: r.marks } : { error: 'Not saved: this replay was deleted.' }; }
+        if (action === 'auto') { if (x && typeof x.on === 'boolean') d.set('replayAuto', x.on); if (x && typeof x.hide === 'string') d.set('replayAutoHide', x.hide); return auto(); }
         return null;
       }
       if (action === 'list') {
@@ -140,7 +142,7 @@ module.exports = function setup(d) {
 
   return {
     pin, cut, textures,
-    changed(key) { if (key === 'replayOn' || !(on() || forClips())) endLive(); if (key === 'replayDiskMB') store.enforce(limit()).then(changed, () => {}); },
+    changed(key) { if (key === 'replayOn' || !(on() || forClips())) endLive(); if (key.startsWith('replayAuto')) { if (alive(viewer)) viewer.webContents.send('rp:auto', auto()); return; } if (key === 'replayDiskMB') store.enforce(limit()).then(changed, () => {}); },
     // the game window closed, or its page is loading again
     gameGone: endLive,
     idle: () => store.idle(),

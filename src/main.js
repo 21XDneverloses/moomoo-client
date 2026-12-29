@@ -408,6 +408,8 @@ const DEFAULTS = {
   replayOn: false,
   replayMarkKey: 'F7',      // drops a marker while you play
   replayDiskMB: 100,        // oldest deleted first; kept replays don't count
+  replayAuto: false,        // 1.0.71: the viewer finds kills, fights, escapes ... by itself (replay/moments.js)
+  replayAutoHide: '',       // the kinds you filtered out, with commas
 };
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let config = { ...DEFAULTS };
@@ -1196,7 +1198,7 @@ let libraryFirst = '';   // the launcher opens on this page (Clips / Replays)
 let replay = null;
 function setupReplay() {   // after setupTextures()
   try {
-    replay = require('./replay/main')({ ipcMain, BrowserWindow, shell, app, cfg: () => config, log: logLine, gameWin: () => win, launcherWin: () => launcher, sandbox: currentSandbox,
+    replay = require('./replay/main')({ set: applySetting, ipcMain, BrowserWindow, shell, app, cfg: () => config, log: logLine, gameWin: () => win, launcherWin: () => launcher, sandbox: currentSandbox,
       textures: () => {   // your texture pack, the game's own pictures (the copy the client keeps), and the built-in pack as a last resort
         const st = tex && tex.store, all = (m) => Object.fromEntries([...m].map(([k, b]) => [k, require('./texpacks').dataUrl(b)]));
         return st ? { pack: config.texturePacks && st.exists(config.texturePack) ? all(st.read(config.texturePack)) : {}, game: all(st.readDefaults()), builtin: all(st.read('MooMoo Client')) } : null;
@@ -1507,6 +1509,8 @@ const PANEL_KEYS = {
   replayOn: { type: 'boolean' },
   replayMarkKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
   replayDiskMB: { type: 'number', min: 50, max: 20000, int: true },
+  replayAuto: { type: 'boolean' },
+  replayAutoHide: { type: 'string', pattern: /^[a-z,]{0,120}$/ },
 };
 // HUD editor positions: only known shapes of plain numbers are kept.
 function cleanLayout(v) {
@@ -1562,7 +1566,7 @@ function applySetting(key, value, save = true) {
   if (key === 'showOnlineCount') applyOnline();
   if (key === 'cpuSaver' || key === 'plainMode') setWinTimer(wantWinTimer());
   if (kc && (key === 'killclipper' || key === 'plainMode' || key === 'fpsCap' || key.startsWith('kc'))) kc.changed(key);
-  if (replay && (key === 'replayOn' || key === 'plainMode' || key === 'replayDiskMB' || key === 'killclipper' || key === 'kcMods')) replay.changed(key);
+  if (replay && (key === 'replayOn' || key === 'plainMode' || key === 'replayDiskMB' || key.startsWith('replayAuto') || key === 'killclipper' || key === 'kcMods')) replay.changed(key);
   if ((key === 'texturePacks' || key === 'texturePack') && tex && !texQuiet) { tex.settingChanged(); refreshFetch(); }
   return true;
 }
@@ -1571,7 +1575,7 @@ function applySetting(key, value, save = true) {
 // App-wide switches stay out of profiles (updates, launcher, Plain Mode,
 // GPU, the always-on canvas hooks, the menu key).
 const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pickServer', 'plainMode', 'gpuHighPerf', 'hpInCanvas', 'fxInCanvas', 'titleRename', 'menuKey', 'keybinds', 'discordPresence', 'showOnlineCount', 'texturePacks', 'texturePack',
-  'killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast', 'kcMods', 'replayOn', 'replayMarkKey', 'replayDiskMB']);
+  'killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast', 'kcMods', 'replayOn', 'replayMarkKey', 'replayDiskMB', 'replayAuto', 'replayAutoHide']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
 // Everything else applies live. FPS Unlock is an engine switch (app restart);
 // Direct to Screen is how the game's canvas is made (page reload). Render

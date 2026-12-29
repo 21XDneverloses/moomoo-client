@@ -806,6 +806,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         el('div', { class: 'info' }, 'One replay for each life, from your spawn until you die. It writes down positions and events, not video, so it is light and files are small. A replay can only show what the server sent you: players off your screen are not in it. Replays stay on this computer.'),
         row('Replays', 'Watch, rename, keep or delete them in the launcher.', el('button', { class: 'tog on', onclick: () => ipcRenderer.send('rp:library') }, 'OPEN REPLAYS')),
         row('Marker Key', 'Marks this moment while you play. You can add more in the replay. Click, then press a key (Escape cancels).', keyPick('replayMarkKey', 'F7')),
+        row('Automatic Markers', 'In the replay: finds kills, multi-kills, deaths, close escapes, big hits, big fights, bosses, traps, weapon upgrades and your base being broken. Works on old replays too. Choose which ones to show in the replay\'s Markers tab.', toggle('replayAuto')),
         row('Disk Limit', 'The oldest replays are deleted first. Replays you keep are never deleted.', numChoice('replayDiskMB', [100, 250, 500, 1000, 2000, 5000].map((n) => [n, n < 1000 ? n + ' MB' : n / 1000 + ' GB']), ' MB'))] },
     { id: 'wxp', name: 'Weapon XP', icon: 'sword', cats: ['hud'], desc: 'Progress of the weapon you hold to its next material.',
       key: 'weaponXp',

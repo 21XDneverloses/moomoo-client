@@ -113,6 +113,21 @@ async function main() {
   V.webContents.sendInputEvent({ type: 'mouseDown', x: Math.round(b[2] / 2), y: Math.round(b[3] + 36), button: 'left', clickCount: 1 }); V.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(b[2] / 2), y: Math.round(b[3] + 36), button: 'left', clickCount: 1 }); await sleep(300);
   ok(await v('Math.abs(t / R.duration - .5) < .03'), 'clicking the timeline goes there');
   const kill = await v(`R.events.map((x) => x.text).join()`); ok(kill === 'Killed bob,You died', 'moments: ' + kill);
+  // the automatic markers: off, then the real switch and every filter
+  ok(await v(`!auto.on && !document.querySelector('#types').childElementCount && moments().length === R.events.length + marks.length`), 'automatic markers start off, and the viewer is as before');
+  await v(`tab('marks'); 1`); const conf = () => JSON.parse(fs.readFileSync(path.join(data, 'config.json')));
+  const tap = async (sel) => { const r = await v(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`); for (const type of ['mouseDown', 'mouseUp']) V.webContents.sendInputEvent({ type, x: Math.round(r[0]), y: Math.round(r[1]), button: 'left', clickCount: 1 }); await sleep(250); };
+  await tap('#autoOn'); const got = await v(`theirs().map((m) => m.type + ': ' + m.text)`); console.log('     ' + got.join(' | '));
+  ok(await until(() => conf().replayAuto === true, 2000) && got.some((x) => /^kill/.test(x)) && got.some((x) => /^death/.test(x)), 'the switch turns them on right away and is remembered');
+  ok(await v(`document.querySelectorAll('#marks input').length === marks.length && [...document.querySelectorAll('.gr')].map((x) => x.textContent).join() === 'Your markers · 3,Automatic · ' + theirs().length`), 'yours have their own list'); await shot(V, 'viewer-auto');
+  for (const id of await v(`ReplayMoments.TYPES.map((x) => x.id)`)) { const n = await v(`theirs().length`), k = await v(`found().filter((m) => m.type === '${id}').length`); await tap(`[data-type=${id}]`); const less = await v(`theirs().length`); await tap(`[data-type=${id}]`); if (less !== n - k || await v(`theirs().length`) !== n) ok(false, 'the filter for ' + id); }
+  await tap('[data-type=kill]'); ok(await until(() => conf().replayAutoHide === 'kill', 2000) && await v(`!theirs().some((m) => m.type === 'kill')`), 'each kind can be filtered out, and that is remembered'); await tap('.every'); await tap('.every');
+  ok(await v(`!theirs().length && marks.length === 3 && document.querySelectorAll('#marks input').length === 3`), 'Hide all leaves your own'); await shot(V, 'viewer-auto-none'); await tap('.every'); ok(await v(`theirs().length === found().length`), 'Show all');
+  await v(`document.querySelectorAll('#marks .m')[marks.length].querySelector('.at').click(); 1`); await sleep(200); ok(await v(`Math.abs(t - Math.max(0, theirs()[0].t - 3000)) < 60`), 'a click goes to 3 s before it');
+  { const x = await v(`(() => { const r = line.getBoundingClientRect(), m = theirs().find((a) => a.type === 'kill'); return [r.left + PAD + m.t / R.duration * (r.width - PAD * 2), r.top + 37, m.t]; })()`); for (const type of ['mouseDown', 'mouseUp']) V.webContents.sendInputEvent({ type, x: Math.round(x[0]), y: Math.round(x[1]), button: 'left', clickCount: 1 }); await sleep(250); ok(await v(`Math.abs(t - ${x[2] - 3000}) < 400`), 'and so does its mark under the timeline'); }
+  ok(JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f2) => /\.json$/.test(f2))))).marks.length === 3, 'nothing automatic is written into the replay');
+  await v(`(async () => { for (let i = 0; i < 31; i++) $('autoOn').click(); })(); 1`); await sleep(500); ok(await v(`!auto.on`) && conf().replayAuto === false, 'switched 31 times quickly: ends as it should');
+  await js(L, `mmc.set('replayAuto', true); 1`); ok(await until(() => v(`auto.on`), 2000), 'the switch in the menu changes an open viewer');
   V.setContentSize(860, 540); await sleep(400); await shot(V, 'viewer-small'); ok(await v(`document.querySelector('.ctl').scrollWidth <= document.querySelector('.ctl').clientWidth`), 'the controls fit the smallest window');
   // the in-game card
   game().setContentSize(1200, 760); await js(L, `mmc.set('replayMarkKey', 'KeyB'); 1`); await sleep(300); game().focus(); await js(game(), 'play()'); await sleep(800); key(game(), 'b');
@@ -128,7 +143,7 @@ async function main() {
   const inMenu = async (body) => (await dbg.sendCommand('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: `function () { ${body} }`, returnByValue: true })).result.value;
   await inMenu(`const c = [...this.querySelectorAll('.card')].find((x) => /Match Replay/.test(x.textContent)); c.querySelector('.opt').click();`); await sleep(500);
   const names = await inMenu(`return [...this.querySelectorAll('.row .name')].map((x) => x.textContent)`) || [];
-  ok(['Replays', 'Marker Key', 'Disk Limit'].every((x) => names.includes(x)), 'the in-game card has its settings: ' + names.join(', ')); await shot(game(), 'card');
+  ok(['Replays', 'Marker Key', 'Automatic Markers', 'Disk Limit'].every((x) => names.includes(x)), 'the in-game card has its settings: ' + names.join(', ')); await shot(game(), 'card');
   ok(!errors.length, 'no errors in any window ' + errors.join(' | ').slice(0, 600));
 }
 app.whenReady().then(main).catch((e) => ok(false, e.stack)).finally(() => { console.log(fails ? fails + ' FAILED' : 'all passed'); app.exit(fails ? 1 : 0); });

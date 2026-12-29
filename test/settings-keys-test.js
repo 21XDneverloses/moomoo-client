@@ -49,7 +49,8 @@ NEW.push('cursorOn', 'cursorStyle', 'cursorColor', 'cursorSize', 'cursorOutline'
   'nameColors', 'nameSelfColor', 'nameTeamColor', 'nameEnemyColor',
   'hbarOn', 'hbarLength', 'hbarThick', 'hbarVertical', 'hbarSide', 'hbarWho');
 NEW.push('killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast', 'kcMods');
-NEW.push('replayOn', 'replayMarkKey', 'replayDiskMB');
+NEW.push('replayOn', 'replayMarkKey', 'replayDiskMB', 'replayAuto', 'replayAutoHide');
+ok(DEFAULTS.replayAuto === false, 'automatic replay markers start off');
 ok(DEFAULTS.replayOn === false, 'Match Replay starts off');
 ok(DEFAULTS.killclipper === false, 'Killclipper starts off');
 for (const k of NEW) ok(valid(k, DEFAULTS[k]), 'default of ' + k + ' (' + JSON.stringify(DEFAULTS[k]) + ') fails its own check, so it would not save');

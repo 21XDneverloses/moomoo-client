@@ -23,6 +23,10 @@
 <aside>
   <div class="tabs" role="tablist"><button role="tab" data-tab="players" id="tabPlayers">Players</button><button role="tab" data-tab="marks" id="tabMarks">Markers</button></div>
   <div class="list" id="players" role="tabpanel" aria-labelledby="tabPlayers"></div>
+  <div class="auto" id="auto" hidden>
+    <button class="sw" id="autoOn" role="switch" aria-checked="false"><span>Automatic markers</span><i></i></button>
+    <div class="types" id="types" role="group" aria-label="Which automatic markers to show" hidden></div>
+  </div>
   <div class="list" id="marks" role="tabpanel" aria-labelledby="tabMarks" hidden></div>
   <div class="opts"><label><input type="checkbox" id="oTrail" checked> Trail of who you follow</label><label><input type="checkbox" id="oScreen" checked> Outline of your screen</label><label><input type="checkbox" id="oNames" checked> Names and health</label></div>
 </aside>
@@ -40,6 +44,7 @@
 </footer>
 <div class="tip" id="tip" hidden></div>
 <script src="engine.js"></script>
+<script src="moments.js"></script>
 <script src="draw.js"></script>
 <script src="viewer.js"></script>
 </body>

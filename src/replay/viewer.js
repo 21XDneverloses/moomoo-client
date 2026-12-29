@@ -1,7 +1,7 @@
 'use strict';
-/* global rp, ReplayEngine, ReplayDraw */
+/* global rp, ReplayEngine, ReplayMoments, ReplayDraw */
 // Match Replay viewer: playback, the camera (zoom, drag, follow), the player
-// list, markers and the timeline.
+// list, markers (yours, and the automatic ones of moments.js) and the timeline.
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const put = (n, text) => { if (n.textContent !== text) n.textContent = text; };
@@ -97,7 +97,38 @@ function paintSide() {
 
 // ---- markers ----
 let markRows = [], saving = Promise.resolve();
-const moments = () => [...R.events, ...marks].sort((a, b) => a.t - b.t);
+const TYPE = new Map(ReplayMoments.TYPES.map((x) => [x.id, x]));
+let auto = { on: false, hide: new Set() };
+const found = () => R.auto || (R.auto = ReplayMoments.find(R));       // looked for once, when first wanted
+// what isn't yours: the kills and your death, or all the automatic ones you didn't filter out
+const theirs = () => (auto.on ? found().filter((m) => !auto.hide.has(m.type)) : R.events);
+const colorOf = (m) => m.color || (TYPE.get(m.type) || TYPE.get('kill')).color;
+let all = null;
+const moments = () => all || (all = [...theirs(), ...marks].sort((a, b) => a.t - b.t));
+function setAuto(x, tell) {
+  auto = { on: !!x.on, hide: new Set(String(x.hide || '').split(',').filter((k) => TYPE.has(k))) };
+  if (tell) rp.setAuto({ on: auto.on, hide: [...auto.hide].join() }).catch(() => {});
+  if (R) { buildMarks(); wake(); }
+}
+function buildTypes() {
+  $('autoOn').setAttribute('aria-checked', String(auto.on)); const box = $('types'); box.hidden = !auto.on; if (!auto.on) return;
+  const n = new Map(); for (const m of found()) n.set(m.type, (n.get(m.type) || 0) + 1);
+  const flip = (hide) => setAuto({ on: true, hide: [...hide].join() }, true);
+  if (!box.childElementCount) {
+    for (const x of ReplayMoments.TYPES) {
+      const b = el('button', 'ty'), i = el('i'); i.style.backgroundColor = x.color; b.dataset.type = x.id; b.append(i, el('span', '', x.name), el('b'));
+      b.onclick = () => { const h = new Set(auto.hide); if (!h.delete(x.id)) h.add(x.id); flip(h); };
+      box.append(b);
+    }
+    const every = el('button', 'ty every'); every.onclick = () => flip(auto.hide.size ? [] : TYPE.keys()); box.append(every);
+  }
+  for (const b of box.children) {
+    if (!b.dataset.type) { put(b, auto.hide.size ? 'Show all' : 'Hide all'); continue; }
+    b.setAttribute('aria-pressed', String(!auto.hide.has(b.dataset.type))); put(b.lastChild, String(n.get(b.dataset.type) || 0)); b.classList.toggle('zero', !n.get(b.dataset.type));
+  }
+}
+$('autoOn').onclick = () => { if (R) setAuto({ on: !auto.on, hide: [...auto.hide].join() }, true); };
+rp.onAuto((x) => { if (Boolean(x.on) !== auto.on || x.hide !== [...auto.hide].join()) setAuto(x, false); });
 function save() {
   const id = info.id, copy = marks.map((m) => ({ ...m }));
   saving = saving.then(() => rp.saveMarks(id, copy)).then((r) => { if (r && r.error) put($('title'), r.error); }, () => {});
@@ -106,13 +137,18 @@ function addMark(at) {
   let p = at;
   if (!p) { if (follow) { follow.track.at(t, spot); p = { x: spot.x, y: spot.y }; } else p = { x: cam.x, y: cam.y }; }
   marks.push({ id: Math.random().toString(36).slice(2, 10).padEnd(8, '0'), t: Math.round(t), x: Math.round(p.x), y: Math.round(p.y), text: 'Marker ' + (marks.length + 1), color: colors[0] });
-  marks.sort((a, b) => a.t - b.t);
+  marks.sort((a, b) => a.t - b.t); all = null;
   save(); tab('marks'); buildMarks(); wake();
 }
 function goMoment(m) { if (m.color) { setFollow(null); cam.x = m.x; cam.y = m.y; } seek(m.color ? m.t : m.t - 3000); }
 function buildMarks() {
-  const box = $('marks'); box.textContent = ''; markRows = [];
-  for (const m of moments()) {
+  all = null; buildTypes();
+  const box = $('marks'), top = box.scrollTop; box.textContent = ''; markRows = [];
+  const groups = auto.on ? [['Your markers', marks], ['Automatic', theirs()]] : [['', moments()]];
+  for (const [title, list] of groups) {
+  if (title) box.append(el('div', 'gr', `${title} · ${list.length}`));
+  if (title && !list.length) box.append(el('div', 'none', list === marks ? 'Press M to mark this moment, or right-click a spot on the map.' : found().length ? 'All of them are filtered out.' : 'Nothing stood out in this match.'));
+  for (const m of list) {
     const n = el('div', 'm'), at = el('button', 'at', mmss(m.t)); at.title = 'Go there'; at.onclick = () => goMoment(m);
     n.append(at);
     if (m.color) {
@@ -123,17 +159,19 @@ function buildMarks() {
       i.onkeydown = (e) => { if (e.key === 'Enter' || e.key === 'Escape') i.blur(); };
       const x = el('button', 'x', '✕'); x.title = 'Delete'; x.setAttribute('aria-label', 'Delete marker'); x.onclick = () => { marks.splice(marks.indexOf(m), 1); save(); buildMarks(); wake(); };
       n.append(dot, i, x);
-    } else { const dot = el('span', 'dot'); dot.style.backgroundColor = m.type === 'kill' ? '#7ee559' : '#ff6b6b'; n.append(dot, el('span', 'ev', m.text)); }
+    } else { const dot = el('span', 'dot'); dot.style.backgroundColor = colorOf(m); const ev = el('span', 'ev', m.text); ev.title = m.text; n.append(dot, ev); }
     markRows.push({ t: m.t, n }); box.append(n);
   }
-  if (!markRows.length) box.append(el('div', 'none', 'No markers yet. Press M to mark this moment, or right-click a spot on the map.'));
+  }
+  box.scrollTop = top;
+  if (!markRows.length && !auto.on) box.append(el('div', 'none', 'No markers yet. Press M to mark this moment, or right-click a spot on the map.'));
 }
 function step(dir) {
   const list = moments().map((m) => ({ m, at: m.color ? m.t : Math.max(0, m.t - 3000) })).sort((a, b) => a.at - b.at);
   const x = dir > 0 ? list.find((a) => a.at > t + 50) : list.filter((a) => a.at < t - (playing ? 1200 : 50)).pop();
   if (x) goMoment(x.m);
 }
-function tab(name) { for (const b of document.querySelectorAll('.tabs button')) { b.setAttribute('aria-selected', String(b.dataset.tab === name)); $(b.dataset.tab).hidden = b.dataset.tab !== name; } }
+function tab(name) { for (const b of document.querySelectorAll('.tabs button')) { b.setAttribute('aria-selected', String(b.dataset.tab === name)); $(b.dataset.tab).hidden = b.dataset.tab !== name; } $('auto').hidden = name !== 'marks'; }
 for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => tab(b.dataset.tab);
 
 // ---- timeline ----
@@ -147,23 +185,24 @@ function drawLine() {
   lg.fillStyle = 'rgba(255,255,255,.13)'; lg.fillRect(PAD, y, W - PAD * 2, 8);
   // when the player you follow was on screen
   if (follow) { lg.fillStyle = 'rgba(126,229,89,.45)'; const s = follow.track.seen; for (let i = 0; i < s.length; i += 2) lg.fillRect(X(s[i]), y, Math.max(1.5, X(Math.min(s[i + 1], R.duration)) - X(s[i])), 8); }
-  for (const m of R.events) { lg.fillStyle = m.type === 'kill' ? '#7ee559' : '#ff6b6b'; lg.fillRect(X(m.t) - 1, y - 6, 2, 18); }
+  // (the automatic ones have their own row, under the line: your pins stay on top)
+  for (const m of theirs()) { lg.fillStyle = colorOf(m); if (auto.on) lg.fillRect(X(m.t) - 1.5, y + 10, 3, 6); else lg.fillRect(X(m.t) - 1, y - 6, 2, 18); }
   for (const m of marks) { const x = X(m.t); lg.fillStyle = m.color; lg.beginPath(); lg.moveTo(x, y - 2); lg.lineTo(x - 5, y - 10); lg.arc(x, y - 14, 5.4, Math.PI * 0.85, Math.PI * 0.15); lg.lineTo(x, y - 2); lg.fill(); }
   lg.fillStyle = '#fff'; lg.fillRect(X(t) - 1.5, y - 8, 3, 24); lg.beginPath(); lg.arc(X(t), y + 4, 6, 0, Math.PI * 2); lg.fill();
   line.setAttribute('aria-valuemin', '0'); line.setAttribute('aria-valuemax', String(Math.round(R.duration / 1000))); line.setAttribute('aria-valuenow', String(Math.round(t / 1000))); line.setAttribute('aria-valuetext', mmss(t));
 }
 let scrub = false;
-const near = (x) => moments().map((m) => ({ m, d: Math.abs(PAD + (m.t / Math.max(1, R.duration)) * (line.clientWidth - PAD * 2) - x) })).filter((a) => a.d < 6).sort((a, b) => a.d - b.d).map((a) => a.m)[0];
+const near = (x, y) => (auto.on && y > 33 ? theirs() : auto.on && y < 21 ? marks : moments()).map((m) => ({ m, d: Math.abs(PAD + (m.t / Math.max(1, R.duration)) * (line.clientWidth - PAD * 2) - x) })).filter((a) => a.d < 6).sort((a, b) => a.d - b.d).map((a) => a.m)[0];
 line.addEventListener('pointerdown', (e) => {
   if (!R || e.button !== 0) return;
-  const m = e.offsetY < 21 && near(e.offsetX);
+  const m = (e.offsetY < 21 || auto.on && e.offsetY > 33) && near(e.offsetX, e.offsetY);
   if (m) { goMoment(m); return; }
   scrub = playing ? 'play' : 'stay'; if (playing) setPlaying(false); line.setPointerCapture(e.pointerId); seek(atX(e.offsetX));
 });
 line.addEventListener('pointermove', (e) => {
   if (!R) return;
   if (scrub) seek(atX(e.offsetX));
-  const m = near(e.offsetX), tip = $('tip'), r = line.getBoundingClientRect();
+  const m = near(e.offsetX, e.offsetY), tip = $('tip'), r = line.getBoundingClientRect();
   tip.hidden = false; put(tip, mmss(m ? m.t : atX(e.offsetX)) + (m ? ' · ' + m.text : ''));
   tip.style.left = clamp(e.clientX, 60, innerWidth - 60) + 'px'; tip.style.top = r.top - 4 + 'px';
 });
@@ -204,6 +243,7 @@ async function open() {
     if (!r || r.error) { put(load, (r && r.error) || 'This replay can\'t be opened.'); return; }
     const x = ReplayEngine.build(ReplayEngine.parse(r.data));
     if (!x.me || !x.players.length) { put(load, 'This replay has nothing in it. The match ended before anything was recorded.'); return; }
+    const x0 = r.auto || {}; auto = { on: !!x0.on, hide: new Set(String(x0.hide || '').split(',').filter((k) => TYPE.has(k))) }; all = null;
     info = r.replay; marks = r.replay.marks.map((m) => ({ ...m })); colors = r.colors;
     if (r.theme && r.theme.on && /^#[0-9a-f]{6}$/i.test(r.theme.accent || '')) document.documentElement.style.setProperty('--accent', r.theme.accent);
     R = x; D = ReplayDraw(map, R, sets, wake);

@@ -144,7 +144,7 @@
             const o = { sid, x: d[p + 1], y: d[p + 2], dir: d[p + 3], scale: d[p + 4], type: d[p + 5], id: d[p + 6], owner: d[p + 7], from: t, to: Infinity };
             obj.set(sid, o); objects.push(o);
           }
-        } else if (op === OP.OBJDEL) closeObj(d[p], t);
+        } else if (op === OP.OBJDEL) { const o = obj.get(d[p]); if (o) o.broken = true; closeObj(d[p], t); }
         else if (op === OP.OBJOWNER) { for (const [sid, o] of obj) if (o.owner === d[p]) closeObj(sid, t); }
         else if (op === OP.TEXT) texts.push({ t, x: d[p], y: d[p + 1], v: d[p + 2] });
         else if (op === OP.KILLS) kills.push({ t, n: d[p] });
@@ -247,7 +247,7 @@
       if (u.look) for (const o of spikes) if (o.from <= t && o.to >= t - 60) { const d = Math.hypot(v.x - o.x, v.y - o.y) - o.scale - size; if (d < 30) offer(bySid(o.owner, t), 1 + Math.max(0, d) / 50); }
       if (!best) return;
       if (!dealt.has(best)) dealt.set(best, []);
-      dealt.get(best).push({ t, x: v.x, y: v.y, v: amount });
+      dealt.get(best).push({ t, x: v.x, y: v.y, v: amount, to: u });
     }
     // was off screen in between: their health may have changed unseen
     const watched = (u, a, b) => u.track.seenAt(a) && last(u.track.seen, a) === last(u.track.seen, b);
@@ -333,6 +333,6 @@
     out.set(new Uint8Array(floats.buffer, floats.byteOffset, floats.byteLength), 8 + j.length + pad);
     return out;
   }
-  const api = { OP, LEN, EACH, complete, build, parse, pack, last, numbers, pushAt, aimAt, Track, Steps };
+  const api = { OP, LEN, EACH, complete, build, parse, pack, last, numbers, hitsOf, REACH, pushAt, aimAt, Track, Steps };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ReplayEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
