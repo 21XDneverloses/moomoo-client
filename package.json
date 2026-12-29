@@ -3,9 +3,133 @@
   "version": "1.0.70",
   "description": "Desktop client for moomoo.io with uncapped FPS that does not freeze",
   "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "test": "node test/run-all.js"
+  },
   "author": "",
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
   "productName": "MooMoo Client",
   "private": true,
+  "build": {
+    "appId": "local.moomoo.client",
+    "productName": "MooMoo Client",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.games",
+      "identity": null,
+      "artifactName": "MooMoo-Client-${version}-${arch}-mac.${ext}"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false,
+      "artifactName": "MooMoo-Client-${version}-win.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "artifactName": "MooMoo-Client-Setup-${version}.${ext}",
+      "include": "build/installer.nsh",
+      "deleteAppDataOnUninstall": false,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "allowElevation": false,
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "shortcutName": "MooMoo Client"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ]
+    },
+    "directories": {
+      "output": "dist"
+    },
+    "protocols": [
+      {
+        "name": "MooMoo Client",
+        "schemes": [
+          "moomooclient"
+        ]
+      }
+    ],
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://github.com/21XDneverloses/moomoo-client-releases/releases/latest/download"
+      }
+    ],
+    "dmg": {
+      "artifactName": "MooMoo-Client-${version}-${arch}.${ext}",
+      "background": "build/background.png",
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "contents": [
+        {
+          "x": 135,
+          "y": 195
+        },
+        {
+          "x": 405,
+          "y": 195,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "MooMoo-Client-${version}-portable.${ext}"
+    }
+  },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
     "electron-updater": "^6.8.11",
