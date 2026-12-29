@@ -240,9 +240,14 @@ module.exports = function replayRecord(initial) {
   window.addEventListener('wheel', (e) => { if (R && e.deltaY) { room(ROOM); head(OP.WHEEL, since()); buf[n++] = e.deltaY < 0 ? -1 : 1; } }, pas);
   window.addEventListener('mousemove', (e) => {          // 30 places a second at most
     if (!R) return;
-    const now = performance.now(); if (now - mouseAt < 33) return; mouseAt = now;
-    room(ROOM); head(OP.MOUSE, Math.round(now - R.t0)); buf[n++] = e.clientX; buf[n++] = e.clientY;
+    const now = performance.now(); mouseX = e.clientX; mouseY = e.clientY;
+    if (now - mouseAt >= 33) moved(); else if (!mouseLater) mouseLater = setTimeout(moved, 33 - (now - mouseAt));      // (where it stops counts too)
   }, pas);
+  let mouseX = 0, mouseY = 0, mouseLater = 0;
+  function moved() {
+    clearTimeout(mouseLater); mouseLater = 0; if (!R) return;
+    mouseAt = performance.now(); room(ROOM); head(OP.MOUSE, Math.round(mouseAt - R.t0)); buf[n++] = mouseX; buf[n++] = mouseY;
+  }
   window.addEventListener('resize', () => { if (R) putView(since()); });
 
   const KEY = Symbol.for('mmc.replayTap');

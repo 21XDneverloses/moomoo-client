@@ -11,7 +11,7 @@
 (function () {
   const { OP, LEN, EACH, parse, build, last } = ReplayEngine;
   const canvas = document.getElementById('gameCanvas');
-  let R = null, draw = null, list = [], strings = [], at = 0, time = -1, base = 1e6, cfg = {}, mouse = null, held = new Set(), started = false, dirty = () => {};
+  let R = null, draw = null, list = [], strings = [], at = 0, time = -1, base = 1e6, cfg = {}, mouse = null, moves = null, held = new Set(), started = false, dirty = () => {};
   const G = () => window[Symbol.for('mmc.gameData')];
   const feed = (kind, ...args) => window[Symbol.for('mmc.gameFeed')](kind, args);
   const S = (i) => (i >= 0 && strings[i] != null ? strings[i] : null);
@@ -148,7 +148,7 @@
     g.sample(e, stageClock.now);
     return { x: e.x, y: e.y, d: animal || !u.me || !mouse ? u.track.facing(time) : aim() };
   }
-  const aim = () => Math.atan2(mouse.y - view.h / 2, mouse.x - view.w / 2);
+  const aim = () => ReplayEngine.aimAt(moves, R.me, view, time);
 
   let shown = -1;
   function frame(t) {
@@ -217,6 +217,7 @@
   // turned by chance, and the water's edge moves: a small spot there
   // is filled from the recording around it instead (fill.js).
   function unsure([x, y, w, h]) {
+    const right = Math.min(innerWidth, x + w), low = Math.min(innerHeight, y + h); x = Math.max(0, x); y = Math.max(0, y); w = right - x; h = low - y; if (w <= 0 || h <= 0) return false;      // (what can't be seen doesn't matter)
     const c = G().camera, k = G().viewport.scale, x0 = (x - innerWidth / 2) / k + c.x, y0 = (y - innerHeight / 2) / k + c.y, x1 = x0 + w / k, y1 = y0 + h / k;
     const near = (a, b, r) => Math.hypot(a - Math.max(x0, Math.min(x1, a)), b - Math.max(y0, Math.min(y1, b))) < r;
     if (h / k > 48) return false;
@@ -231,30 +232,35 @@
   const turnOf = (o) => { const x = turns.get(o); return x === undefined ? null : x; };
   let widths = [], flow = null;      // how wide the river was, and where in its wave the clip starts
   const view2 = new OffscreenCanvas(2, 2), vg = view2.getContext('2d', { willReadFrequently: true });
-  function learn(t, pic) {
+  function pixels(pic) {      // (a step of its own: reading a picture back takes a while, and the editor stays quick)
+    const W = innerWidth, H = innerHeight; if (view2.width !== W || view2.height !== H) { view2.width = W; view2.height = H; }
+    vg.drawImage(pic, 0, 0, W, H); return { W, H, d: vg.getImageData(0, 0, W, H).data };
+  }
+  function learn(t, seenAt) {
     if (!tools || !tools.single) return true;
     const g = G(), k = g.viewport.scale, W = innerWidth, H = innerHeight, keep = shown;
     frame(t);
     const cam = { ...g.camera }, near = R.objects.filter((o) => free(o) && o.from <= time && o.to > time && Math.abs(o.x - cam.x) * k < W / 2 + o.scale * k * 0.5 && Math.abs(o.y - cam.y) * k < H / 2 + o.scale * k * 0.5);
     const done = () => { if (keep >= 0) frame(keep); };
     if (near.some((o) => { if (drawnAlone.has(o)) return false; const z = Math.ceil(o.scale * 2.6 * k), each = (tools.starred(o) ? [5, 7] : [0]).map((n) => [n, tools.single(o, time, z, k, cfg, n)]); if (each.some((x) => !x[1])) return true; drawnAlone.set(o, each.map(([n, d]) => [n, ClipTurns.rings(d, z, z, z / 2, z / 2, o.scale * 1.08 * k)])); return false; })) { done(); return false; }      // (a picture is still loading)
-    if (view2.width !== W || view2.height !== H) { view2.width = W; view2.height = H; }
-    vg.drawImage(pic, 0, 0, W, H); const d = vg.getImageData(0, 0, W, H).data;
+    const d = seenAt.d; if (seenAt.W !== W || seenAt.H !== H) { done(); return false; }      // (the window changed: look again)
     const all = [...seen(g.players), ...seen(g.animals)], off = [...hudPlaces(), ...all.flatMap((e) => [nameOf(e), barOf(e), box(e.x - e.scale - 20, e.y - e.scale - 20, 2 * e.scale + 40, 2 * e.scale + 40)])];
     for (const side of [-1, 1]) {
       const row = (w) => (7200 + side * w / 2 - cam.y) * k + H / 2, a = Math.round(Math.min(row(716), row(806))), b = Math.round(Math.max(row(716), row(806))); if (a < 0 || b > H) continue;
       const got = []; for (let x = 8; x < W; x += 16) if (!off.some((q) => x >= q[0] && x < q[0] + q[2] && q[1] < b && a < q[1] + q[3])) { const y = ClipTurns.edge(d, W, x, a, b); if (y >= 0) got.push(y); }
       if (got.length > 12) { got.sort((p, q) => p - q); widths.push([time, Math.abs((got[got.length >> 1] - H / 2) / k + cam.y - 7200) * 2]); }
     }
+    let still = 0;
     for (const o of near) {
+      const enough = turns.has(o) && Object.values(sums.get(o) || {}).some((q) => q.seen > 6000); if (enough && (o.id >= 0 || still > 1)) continue;      // (seen well a few times)
       const by0 = ReplayEngine.pushAt(R, o, time), x = (o.x + by0[0] - cam.x) * k + W / 2, y = (o.y + by0[1] - cam.y) * k + H / 2, r = o.scale * 1.08 * k, mine = off.filter((q) => q[0] < x + r && x - r < q[0] + q[2] && q[1] < y + r && y - r < q[1] + q[3]);
       const above = o.id < 0 ? [] : near.filter((q) => q.id < 0 && q.type === 0).map((q) => [(q.x - cam.x) * k + W / 2, (q.y - cam.y) * k + H / 2, q.scale * k]).filter((q) => Math.hypot(q[0] - x, q[1] - y) < q[2] + r);
       const clear = (a, b) => !mine.some((q) => a >= q[0] && b >= q[1] && a < q[0] + q[2] && b < q[1] + q[3]) && !above.some((q) => Math.hypot(a - q[0], b - q[1]) < q[2]), seenNow = ClipTurns.rings(d, W, H, x, y, r, clear);
       const s = sums.get(o) || {}, by = tools.turns(o) ? (o.dir + tools.spin(o, cfg) * time) * 180 / Math.PI : 0;
-      for (const [n, q] of drawnAlone.get(o)) s[n] = ClipTurns.add(s[n], ClipTurns.compare(q, seenNow, undefined, by)); sums.set(o, s);
+      if (!enough) for (const [n, q] of drawnAlone.get(o)) s[n] = ClipTurns.add(s[n], ClipTurns.compare(q, seenNow, undefined, by)); sums.set(o, s);
       // While the camera moves, the place of something that stands still tells how far the video is behind the data.
-      const known = o.id < 0 && turns.has(o) && drawnAlone.get(o).find((q) => q[0] === (points.get(o) || 0));
-      if (known) LAGS.forEach((ms, i) => { const c = camera(Math.max(0, t + ms)), a = (o.x + by0[0] - c.x) * k + W / 2, b = (o.y + by0[1] - c.y) * k + H / 2; lags[i] += ClipTurns.at(known[1], ClipTurns.rings(d, W, H, a, b, r, clear), turns.get(o) * 180 / Math.PI); });
+      const known = o.id < 0 && still < 2 && turns.has(o) && drawnAlone.get(o).find((q) => q[0] === (points.get(o) || 0));
+      if (known) still++; if (known) LAGS.forEach((ms, i) => { const c = camera(Math.max(0, t + ms)), a = (o.x + by0[0] - c.x) * k + W / 2, b = (o.y + by0[1] - c.y) * k + H / 2; lags[i] += ClipTurns.at(known[1], ClipTurns.rings(d, W, H, a, b, r, clear), turns.get(o) * 180 / Math.PI); });
     }
     flow = ClipTurns.wave(widths);
     { let b = 0; for (let i = 1; i < lags.length; i++) if (lags[i] < lags[b]) b = i;
@@ -271,15 +277,32 @@
   const both = document.createElement('canvas'), bg = both.getContext('2d');
   const thin = document.createElement('canvas'), tg = thin.getContext('2d');
   let holes = null, exact = false;       // exact: for the export, as bytes; the preview gets them without a trip off the graphics card
+  const meet = (a, b) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
   function overlay() {
     const g = G(), was = over.gone, has = (id) => was.includes(id), c = canvas.getContext('2d'), redo = [], fill = [], labels = [], r = window.devicePixelRatio || 1;
-    const people = seen(g.players), all = [...people, ...seen(g.animals)], sort = (q) => { labels.push(q); (unsure(q) ? fill : redo).push(q); };
+    const people = seen(g.players), all = [...people, ...seen(g.animals)], sort = (q) => {
+      labels.push(q); if (!unsure(q)) { redo.push(q); return; }
+      // only the part of it where something isn't known is filled
+      const n = Math.max(1, Math.round(q[2] / 26)); let was = null;
+      for (let i = 0; i < n; i++) { const a = q[0] + Math.round(q[2] * i / n), b = q[0] + Math.round(q[2] * (i + 1) / n), part = [a, q[1], b - a, q[3]], to = unsure(part) ? fill : redo; if (was === to) to[to.length - 1][2] = b - to[to.length - 1][0]; else to.push(part); was = to; }
+    };
     for (const id of was) for (const q of cards[id] || []) sort(q);
     if (has('bars')) for (const e of all) { sort(barOf(e)); if (over.kept.reloadDots && e.isPlayer && (e === g.self || (window.__mmcReloadOwn() && cfg.reloadWho !== 'self'))) sort(reloadOf(e)); }      // (they touch)
     else if (has('hp') && !own().up) for (const e of all) fill.push(box(e.x - 27, e.y + e.scale + 33, 54, 23));
     else if (has('hp')) for (const e of all) sort(barOf(e));
     if (has('dots')) for (const e of people) if (e === g.self || cfg.reloadWho !== 'self') sort(reloadOf(e));
     if (has('names')) for (const e of all) sort(nameOf(e));
+    // a health number that one of them touches: all of it, so it isn't half old and half new
+    const touched = [...redo]; if (over.bars && over.label) for (const e of all) { const q = box(e.x - 27, e.y + e.scale + 33, 54, 23); if (e.health > 0 && touched.some((b) => meet(q, b)) && !unsure(q)) { redo.push(q); labels.push(q); } }
+    // a swinging weapon that one of them touches: all of it, so it has no notch (but not over what else is written there)
+    if (touched.length && tools.swinging) {
+      const text = over.names ? all.map((e) => nameOf(e, true)) : [], me = g.self; if (me) text.push(box(me.x - 58, me.y + me.scale + 33, 116, 58));
+      for (const q of R.players) {
+        if (q.me || !q.track.seenAt(time) || !(q.hp.at(time) > 0)) continue; const pos = place(q, false); if (!pos) continue;
+        const cam = g.camera, l = tools.swinging(q, pos, time, { x: cam.x, y: cam.y, scale: g.viewport.scale, w: innerWidth, h: innerHeight });
+        if (l.some((a) => touched.some((b) => meet(a, b)))) for (const a of l) if (!unsure(a) && !text.some((b) => meet(a, b))) { redo.push(a); labels.push(a); }
+      }
+    }
     const lines = was.some((id) => LINES[id]), mine = was.flatMap((id) => cards[id] || []), hud = hudPlaces().filter((q) => !mine.some((m) => m[0] < q[0] + q[2] && q[0] < m[0] + m[2] && m[1] < q[1] + q[3] && q[1] < m[1] + m[3])), W = innerWidth, H = innerHeight, w = Math.round(W * r), h = Math.round(H * r), hw = Math.round(W / 2), hh = Math.round(H / 2);
     for (const [x, a, b] of [[mask, w, h], [small, hw, hh], [solid, hw, hh], [thin, hw, hh], [both, hw, hh]]) if (x.width !== a || x.height !== b) { x.width = a; x.height = b; }
     sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(0, 0, hw, hh); sg.fillStyle = '#fff'; holes = null;
@@ -393,6 +416,7 @@
     see(null);
     draw = ReplayDraw(canvas, R, x.sets, () => dirty(), true);
     tools = draw; if (typeof draw !== 'function') draw = draw.draw;
+    moves = { t: [], x: [], y: [] }; for (const e of list) if (e.op === OP.MOUSE) { moves.t.push(e.t); moves.x.push(e.d[e.p]); moves.y.push(e.d[e.p + 1]); }
     late = Number(x.turns && x.turns.late) || 0; lags = LAGS.map(() => 0); widths = []; flow = x.turns && Number.isFinite(x.turns.flow) ? x.turns.flow : null; const told = ((x.turns && x.turns.things) || []).filter(([i]) => R.objects[i]); turns = new Map(told.map(([i, v]) => [R.objects[i], v])); points = new Map(told.filter((q) => q[2]).map(([i, , n]) => [R.objects[i], n])); R.pointsOf = (o) => points.get(o); R.water = (t) => ClipTurns.waveAt(t, flow == null ? 1500 : flow); sums = new Map(); drawnAlone = new Map(); R.turnOf = turnOf;
     exact = !!x.exact;
     prepare(Number.isFinite(x.from) ? x.from : 0, Number.isFinite(x.to) ? x.to : R.duration);
@@ -413,7 +437,7 @@
       const m = e.data;
       if (m.load) window.parent.postMessage({ stage: 'loaded', ...load(m.load) }, '*');
       if (m.px > 0 && m.px !== ratio) { ratio = m.px; if (time >= 0) again(); }
-      if (m.learn) { let ok = true; try { ok = learn(m.learn.t, m.learn.pic); } finally { m.learn.pic.close(); } window.parent.postMessage({ stage: 'learned', n: m.learn.n, ok, turns: learned() }, '*'); }
+      if (m.learn) { const q = m.learn, now = R, say = (ok) => window.parent.postMessage({ stage: 'learned', n: q.n, ok, turns: learned() }, '*'); let d = null; try { d = pixels(q.pic); } finally { q.pic.close(); } new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }).then(() => { let ok = true; try { if (R === now) ok = learn(q.t, d); } finally { say(ok); } }); }
       if (m.mods) { mods(m.mods, m.over); if (time >= 0) again(); }
       if (Number.isFinite(m.t)) { frame(m.t); window.parent.postMessage({ stage: 'drawn', n: m.n, t: m.t, holes: over ? holes : null }, '*', holes && over ? [holes.map || holes.data.buffer] : []); holes = null; }
     });

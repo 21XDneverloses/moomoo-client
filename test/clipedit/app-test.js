@@ -97,6 +97,17 @@ async function main() {
   r = await v(`ce.save(edit)`); ok(r && r.ok, 'the redrawn clip is saved: ' + JSON.stringify(r));
   const e2 = index().filter((x) => /edited/.test(x.title)).pop();
   if (e2 && e2 !== e1) { const f = path.join(dir, e2.file), p = probe(f); ok(Math.abs(+p.format.duration - 4) < 0.05 && p.packets.length === 240, `${p.packets.length} frames, ${(+p.format.duration).toFixed(2)} s at 60 a second`); const a = still(f, 1, 'redrawn-1s'), b = still(f, 3, 'redrawn-3s'); ok(differ(a, b) > 0.002, 'the picture moves'); }
+  // ---- another clip in the same window: nothing of the last one stays ----
+  const open = (id) => js(L, `[...document.querySelector('.kc-tile[data-id="${id}"]').querySelectorAll('.kc-acts button')].find((b) => b.textContent === 'Edit').click()`), at = (id) => until(() => v(`info && info.id === '${id}' && $('load').hidden && video.readyState >= 2`), 10000);
+  ok(await until(() => v(`!!scan`), 5000) && await v(`scan.then(() => !!turns)`), 'the clip was looked through once');
+  if (e1 && await until(() => js(L, `!!document.querySelector('.kc-tile[data-id="${e1.id}"]')`), 6000)) {
+    await v(`turns = { late: 7, flow: null, things: [[99999, 1, 5]] }; window.wasScan = scan; 1`); await open(e1.id); ok(await at(e1.id), 'a second clip opens in the same window');
+    ok(await v(`turns === null && scan === null && heard === null && enough === null`), 'without what was read from the first');
+    await open(c.id); await at(c.id); await v(`edit.redraw = true; edit.mods = { ...was, dmg: false }; paint(); 1`); await until(() => v(`!!scan`), 15000); await open(e1.id); await at(e1.id); await sleep(1500);
+    ok(await v(`turns === null && scan === null`), 'a scan that was still running stops');
+    await open(c.id); await at(c.id); await v(`edit.redraw = true; edit.mods = { ...was, dmg: false }; paint(); 1`); await until(() => v(`!!scan`), 15000); ok(await v(`scan !== wasScan && scan.then(() => !!turns && !turns.things.some((q) => q[0] === 99999))`), 'the first one again: looked through anew');
+    await v(`edit.mods = { ...was, xp: true, dmg: false }; edit.pieces[0].to = 4000; sendMods(); paint(); 1`); await sleep(300);
+  }
   // ---- cancel; moving and deleting the clip ----
   setTimeout(() => v(`ce.cancel(); 1`), 2500); r = await v(`ce.save(edit)`); ok(r && r.cancelled && !fs.readdirSync(dir).some((f) => /^edit-/.test(f)), 'cancel leaves nothing behind');
   W.setContentSize(900, 600); await sleep(400); await shot(W, 'editor-small'); ok(await v(`document.querySelector('.ctl').scrollWidth <= document.querySelector('.ctl').clientWidth`), 'the controls fit the smallest window');

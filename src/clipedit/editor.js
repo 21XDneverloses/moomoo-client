@@ -121,7 +121,7 @@ window.addEventListener('message', (e) => {
   if (e.source !== stage.contentWindow || !e.data) return;
   if (e.data.stage === 'ready') { stageState = 'ready'; stage.contentWindow.postMessage({ load: { ...stageData, over: forStage().over, cfg: { ...stageData.cfg, ...forStage().mods } } }, '*'); }
   else if (e.data.stage === 'drawn') { asked = 0; if (edit) mend(staged() && !drawn() ? e.data.holes : null); if (wish >= 0 && edit && staged()) ask(wish); }
-  else if (e.data.stage === 'learned') { if (heard) heard(e.data); heard = null; }
+  else if (e.data.stage === 'learned') { if (heard && e.data.n === opening) { heard(e.data); heard = null; } }
   else if (e.data.stage === 'loaded') { asked = 0; wish = -1; stageState = 'loaded'; paint(); learn(); }
 });
 // ---- how trees and spinning things are turned: read from the clip (stage.js 'learn') ----
@@ -130,20 +130,25 @@ let turns = null, scan = null, heard = null;
 const moments = (len, at) => { const step = Math.max(400, len / 60), all = []; for (let t = 20; t < len - 20; t += step) all.push(t); return all.sort((a, b) => Math.abs(a - at) - Math.abs(b - at)); };
 function learn() {
   if (scan || !info.match || stageState !== 'loaded') return scan;
+  const n = opening, old = () => n !== opening;      // (another clip was opened meanwhile)
   return scan = (async () => {
     const v = document.createElement('video'), rest = (ms) => new Promise((r) => setTimeout(r, ms)); v.muted = true; v.crossOrigin = 'anonymous'; v.preload = 'auto'; v.src = video.src;
     try {
       await new Promise((r, j) => { v.onloadeddata = r; v.onerror = () => j(new Error('the clip can\'t be read twice')); });
       for (const ms of moments(info.durMs, ED.locate(edit, T).src)) for (let tries = 0; tries < 20; tries++) {
-        while (playing) await rest(100);
+        while (playing && !old()) await rest(100);
+        if (old()) return;
         await new Promise((r) => { v.onseeked = r; v.currentTime = ms / 1000; });
+        if (old()) return;
         const f = new VideoFrame(v, { timestamp: 0 }), pic = await createImageBitmap(f, { resizeWidth: info.view.w, resizeHeight: info.view.h }); f.close();
-        const got = await new Promise((r) => { heard = r; stage.contentWindow.postMessage({ learn: { t: matchMs(ms), pic } }, '*', [pic]); });
+        if (old()) { pic.close(); return; }
+        const got = await new Promise((r) => { heard = r; stage.contentWindow.postMessage({ learn: { t: matchMs(ms), pic, n } }, '*', [pic]); });
+        if (old()) return;
         if (got.ok) { turns = got.turns; break; }
         await rest(150);
       }
       if (!playing) show();
-    } catch (e) { console.error('turns: ' + e.message); } finally { v.removeAttribute('src'); v.load(); }
+    } catch (e) { if (!old()) console.error('turns: ' + e.message); } finally { v.removeAttribute('src'); v.load(); }
   })();
 }
 function useStage() { if (edit.redraw && !stageState && stageData) { stageState = 'opening'; stage.src = 'stage.html'; } }
@@ -257,7 +262,7 @@ document.addEventListener('keydown', (e) => {
 let saving = false, enough = null;
 $('save').onclick = async () => {
   stop(); saving = true; $('over').hidden = false; $('oText').textContent = 'Saving your clip…'; $('oBar').hidden = false; $('oBar').firstChild.style.width = '0'; $('oShow').hidden = true; $('oClose').textContent = 'Cancel'; $('oClose').focus();
-  if (scan && staged()) { await Promise.race([scan, new Promise((r) => { enough = r; })]); enough = null; if (!saving) { $('over').hidden = true; return; } }      // (so the saved picture knows what the preview knows)
+  if (scan && staged()) { await Promise.race([scan, new Promise((r) => { enough = r; setTimeout(r, 30000); })]); enough = null; if (!saving) { $('over').hidden = true; return; } }      // (so the saved picture knows what the preview knows)
   const r = await ce.save({ ...edit, turns }); saving = false; $('oBar').hidden = true; $('oClose').textContent = 'Close';
   if (r && r.cancelled) { $('over').hidden = true; return; }
   if (!r || r.error) { $('oText').textContent = (r && r.error) || 'That didn\'t work.'; return; }
@@ -268,7 +273,7 @@ $('oShow').onclick = () => ce.show();
 ce.onProgress((p) => { if (saving) { $('oBar').firstChild.style.width = p * 100 + '%'; $('oText').textContent = `Saving your clip… ${Math.round(p * 100)}%`; } });
 
 async function open() {
-  const n = ++opening; stop(); edit = info = stageData = null; stageState = ''; stage.removeAttribute('src'); past = []; future = []; T = sel = 0; txt = -1; $('load').hidden = false; $('load').textContent = 'Opening the clip…'; $('over').hidden = true;
+  const n = ++opening; stop(); if (heard) heard({}); if (enough) { saving = false; enough(); } scan = turns = heard = enough = null; edit = info = stageData = null; stageState = ''; stage.removeAttribute('src'); past = []; future = []; T = sel = 0; txt = -1; $('load').hidden = false; $('load').textContent = 'Opening the clip…'; $('over').hidden = true;
   const r = await ce.load(); if (n !== opening) return;
   if (!r || r.error) { $('load').textContent = (r && r.error) || 'This clip can\'t be opened.'; return; }
   if (r.theme && r.theme.on && /^#[0-9a-f]{6}$/i.test(r.theme.accent || '')) document.documentElement.style.setProperty('--accent', r.theme.accent);

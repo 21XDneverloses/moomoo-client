@@ -112,11 +112,30 @@
     function swing(q, t) {
       const i = E.last(q.hits.t, t);
       if (i < 0) return 0;
-      const ms = (WEAPONS[q.hits.weapon[i]] || [])[6] || 0, f = (t - q.hits.t[i]) / ms;
+      const ms = (WEAPONS[q.hits.weapon[i]] || [])[6] || 0, f = (t - q.hits.t[i]) / ms, go = f + 3.5 / ms;      // (it starts with a whole frame, so half of one ahead, and loses that where it turns back)
       if (!(f < 1)) return 0;
       const far = q.hits.hit[i] ? -Math.PI / 2 : -Math.PI;
-      return f < 0.25 ? far * f * 4 : far * (1 - (f - 0.25) / 0.75);
+      return go < 0.25 ? far * go * 4 : far * Math.min(1, 1 - (f - 0.25) / 0.75);
     }
+    // Where someone's weapon is while it swings, as small places along it on the screen: [[x, y, w, h]].
+    // (which frame a swing began on isn't known, so it can be a few degrees off: the clip editor redraws all of it then)
+    const shapes = new Map(), CELL = 12;
+    function shape(im) {      // the parts of a picture that have something in them: [[x, y]], from 0 to 1
+      if (!shapes.has(im)) {
+        const c = new OffscreenCanvas(CELL, CELL), x = c.getContext('2d', { willReadFrequently: true }), l = []; x.drawImage(im, 0, 0, CELL, CELL);
+        const d = x.getImageData(0, 0, CELL, CELL).data; for (let i = 0; i < CELL * CELL; i++) if (d[i * 4 + 3] > 8) l.push([(i % CELL + 0.5) / CELL, (Math.floor(i / CELL) + 0.5) / CELL]);
+        shapes.set(im, l);
+      }
+      return shapes.get(im);
+    }
+    function swinging(q, pos, t) {
+      const L = q.look.at(t), w = WEAPONS[L.weapon], i = E.last(q.hits.t, t); if (!w || L.build >= 0 || i < 0 || t - q.hits.t[i] > ((WEAPONS[q.hits.weapon[i]] || [])[6] || 0)) return [];
+      const im = weapon(L, w); if (!im) return [];
+      // (on its way out it is the fastest: there where it is a frame earlier and later too)
+      const z = Math.max(w[2], w[3]) / CELL / 2 + 14, first = t - q.hits.t[i] < w[6] * 0.3 + 8;
+      return (first ? [-9, 0, 9] : [0]).flatMap((late) => { const a = pos.d + swing(q, t + late), c = Math.cos(a), n = Math.sin(a); return shape(im).map(([u, v]) => { const x = q.scale + w[4] + (u - 0.5) * w[2], y = w[5] + (v - 0.5) * w[3]; return [X(pos.x + x * c - y * n) - z * k, Y(pos.y + x * n + y * c) - z * k, 2 * z * k, 2 * z * k]; }); });
+    }
+    const weapon = (L, w) => pic('weapons/' + w[0] + (TIER[L.tier] || '') + '.png', L.tier > 0 ? 'weapons/' + w[0] + '.png' : null);
     function drawPlayer(q, pos, t) {
       const L = q.look.at(t), s = q.scale, w = WEAPONS[L.weapon], hold = L.build >= 0;
       g.save(); g.translate(X(pos.x), Y(pos.y)); g.scale(k, k);
@@ -124,7 +143,7 @@
       g.rotate(pos.d + swing(q, t));
       const acc = L.acc > 0 && pic('accessories/access_' + L.acc + '.png');
       if (acc) g.drawImage(acc, -20 - 48, -48, 96, 96);
-      const tool = () => { const im = pic('weapons/' + w[0] + (TIER[L.tier] || '') + '.png', L.tier > 0 ? 'weapons/' + w[0] + '.png' : null); if (im) g.drawImage(im, s + w[4] - w[2] / 2, w[5] - w[3] / 2, w[2], w[3]); };
+      const tool = () => { const im = weapon(L, w); if (im) g.drawImage(im, s + w[4] - w[2] / 2, w[5] - w[3] / 2, w[2], w[3]); };
       if (!hold && w && !w[7]) tool();
       const skin = SKINS[q.skin] || SKINS[0], a = Math.PI / 4;
       circle(Math.cos(a) * s, Math.sin(a) * s, 14, skin, 5.5); circle(Math.cos(a) * s, -Math.sin(a) * s, 14, skin, 5.5);
@@ -194,7 +213,9 @@
       only = o.spots || null;
       if (!o.spots) { scene(t, o); return; }
       g.clearRect(0, 0, W, H); if (!o.spots.length) return;
-      g.save(); g.beginPath(); for (const s of o.spots) g.rect(s[0], s[1], s[2], s[3]); g.clip(); scene(t, o); g.restore();
+      // (on whole pixels: a half covered one would get too little of the night)
+      const px = g.getTransform().a, on = (v) => Math.round(v * px) / px;
+      g.save(); g.beginPath(); for (const s of o.spots) { const a = on(s[0]), b = on(s[1]); g.rect(a, b, on(s[0] + s[2]) - a, on(s[1] + s[3]) - b); } g.clip(); scene(t, o); g.restore();
     }
     function scene(t, o) {
       ground();
@@ -280,7 +301,7 @@
       try { ground(); drawObject(o, t); g.fillStyle = 'rgba(0,0,70,.35)'; g.fillRect(0, 0, W, H); return pic.waiting() ? null : g.getImageData(0, 0, size, size).data; } finally { [g, W, H, k, cx, cy, only, look] = was; alone = false; points = 0; }
     }
     const times = new Map(), last = (list, t) => { let ts = times.get(list); if (!ts) times.set(list, ts = list.map((x) => x.t)); return E.last(ts, t); };
-    return { draw, single, spin: (o, colors) => { const was = look; look = colors || {}; const v = spin(o); look = was; return v; }, turns: (o) => !!SPIN[o.id],
+    return { draw, single, swinging: (q, pos, t, o) => { W = o.w; H = o.h; k = o.scale; cx = o.x; cy = o.y; return swinging(q, pos, t); }, spin: (o, colors) => { const was = look; look = colors || {}; const v = spin(o); look = was; return v; }, turns: (o) => !!SPIN[o.id],
       // a tree the game draws itself has 5 or 7 points: the first one of its size to be drawn decides for all
       starred: (o) => o.id < 0 && o.type === 0 && !packed(['tree', 'tree_snow', 'tree_desert'][biome(o.y)]) && !packed('tree'), toWorld: (x, y) => ({ x: (x - W / 2) / k + cx, y: (y - H / 2) / k + cy }),
       // the player under the pointer

@@ -294,6 +294,18 @@
     for (let i = l.length - 1; i >= 0; i--) { const ago = t - l[i][0]; if (ago < 0) continue; if (ago > REST) break; const f = Math.pow(0.99, ago); out[0] += l[i][1] * f; out[1] += l[i][2] * f; }
     return out;
   }
+  // Where you aimed at t. The recording has the mouse 30 times a second, without the very end of a move:
+  // between two places it is in the middle, and when it rests the server's answer says where it stopped.
+  // moves: { t, x, y }, view: the size of the game's window
+  function aimAt(moves, me, view, t) {
+    const i = Math.max(0, last(moves.t, t)), a = moves.t[i], b = i + 1 < moves.t.length ? moves.t[i + 1] : Infinity;
+    const at = (x, y) => Math.atan2(y - view.h / 2, x - view.w / 2), f = (t - a) / (b - a);
+    if (!(t > a)) return at(moves.x[i], moves.y[i]);
+    if (b - a <= 100) return at(moves.x[i] + (moves.x[i + 1] - moves.x[i]) * f, moves.y[i] + (moves.y[i + 1] - moves.y[i]) * f);
+    const d = at(moves.x[i], moves.y[i]), then = a + 350;
+    if (b - a < 400 || !me || !me.track.seenAt(then)) return d;
+    return turn(d, me.track.d[last(me.track.t, then)], Math.min(1, (t - a) / 33));
+  }
   function pack(strings, floats) {
     const j = new TextEncoder().encode(JSON.stringify(strings)), pad = (4 - (j.length % 4)) % 4;
     const out = new Uint8Array(8 + j.length + pad + floats.length * 4), dv = new DataView(out.buffer);
@@ -301,6 +313,6 @@
     out.set(new Uint8Array(floats.buffer, floats.byteOffset, floats.byteLength), 8 + j.length + pad);
     return out;
   }
-  const api = { OP, LEN, EACH, build, parse, pack, last, numbers, pushAt, Track, Steps };
+  const api = { OP, LEN, EACH, build, parse, pack, last, numbers, pushAt, aimAt, Track, Steps };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ReplayEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
