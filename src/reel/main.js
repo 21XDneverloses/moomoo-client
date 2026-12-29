@@ -11,7 +11,7 @@ const LIBS = ['killclipper', 'saved'];
 module.exports = function setup(d) {
   const { app, ipcMain, BrowserWindow, session, dialog, shell, clipboard, cfg, log, lib, urlOf, base, inMatch, changedClips } = d;
   const root = path.join(app.getPath('userData'), 'reels'), file = path.join(root, 'reel.json'), songDir = path.join(root, 'songs');
-  let win = null, job = null, made = null, songs = null, quitting = false, song = null, pending = null, known = new Map(), checked = new Map(), writing = Promise.resolve();
+  let win = null, job = null, made = null, songs = null, quitting = false, song = null, known = new Map(), checked = new Map(), writing = Promise.resolve();
   const alive = (w) => !!(w && !w.isDestroyed()), tell = (what, x) => { if (alive(win)) win.webContents.send('reel', what, x); };
   const songUrl = (f) => `${base}reel/song/${f}`;
   const where = (id) => { for (const l of LIBS) { const c = lib.get(l, id); if (c) return { l, c }; } return null; };
@@ -19,8 +19,7 @@ module.exports = function setup(d) {
   function open() {
     if (!cfg().reelOn) return { error: 'Highlight reels are switched off.' };
     if (alive(win)) { win.show(); win.focus(); return { ok: true }; }
-    const ses = session.fromPartition('reel-songs'); ses.setUserAgent('MooMooClient');      // (in memory; the libraries learn nothing else about you)
-    songs = createSongs({ dir: songDir, log, test: process.env.MMC_SONG_TEST || '', fetch: (u, o) => ses.fetch(u, { ...o, credentials: 'omit' }) });
+    songs = createSongs({ dir: songDir });
     fs.promises.readdir(root).then((l) => { for (const f of l) if (!job && /^part-/.test(f)) fs.promises.rm(path.join(root, f), { force: true }).catch(() => {}); }, () => {});      // left by a crash
     const w = win = new BrowserWindow({ width: 1320, height: 860, minWidth: 980, minHeight: 640, title: 'Highlight Reel', backgroundColor: '#0d1013', show: false, autoHideMenuBar: true,
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, autoplayPolicy: 'no-user-gesture-required' } });
@@ -29,7 +28,7 @@ module.exports = function setup(d) {
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     w.webContents.on('page-title-updated', (e) => e.preventDefault());
     w.on('close', (e) => { if (job && !job.cancelled && !quitting) { e.preventDefault(); w.show(); tell('closing'); } });       // asks first
-    w.on('closed', () => { if (win !== w) return; win = null; if (job) job.cancel(); songs.stop(); const s = songs, keep = song && song.file; writing.then(() => { if (!alive(win) && !job) s.sweep(keep); }); known = new Map(); pending = null; });
+    w.on('closed', () => { if (win !== w) return; win = null; if (job) job.cancel(); const s = songs, keep = song && song.file; writing.then(() => { if (!alive(win) && !job) s.sweep(keep); }); known = new Map(); });
     w.once('ready-to-show', () => { if (!process.env.MMC_HIDDEN) w.show(); });
     w.loadFile(path.join(__dirname, 'reel.html')).catch((e) => log('reel: ' + e.message));
     return { ok: true };
@@ -74,7 +73,7 @@ module.exports = function setup(d) {
     if (job) return { error: 'The reel is already being saved.' };
     if (inMatch()) return { error: 'Leave your match first. Saving a reel uses the graphics card.' };
     const s = cleanSong(x && x.song), reel = P.clean(x && x.reel, known, s && s.beat);
-    if (!s || !fs.existsSync(path.join(songDir, s.file))) return { error: 'Pick a song first.' };
+    if (!s || !fs.existsSync(path.join(songDir, s.file))) return { error: 'Add a song first.' };
     if (!reel || !reel.shots.length) return { error: 'There are no clips in the reel.' };
     const files = {}; let w = null, listen = null, size = null;
     for (const q of reel.shots) { const at = where(q.clip); if (!at || !fs.existsSync(lib.fileOf(at.l, q.clip))) return { error: `The clip "${q.title}" is gone. Take it out of the reel and save again.` }; files[q.clip] = lib.fileOf(at.l, q.clip); const c = known.get(q.clip); if (!size || c.w * c.h > size.w * size.h) size = c; }
@@ -127,9 +126,6 @@ module.exports = function setup(d) {
       }
       if (action === 'clips') return await clips();
       if (action === 'keep') return keep(x);
-      if (action === 'search') return await songs.find(String(x || ''));
-      if (action === 'pick') { const s = await songs.get(String(x), (p, n) => tell('download', { p, n })); return { song: { ...s, url: songUrl(s.file) } }; }
-      if (action === 'stopPick') { songs.cancel(); return { ok: true }; }
       if (action === 'own') {
         const r = await dialog.showOpenDialog(win, { title: 'Add a song', properties: ['openFile'], filters: [{ name: 'Songs', extensions: ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'flac', 'webm', 'mp4'] }] });
         if (r.canceled || !r.filePaths[0]) return { cancelled: true }; const s = await songs.own(r.filePaths[0]); return { song: { ...s, url: songUrl(s.file) } };
@@ -149,11 +145,7 @@ module.exports = function setup(d) {
     open, win: () => win, busy: () => !!job,
     inMatch(v) { if (v) tell('match'); },               // the preview stops, the game needs the graphics card
     changed() { if (!cfg().reelOn && alive(win) && !job) win.close(); },
-    // mmcclip://<token>/reel/song/<file> (the reel's song) and /reel/listen/<result>
-    async serve(pathname, req) {
-      const m = /^\/reel\/(song|listen)\/([\w.-]+)$/.exec(pathname); if (!m || !songs) return null;
-      if (m[1] === 'song') return /^[\w-]+\.song$/.test(m[2]) ? { file: path.join(songDir, m[2]), type: 'application/octet-stream' } : null;
-      try { const r = await songs.listen(m[2], req.headers.get('range'), req.signal); if (!r) return null; const h = { 'content-type': /^(audio|video)\//.test(r.headers.get('content-type') || '') ? r.headers.get('content-type') : 'audio/mpeg', 'cache-control': 'no-store' }; for (const k of ['content-range', 'accept-ranges', 'content-length']) if (r.headers.get(k)) h[k] = r.headers.get(k); return { response: new Response(r.body, { status: r.status, headers: h }) }; } catch { return { response: new Response('', { status: 502 }) }; }
-    },
+    // mmcclip://<token>/reel/song/<file> (the reel's song)
+    async serve(pathname) { const m = /^\/reel\/song\/([\w-]+\.song)$/.exec(pathname); return m && songs ? { file: path.join(songDir, m[1]), type: 'application/octet-stream' } : null; },
   };
 };

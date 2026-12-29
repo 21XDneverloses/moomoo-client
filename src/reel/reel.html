@@ -13,10 +13,8 @@
   <nav class="seg" id="tabs" role="tablist"><button data-v="song" role="tab">Song</button><button data-v="clips" role="tab">Clips</button><button data-v="look" role="tab">Effects</button><button data-v="shot" role="tab">Shot</button></nav>
   <section data-tab="song">
     <div id="songNow"></div>
-    <form id="find"><input id="q" type="search" maxlength="100" placeholder="Song, artist or style" aria-label="Search for a song" autocomplete="off"><button class="go">Search</button></form>
     <button id="own" class="wide">Add my own song file</button>
     <p class="note" id="songMsg" role="status"></p>
-    <div id="results"></div>
   </section>
   <section data-tab="clips"><p class="note" id="clipNote"></p><div id="clips"></div></section>
   <section data-tab="look">
@@ -41,7 +39,6 @@
   <div class="songrow"><span>Song</span><div id="wave"><canvas id="waveC"></canvas><div id="part"><i id="pFrom" title="Drag: where the song starts"></i><i id="pTo" title="Drag: where the song ends"></i></div></div></div>
 </footer>
 <div class="over" id="over" hidden><div class="box" role="dialog" aria-live="polite"><b id="oText"></b><p class="note" id="oNote"></p><div class="bar" id="oBar"><i></i></div><div class="btns"><button id="oCredit" hidden>Copy song credit</button><button id="oShow" hidden>Show file</button><button id="oStop" class="warn" hidden>Stop and close</button><button id="oClose">Cancel</button></div></div></div>
-<audio id="ear" preload="none"></audio>
 <script src="beat.js"></script><script src="plan.js"></script><script src="sound.js"></script><script src="fx.js"></script><script src="reel.js"></script>
 </body>
 </html>

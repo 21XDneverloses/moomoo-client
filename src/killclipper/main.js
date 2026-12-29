@@ -374,7 +374,7 @@ module.exports.setup = function setup(d) {
   });
   protocol.handle(SCHEME, async (req) => {
     const u = new URL(req.url), m = /^\/(killclipper|saved)\/([a-z0-9]{8,32})\.(mp4|jpg|clean\.mp4)$/.exec(u.pathname);
-    const own = u.hostname === token && !m ? await reel.serve(u.pathname, req) : null; if (own && own.response) return own.response;
+    const own = u.hostname === token && !m ? await reel.serve(u.pathname) : null;
     const file = own ? own.file : u.hostname === token && m ? (m[3] === 'mp4' ? lib.fileOf(m[1], m[2]) : m[3] === 'jpg' ? lib.thumbOf(m[1], m[2]) : lib.cleanOf(m[1], m[2])) : null;
     let size; try { size = file && (await fs.promises.stat(file)).size; } catch { /* gone */ }
     if (!size) return new Response('', { status: 404 });
