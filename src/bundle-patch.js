@@ -73,6 +73,11 @@
 //          client's own drawings, the game calls window.__mmcClean(renderer)
 //          (killclipper/clean.js), which copies the picture for the clip
 //          editor. Only reads; does nothing unless Killclipper records.
+//  light   Lighting (1.0.71, lighting.js): the game's fixed night tint asks
+//          window.__mmcNightTint() for its colour (null = the game's own), and
+//          right after it the game calls window.__mmcLight(renderer, players,
+//          camX, camY, width, height), which draws day and night, glows and
+//          weather under the names and health bars. Both or neither.
 //  tex     Texture Packs (1.0.48): images, world sprites and building
 //          sprites ask window.__mmcTex* (texpage.js) first, see texpatch.js.
 //          Applied whenever the script is patched (Plain Mode off); does
@@ -114,6 +119,8 @@ const UNITS = /for\(var \w+=0;\w+<([\w$]+)\.length\+([\w$]+)\.length;\+\+\w+\)if
 const LAYERS = /const ([\w$]+)=\{\};function [\w$]+\([\w$]+,[\w$]+\)\{for\(const [\w$]+ in \1\)\1\[[\w$]+\]\.length=0;/g;
 // the night tint, the last thing drawn of the world, right before UNITS
 const CLEAN_CTX = /([\w$]+)\.fillStyle="rgba\(0, 0, 70, 0\.35\)",\1\.fillRect\(0,0,[\w$]+,[\w$]+\);let [\w$=,]+;$/;
+// the same tint with its size, for `light`
+const TINT = /([\w$]+)\.fillStyle=("rgba\(0, 0, 70, 0\.35\)"),\1\.fillRect\(0,0,([\w$]+),([\w$]+)\);let [\w$=,]+;$/;
 const SPIN = /this\.turnSpeed&&\(this\.dir\+=this\.turnSpeed\*([\w$]+)\)/g;
 // The game's resolution option: function X(on){flag=on,density=on?Math.min(2,window.devicePixelRatio||1):1,
 const NATIVE = /function ([\w$]+)\(([\w$]+)\)\{([\w$]+)=\2,([\w$]+)=\2\?Math\.min\(2,window\.devicePixelRatio\|\|1\):1,/g;
@@ -167,7 +174,8 @@ function preamble(o, applied) {
       "var bump=function(){act=performance.now();};['keydown','keyup','mousedown','mouseup','mousemove','wheel','touchstart','touchmove'].forEach(function(t){addEventListener(t,bump,{capture:true,passive:true});});" +
       "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='net'&&d.count>0)bump();});" +
       'window.__mmcSkip=function(ve){if(!window.__mmcSkipOn)return false;var n=performance.now();' +
-      "if(ve>=100||n-act<300||!document.body||!document.body.classList.contains('hud')){st.drawn++;return false;}" +
+      // (falling rain or snow is something that changes: lighting.js)
+      "if(ve>=100||n-act<300||window.__mmcMoving||!document.body||!document.body.classList.contains('hud')){st.drawn++;return false;}" +
       'st.skipped++;return true;};';
   }
   if (applied.shots) {
@@ -237,7 +245,7 @@ function findBox(text, A, fillAt) {
 const DIRECT = /([\w$]+)=([\w$]+)\.getContext\("webgl",\{(?=alpha:!!([\w$]+)\.overlay,)/g;
 
 function patchBundle(text, o) {
-  const applied = { native: false, grid: false, tex: false, direct: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, nameAlpha: false, mapColor: false, shots: false, spin: false, world: false, bars: false, clean: false, motion: false };
+  const applied = { native: false, grid: false, tex: false, direct: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, nameAlpha: false, mapColor: false, shots: false, spin: false, world: false, bars: false, clean: false, light: false, motion: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -418,6 +426,19 @@ function patchBundle(text, o) {
     if (u.length === 1) {
       const c = CLEAN_CTX.exec(text.slice(Math.max(0, u[0].index - 200), u[0].index));
       if (c) { edits.push([u[0].index, 0, 'window.__mmcClean&&window.__mmcClean(' + c[1] + ');']); applied.clean = true; }
+    }
+  }
+  if (o.light) {
+    // (after `clean` in this list, so at the same spot this one comes first:
+    // the clean video has the lighting in it, like the recording)
+    const u = [...text.matchAll(UNITS)], f = FLOAT_UPDATE.exec(text);
+    if (u.length === 1 && f && f.index > u[0].index && f.index - u[0].index < 30000) {
+      const from = Math.max(0, u[0].index - 200), c = TINT.exec(text.slice(from, u[0].index));
+      if (c) {
+        edits.push([from + c.index + c[0].indexOf(c[2]), c[2].length, '(window.__mmcNightTint&&window.__mmcNightTint()||' + c[2] + ')']);
+        edits.push([u[0].index, 0, 'window.__mmcLight&&window.__mmcLight(' + [c[1], u[0][1], f[4], f[5], c[3], c[4]].join(',') + ');']);
+        applied.light = true;
+      }
     }
   }
   if (o.bars) {

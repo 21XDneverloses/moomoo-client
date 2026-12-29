@@ -384,6 +384,19 @@ const DEFAULTS = {
   // 1.0.55: Map Colours (bundle-patch.js 'mapColor' + hudmods.js, live): ground colours
   mapColors: false,
   mapGrass: '#b6db66', mapSnow: '#ffffff', mapDesert: '#dbc666', mapBank: '#dbc666', mapRiver: '#91b2db',
+  // 1.0.71: Lighting (bundle-patch.js 'light' + lighting.js, live): three cards, all off by default
+  lightOn: false,           // Day & Night
+  lightTime: 'cycle',       // 'cycle' | 'real' (this computer's clock) | 'day' | 'sunset' | 'night' | 'sunrise'
+  lightCycle: 10,           // minutes from one morning to the next
+  lightDay: 60,             // how much of the game's own dark blue tint goes away by day, %
+  lightDark: 60,            // how dark the night is, %
+  lightSunset: true, lightSunsetPower: 60,
+  glowOn: false,            // Player Glow
+  glowPower: 60, glowSize: 100, glowNight: false,
+  glowSelf: true, glowSelfColor: '#ffd9a0', glowTeam: true, glowTeamColor: '#8ecbff', glowEnemy: true, glowEnemyColor: '#ff9a7a',
+  weatherOn: false,         // Weather
+  weatherType: 'auto',      // 'auto' (changes by itself, by place) | 'rain' | 'storm' | 'snow' | 'fog' | 'sand'
+  weatherAmount: 50, weatherFlash: true,
   // 1.0.39: Health Bar Size (bundle-patch.js 'bars' + hudmods.js, live)
   hbarOn: false,
   hbarLength: 100,          // % of the game's length
@@ -573,7 +586,7 @@ function patchOpts() {
   return { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers,
     skip: true, skipOn: !!config.skipIdle, smooth: true, smoothOn: !!config.smoothNet,
     names: canvasFx, chatColor: canvasFx, nameColor: canvasFx, nameAlpha: canvasFx, mapColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
-    world: canvasFx, bars: canvasFx, clean: true, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
+    world: canvasFx, bars: canvasFx, clean: true, light: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
     spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed,
     native: true, grid: true, tex: true, direct: !!config.directToScreen, motion: true, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) };
 }
@@ -1479,6 +1492,25 @@ const PANEL_KEYS = {
   nameAlphaTeam: { type: 'number', min: 0, max: 100, int: true },
   nameAlphaEnemy: { type: 'number', min: 0, max: 100, int: true },
   nameAlphaAnimal: { type: 'number', min: 0, max: 100, int: true },
+  lightOn: { type: 'boolean' },
+  lightTime: { type: 'string', values: ['cycle', 'real', 'day', 'sunset', 'night', 'sunrise'] },
+  lightCycle: { type: 'number', min: 2, max: 60, int: true },
+  lightDay: { type: 'number', min: 0, max: 100, int: true },
+  lightDark: { type: 'number', min: 10, max: 100, int: true },
+  lightSunset: { type: 'boolean' },
+  lightSunsetPower: { type: 'number', min: 10, max: 100, int: true },
+  glowOn: { type: 'boolean' },
+  glowPower: { type: 'number', min: 10, max: 100, int: true },
+  glowSize: { type: 'number', min: 30, max: 300, int: true },
+  glowNight: { type: 'boolean' },
+  glowSelf: { type: 'boolean' }, glowTeam: { type: 'boolean' }, glowEnemy: { type: 'boolean' },
+  glowSelfColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  glowTeamColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  glowEnemyColor: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
+  weatherOn: { type: 'boolean' },
+  weatherType: { type: 'string', values: ['auto', 'rain', 'storm', 'snow', 'fog', 'sand'] },
+  weatherAmount: { type: 'number', min: 10, max: 100, int: true },
+  weatherFlash: { type: 'boolean' },
   mapColors: { type: 'boolean' },
   mapGrass: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
   mapSnow: { type: 'string', pattern: /^#[0-9a-fA-F]{6}$/ },
@@ -1585,7 +1617,7 @@ const PRESETS = {
     values: () => ({ hpMode: 'numbers', reloadDots: true, damageNumbers: true, aimLine: true, autohitLabel: true, keystrokes: true, netHud: true,
       shopMods: true, shopClickThrough: true, shopMiddleUnequip: true, shopRightThrough: true, shopNoCut: true, shopPages: true, shopRows: '0', shopScrollLines: 4, smoothNet: true }) },
   Performance: { label: 'Performance', desc: 'Lighter menus, no reflections or vignette, fewer overlays, ads blocked.',
-    values: () => ({ lightUI: true, blockAds: true, riverReflections: false, vignette: 0, motionBlur: false, keystrokes: false, statsBox: false, hatNames: false, customMenu: false }) },
+    values: () => ({ lightUI: true, blockAds: true, riverReflections: false, vignette: 0, motionBlur: false, lightOn: false, glowOn: false, weatherOn: false, keystrokes: false, statsBox: false, hatNames: false, customMenu: false }) },
   Clean: { label: 'Clean', desc: 'Only the game and HP %: no stats, ping, keystrokes, aim line or labels.',
     values: () => ({ hpMode: 'percent', statsBox: false, netHud: false, keystrokes: false, aimLine: false, autohitLabel: false, reloadDots: false, damageNumbers: false, hideLeaderboard: false }) },
   Visual: { label: 'Visual', desc: 'Reflections, vignette, the custom main menu and hat names on.',

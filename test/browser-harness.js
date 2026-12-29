@@ -8,7 +8,7 @@
 (async () => {
   const BR = window.__mmcBranch || 'audit-1058';
   const base = 'https://raw.githubusercontent.com/21XDneverloses/moomoo-client/' + BR + '/';
-  const files = ['src/bundle-patch.js', 'src/texpatch.js', 'src/motionblur.js', 'src/hud.js', 'src/visuals.js', 'src/gamedata.js', 'src/hudmods.js', 'src/texpage.js', 'src/focus.js', 'src/main.js'];
+  const files = ['src/bundle-patch.js', 'src/texpatch.js', 'src/motionblur.js', 'src/hud.js', 'src/visuals.js', 'src/lighting.js', 'src/gamedata.js', 'src/hudmods.js', 'src/texpage.js', 'src/focus.js', 'src/main.js'];
   const src = {};
   await Promise.all(files.map(async (f) => { const r = await fetch(base + f + '?t=' + Date.now()); if (!r.ok) throw new Error(f + ' ' + r.status); src[f] = await r.text(); }));
   const cache = {};
@@ -27,7 +27,7 @@
   const cfg = Object.assign({}, DEFAULTS, window.__mmcTestCfg || {});
   const { MOTION_KEYS } = req('./motionblur');
   const opts = { hp: true, mode: cfg.hpMode, fx: true, reloadDots: cfg.reloadDots, damageNumbers: cfg.damageNumbers, skip: true, skipOn: !!cfg.skipIdle, smooth: true, smoothOn: !!cfg.smoothNet,
-    names: true, chatColor: true, nameColor: true, nameAlpha: true, mapColor: true, shots: true, keepShots: cfg.keepShots, world: true, bars: true, spin: true,
+    names: true, chatColor: true, nameColor: true, nameAlpha: true, mapColor: true, shots: true, keepShots: cfg.keepShots, world: true, bars: true, light: true, spin: true,
     structAnim: cfg.structAnim, native: true, grid: true, tex: true, direct: false, motion: true, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, cfg[k]])) };
   const origin = location.origin;
   let html = await fetch(origin + '/?t=' + Date.now()).then((r) => r.text());
@@ -36,7 +36,7 @@
   const bundle = await fetch(origin + '/' + m[1]).then((r) => r.text());
   const r = req('./bundle-patch').patchBundle(bundle, opts);
   const applied = Object.keys(r.applied).filter((k) => r.applied[k] === true);
-  const page = ['src/hud.js', 'src/focus.js', 'src/visuals.js', 'src/gamedata.js', 'src/hudmods.js'].map((f) => '(' + req('./' + f.slice(4)).toString() + ')(window.__mmcCfg);').join('\n') +
+  const page = ['src/hud.js', 'src/focus.js', 'src/visuals.js', 'src/lighting.js', 'src/gamedata.js', 'src/hudmods.js'].map((f) => '(' + req('./' + f.slice(4)).toString() + ')(window.__mmcCfg);').join('\n') +
     '\n(' + req('./texpage').toString() + ')({files:{}});' +
     // the client's frame loop: every frame hook once per animation frame
     "\n(function(){var H=window[Symbol.for('mmc.frameHooks')]||(window[Symbol.for('mmc.frameHooks')]=new Set());(function loop(t){H.forEach(function(h){try{h(t)}catch(e){}});requestAnimationFrame(loop)})();})();" +

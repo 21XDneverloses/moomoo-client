@@ -348,6 +348,9 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     blur: '<circle cx="15" cy="12" r="6"/><path d="M2 8h5M1 12h6M2 16h5"/>',
     river: '<path d="M2 8c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0M2 13c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0M2 18c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0"/>',
     vignette: '<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><ellipse cx="12" cy="12" rx="5.5" ry="4"/>',
+    sun: '<circle cx="9" cy="10" r="4"/><path d="M9 2v1.5M9 16.5V18M1 10h1.5M3.3 4.3l1.1 1.1M3.3 15.7l1.1-1.1M14.7 4.3l-1.1 1.1"/><path d="M21.5 17.5A6 6 0 0 1 15.5 10a6 6 0 1 0 6 7.5z"/>',
+    glow: '<circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>',
+    rain: '<path d="M7 14.5a4.5 4.5 0 0 1 .3-9A5.5 5.5 0 0 1 17.8 7a3.8 3.8 0 0 1-.3 7.5"/><path d="M8.5 17.5l-1 3M12.5 14.5l-2 6M16.5 17.5l-1 3"/>',
     eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     heart: '<path d="M12 20s-7.5-4.6-9.3-9.2A5 5 0 0 1 12 7a5 5 0 0 1 9.3 3.8C19.5 15.4 12 20 12 20z"/><path d="M7 12h3l1-2 2 4 1-2h3"/>',
     dots: '<circle cx="7.5" cy="13" r="3.5"/><circle cx="16.5" cy="13" r="3.5"/><path d="M3 7.5a11 11 0 0 1 18 0"/>',
@@ -1055,6 +1058,38 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Structures', 'Windmills, spinning spikes and structures shaking when hit.', toggle('motionBlurObjects')),
         row('Projectiles', 'Arrows, bullets and turret shots.', toggle('motionBlurShots')),
         row('Camera Movement', 'Structures and projectiles also smear while your camera moves.', toggle('motionBlurScenery'))] },
+    { id: 'daynight', name: 'Day & Night', icon: 'sun', cats: ['visual'], desc: 'Sunny days, sunsets and dark nights over the map.',
+      key: 'lightOn',
+      options: () => [
+        el('div', { class: 'info' }, 'Names, health bars, the HUD and everything the client draws stay as bright as always, so you can read them at night. Everything applies right away. F1 hides it. Only you see it.'),
+        lightHook(),
+        row('Time', 'Day And Night changes by itself. My Clock follows the time on this computer.',
+          choice('lightTime', [['cycle', 'Day And Night'], ['real', 'My Clock'], ['day', 'Always Day'], ['sunset', 'Always Sunset'], ['night', 'Always Night'], ['sunrise', 'Always Sunrise']])),
+        row('Length Of A Day', 'From one morning to the next. Only with Day And Night.', slider('lightCycle', 2, 60, 1, (v) => v + ' min')),
+        row('Brighter Days', 'The game always has a dark blue tint over the map. This takes it away by day. 0% = as the game.', slider('lightDay', 0, 100, 5, (v) => v + '%')),
+        row('Darker Nights', '', slider('lightDark', 10, 100, 5, (v) => v + '%')),
+        row('Sunset & Sunrise', 'Warm light from one side in the evening and in the morning.', toggle('lightSunset')),
+        row('Sunset Strength', '', slider('lightSunsetPower', 10, 100, 5, (v) => v + '%'))] },
+    { id: 'glow', name: 'Player Glow', icon: 'glow', cats: ['visual'], desc: 'A soft light around players that opens up the dark.',
+      key: 'glowOn',
+      options: () => [
+        el('div', { class: 'info' }, 'Works on its own or with Day & Night, where it lights the ground around each player. Players who are invisible or in disguise never glow. Everything applies right away. F1 hides it. Only you see it.'),
+        lightHook(),
+        row('Strength', '', slider('glowPower', 10, 100, 5, (v) => v + '%')),
+        row('Size', '', slider('glowSize', 30, 300, 10, (v) => v + '%')),
+        row('Only At Night', 'Needs Day & Night. The glow comes and goes with the dark.', toggle('glowNight')),
+        row('Me', '', toggle('glowSelf')), row('My Colour', '', colorPick('glowSelfColor', '#ffd9a0')),
+        row('Tribe', '', toggle('glowTeam')), row('Tribe Colour', '', colorPick('glowTeamColor', '#8ecbff')),
+        row('Enemies', '', toggle('glowEnemy')), row('Enemy Colour', '', colorPick('glowEnemyColor', '#ff9a7a'))] },
+    { id: 'weather', name: 'Weather', icon: 'rain', cats: ['visual'], desc: 'Rain, storms, snow, fog and sandstorms.',
+      key: 'weatherOn',
+      options: () => [
+        el('div', { class: 'info' }, 'Falls behind names, health bars and the HUD. Everything applies right away. F1 hides it. Only you see it.'),
+        lightHook(),
+        row('Weather', 'Changes By Itself: something new every 4 minutes that fits the place, like snow in the winter biome and sand in the desert, with clear skies in between.',
+          choice('weatherType', [['auto', 'Changes By Itself'], ['rain', 'Rain'], ['storm', 'Thunderstorm'], ['snow', 'Snow'], ['fog', 'Fog'], ['sand', 'Sandstorm']])),
+        row('Amount', 'How much of it. Less is easier to see through and costs less.', slider('weatherAmount', 10, 100, 5, (v) => v + '%')),
+        row('Lightning', 'A soft flash now and then in a thunderstorm.', toggle('weatherFlash'))] },
     { id: 'vignette', name: 'Vignette', icon: 'vignette', cats: ['visual'], desc: 'Darker screen edges.',
       value: () => (Number(state.vignette) > 0 ? Math.round(Number(state.vignette) * 100) + '%' : 'Off'),
       options: () => [
@@ -1473,6 +1508,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     return chips;
   }
   // Toggle + speed slider for one kind of structure.
+  const lightHook = () => (hooked('light') ? '' : el('div', { class: 'info', style: 'color:#ffb74d' }, 'This version of the game could not be hooked for lighting, so this does nothing right now. The rest of the client works as usual.'));
   const spinRow = (name, sub, k) => [row(name, sub, toggle(k)), row(name + ' Speed', '1.0× = the game\'s own speed, 0 = stopped.', slider(k + 'Speed', 0, 5, 0.1, (v) => v.toFixed(1) + '×'))];
   function setMenuKey(code) {
     menuKey = code;

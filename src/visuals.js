@@ -331,7 +331,9 @@ module.exports = function visualsPage(initial) {
         lastRefl = now;
         if (!refl) { refl = mk('mmReflect', 'mix-blend-mode:screen;'); rctx = refl.getContext('2d'); }
         if (!clouds) clouds = makeClouds(256);
-        refl.style.opacity = String(Math.max(0, Math.min(1, Number(cfg.reflectionStrength) || 0)));
+        // Lighting (lighting.js): what lies over the water, and how dark it is
+        const lit = window[Symbol.for('mmc.lighting')], light = lit && lit.over();
+        refl.style.opacity = String(Math.max(0, Math.min(1, Number(cfg.reflectionStrength) || 0)) * (light ? 1 - 0.75 * light.dark : 1));
         // Water mask: refreshed ~30 times a second, faded so edges don't flicker.
         if (now - lastMask >= 33) {
           lastMask = now;
@@ -343,6 +345,10 @@ module.exports = function visualsPage(initial) {
           try {
             wctx.drawImage(game, 0, 0, WW, WH);
             const wd = wctx.getImageData(0, 0, WW, WH).data, m = maskImg.data, N = WW * WH;
+            if (light) {   // take the lighting off the colours again, or snow at night looks like water
+              const k = 0.65 / Math.max(0.06, 1 - light.a);
+              for (let i = 0; i < wd.length; i += 4) { wd[i] = (wd[i] - light.r) * k; wd[i + 1] = (wd[i + 1] - light.g) * k; wd[i + 2] = (wd[i + 2] - light.b) * k + 24.5; }
+            }
             if (!wet || wet.length !== N) { wet = new Uint8Array(N); soft = new Float32Array(N); }
             for (let k = 0; k < N; k++) wet[k] = isWater(wd[k * 4], wd[k * 4 + 1], wd[k * 4 + 2]) ? 1 : 0;
             for (let y = 0; y < WH; y++) for (let x = 0; x < WW; x++) {
