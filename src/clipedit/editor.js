@@ -2,7 +2,7 @@
 // The clip editor's window: preview, timeline and tools. What an edit means is in
 // edit.js; the finished video is made by the app (main.js, export.js) from the
 // same rules, so the preview and the file agree.
-/* global ClipEdit, ce */
+/* global ClipEdit, ClipFill, ce */
 const ED = ClipEdit, $ = (id) => document.getElementById(id), video = $('video'), stage = $('stage'), shot = $('shot'), room = $('room');
 let info = null, edit = null, T = 0, sel = 0, txt = -1, playing = false, loop = 0, lastAt = 0, stageState = '', past = [], future = [], cfg = {}, seekTo = -1, nowPiece = -1, opening = 0, stageData = null;
 const mm = (ms) => { const s = Math.max(0, ms) / 1000; return `${Math.floor(s / 60)}:${(Math.floor(s * 10 % 600) / 10).toFixed(1).padStart(4, '0')}`; };
@@ -35,6 +35,21 @@ function ask(ms) {
   const zoom = Math.max(1, ED.locate(edit, T).piece.zoom), px = Math.min(devicePixelRatio, Math.round(shot.clientWidth * zoom * devicePixelRatio / info.view.w * 20) / 20);
   stage.contentWindow.postMessage({ t: ms, px }, '*');
 }
+// where a mod was taken out of the recording: filled from the picture around it (fill.js)
+let filler = null;
+function mend(holes) {
+  const c = $('fill'); c.hidden = !holes || video.readyState < 2; if (c.hidden) return;
+  const w = Math.min(info.w, Math.round(shot.clientWidth * devicePixelRatio * Math.max(1, ED.locate(edit, T).piece.zoom))), h = Math.round(w * info.h / info.w);
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  try { filler = filler || new ClipFill(c); filler.draw(video, holes); } catch (e) { c.hidden = true; console.error('fill: ' + e.message); }
+}
+// While the recording plays, the mods follow the frames it shows, 60 a second at most: the video comes first.
+let frameAt = 0;
+video.requestVideoFrameCallback(function next(now, f) {
+  video.requestVideoFrameCallback(next);
+  if (!playing || !edit || !staged() || drawn() || stageState !== 'loaded' || now - frameAt < 15 || (asked && performance.now() - asked < 2000)) return;
+  frameAt = now; ask(matchMs(f.mediaTime * 1000));
+});
 const matchMs = (src) => info.match.fromMs + src - ED.LAG;
 function show() {
   if (!edit) return;
@@ -42,7 +57,7 @@ function show() {
   $('view').style.transform = `scale(${1 / c.w}) translate(${-c.x * W}px,${-c.y * H}px)`;
   shot.classList.toggle('pan', L.piece.zoom > 1);
   if (!drawn() && !playing) seek(L.src);
-  if (staged() && stageState === 'loaded') ask(matchMs(L.src));
+  if (staged() && stageState === 'loaded' && (drawn() || !playing)) ask(matchMs(L.src));
   const g = $('words').getContext('2d'); g.clearRect(0, 0, g.canvas.width, g.canvas.height);
   ED.drawTexts(g, edit, T, g.canvas.width, g.canvas.height);
   if (txt >= 0 && edit.texts[txt]) { const b = ED.textBox(g, edit.texts[txt], g.canvas.width, g.canvas.height); if (T >= edit.texts[txt].from && T < edit.texts[txt].to) { g.strokeStyle = '#f0c94b'; g.lineWidth = 1.5 * devicePixelRatio; g.strokeRect(b.left - 6, b.top - 2, b.w + 12, b.h + 4); } }
@@ -52,7 +67,7 @@ function show() {
 }
 // The video jumps to one place at a time; the newest wish wins.
 function seek(ms) { if (video.seeking) { seekTo = ms; return; } seekTo = -1; const s = Math.min(ms / 1000, (video.duration || 1e9) - 0.001); if (Math.abs(video.currentTime - s) > 0.004) video.currentTime = s; }
-video.addEventListener('seeked', () => { if (seekTo >= 0) { const s = seekTo; seekTo = -1; if (!playing) seek(s); } });
+video.addEventListener('seeked', () => { if (seekTo >= 0) { const s = seekTo; seekTo = -1; if (!playing) seek(s); } else if (!playing && staged()) show(); });
 
 function go(ms) { T = ED.clamp(ms, 0, ED.total(edit) - 1); nowPiece = -1; if (playing && !drawn()) startPiece(); show(); }
 function startPiece() { const L = ED.locate(edit, T); nowPiece = L.i; video.currentTime = L.src / 1000; video.playbackRate = L.piece.speed; video.play().catch(() => {}); }
@@ -89,7 +104,7 @@ function sendMods() { if (stageState === 'loaded') { stage.contentWindow.postMes
 window.addEventListener('message', (e) => {
   if (e.source !== stage.contentWindow || !e.data) return;
   if (e.data.stage === 'ready') { stageState = 'ready'; stage.contentWindow.postMessage({ load: { ...stageData, over: forStage().over, cfg: { ...stageData.cfg, ...forStage().mods } } }, '*'); }
-  else if (e.data.stage === 'drawn') { asked = 0; if (wish >= 0 && edit && staged()) ask(wish); }
+  else if (e.data.stage === 'drawn') { asked = 0; if (edit) mend(staged() && !drawn() ? e.data.holes : null); if (wish >= 0 && edit && staged()) ask(wish); }
   else if (e.data.stage === 'loaded') { asked = 0; wish = -1; stageState = 'loaded'; paint(); }
 });
 function useStage() { if (edit.redraw && !stageState && stageData) { stageState = 'opening'; stage.src = 'stage.html'; } }
@@ -100,7 +115,7 @@ function paint() {
   if (!edit) return;
   useStage();
   const len = ED.total(edit); T = ED.clamp(T, 0, Math.max(0, len - 1)); sel = ED.clamp(sel, 0, edit.pieces.length - 1);
-  video.hidden = drawn(); stage.style.visibility = staged() && stageState === 'loaded' ? '' : 'hidden'; stage.hidden = !edit.redraw;
+  video.hidden = drawn(); if (!staged() || drawn()) $('fill').hidden = true; stage.style.visibility = staged() && stageState === 'loaded' ? '' : 'hidden'; stage.hidden = !edit.redraw;
   for (const b of $('source').children) { b.classList.toggle('on', (b.dataset.v === 'redraw') === edit.redraw); b.setAttribute('aria-pressed', String((b.dataset.v === 'redraw') === edit.redraw)); if (b.dataset.v === 'redraw') b.disabled = !stageData; }
   $('srcNote').textContent = !stageData ? 'This clip has no match data, so the mods in it can\'t be changed. Clips recorded from 1.0.68 on have it (Killclipper settings: Mod Choices in Clips).'
     : edit.redraw && !drawn() ? 'Your recording. Mods you switch on are drawn over it, and where one was that you switch off, just that spot is drawn again.'

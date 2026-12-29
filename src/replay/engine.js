@@ -89,7 +89,7 @@
           const s = S(d[p]); if (s && s.startsWith('["clan"')) try { const [sid, clan] = JSON.parse(s)[1], q = person(sid); if (q) q.clan = String(clan || '').slice(0, 20); } catch (e) { /* not readable */ }
         } else if (op === OP.LOOK) {
           const q = person(d[p]);
-          if (q) q.look.add(t, { build: d[p + 1], weapon: d[p + 2], tier: d[p + 3], team: S(d[p + 4]), leader: d[p + 5], hat: d[p + 6], acc: d[p + 7], layer: d[p + 9] });
+          if (q) q.look.add(t, { build: d[p + 1], weapon: d[p + 2], tier: d[p + 3], team: S(d[p + 4]), leader: d[p + 5], hat: d[p + 6], acc: d[p + 7], icon: d[p + 8], layer: d[p + 9] });
         } else if (op === OP.GONE) { for (let k = 0; k < count; k++) { const q = person(d[p + k]); if (q) q.track.hide(t); } }
         else if (op === OP.LEFT) { const q = person(d[p]); if (q) { q.track.hide(t); bySid.delete(d[p]); } }
         else if (op === OP.HP) { const q = person(d[p]); if (q) q.hp.add(t, d[p + 1]); }

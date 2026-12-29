@@ -174,58 +174,114 @@
   const mask = document.createElement('canvas'), mg = mask.getContext('2d');
   const outline = (n) => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.width < innerWidth * 0.9 ? [r.left - 4, r.top - 4, r.width + 8, r.height + 8] : null; };
   function measure() {
-    const all = (window[Symbol.for('mmc.hud')] || { parts: [] }).parts, of = (ok) => all.filter((m) => ok(m.id)).map((m) => outline(m.el)).filter(Boolean);
+    const hud = window[Symbol.for('mmc.hud')] || { parts: [], place() {} };
+    for (let i = 0; i < 2; i++) for (const m of hud.parts) hud.place(m.id);      // (a card gets its place once its size is known)
+    const all = hud.parts, of = (ok) => all.filter((m) => ok(m.id)).map((m) => outline(m.el)).filter(Boolean);
     const keys = [...document.querySelectorAll('#mmks .panel')].map(outline).filter(Boolean), hat = document.querySelector('.mmc-turretbar');
     cards = { ks: [...keys, ...of((id) => id.startsWith('ks-'))], xp: of((id) => id === 'wxp'), slots: cfg.bcLayout === 'hotbar' ? [] : of((id) => id === 'builds'), turret: hat && outline(hat) ? [outline(hat)] : [] };
   }
   const paint = (set) => { const more = {}; for (const k of PAINTED) if (cfg[k] !== set[k]) more[k] = set[k]; if (Object.keys(more).length) mods(more); };
   const layers = () => ['mmHudWorld', 'mmGameData'].map((id) => document.getElementById(id)).filter((c) => c && c.width && c.style.display !== 'none');
-  const box = (x, y, w, h) => { const c = G().camera, k = G().viewport.scale; return [(x - c.x) * k + innerWidth / 2, (y - c.y) * k + innerHeight / 2, w * k, h * k]; };
+  const box = (x, y, w, h) => { const c = G().camera, k = G().viewport.scale; const l = Math.round((x - c.x) * k + innerWidth / 2), t = Math.round((y - c.y) * k + innerHeight / 2); return [l, t, Math.round(w * k), Math.round(h * k)]; };
   const seen = (m) => [...m.values()].filter((e) => { if (!e.visible || e.alive === false) return false; G().sample(e, stageClock.now); return true; });
-  // where someone's bar and reload are; where their name is
-  function under(e, up, down) {
-    const own = cfg.hbarOn, wide = own ? Math.max(0, cfg.hbarLength / 100 - 1) * 50 || 0 : 0, thick = own ? Math.max(0, cfg.hbarThick / 100 - 1) * 8 || 0 : 0;
-    return own && cfg.hbarVertical ? box(e.x - e.scale - 60, e.y - 80, 2 * e.scale + 120, 170) : box(e.x - 58 - wide, e.y + e.scale + up, 116 + 2 * wide, down + thick - up);
+  // where someone's health bar, reload and name are
+  const own = () => (cfg.hbarOn ? { wide: 50 * (cfg.hbarLength / 100 || 1), thick: 9 + 8 * (cfg.hbarThick / 100 || 1), up: !!cfg.hbarVertical } : { wide: 50, thick: 17, up: false });
+  function barOf(e) {
+    const b = own();
+    return b.up ? box(e.x - e.scale - 60, e.y - 80, 2 * e.scale + 120, 170) : box(e.x - b.wide - 7, e.y + e.scale + 32, 2 * b.wide + 14, Math.max(23, b.thick + 3));
+  }
+  function reloadOf(e) {
+    const custom = window.__mmcReloadOwn(), z = custom ? Math.max(0.5, Math.min(2.5, (Number(cfg.reloadSize) || 100) / 100)) : 1, low = custom && cfg.reloadPos === 'below', top = e.y + e.scale + 34;
+    const hat = e === G().self && cfg.turretHatStyle === 'dot' ? 28 * z : 0, th = own().up ? 17 : own().thick;
+    if (custom && cfg.reloadStyle === 'bars') { const h = Math.max(3, 6 * z); return box(e.x - 50 * z - 4, low ? top + th : top - h - 7, 100 * z + 8 + hat, h + 6); }
+    const y = low ? top + th + 4 + 5 * z : top - 10 * z; return box(e.x - 17 * z - 4, y - 5 * z - 4, 34 * z + 8 + hat, 10 * z + 8);
   }
   function nameOf(e) {
-    mg.font = '30px "Hammersmith One", sans-serif';
-    const q = R.players.find((x) => x.sid === e.sid && x.name === e.name), L = q && q.look.at(time), more = L && L.leader ? 95 : 0;
-    const w = mg.measureText((e.name || 'unknown') + (L && L.team ? '[' + L.team + '] ' : '')).width / 2 + 8 + (q && q.clan ? mg.measureText('solo:' + q.clan).width / 2 : L && L.team ? 45 : 0) + more;      // (older clips don't have the clan)
-    return box(e.x - w, e.y - e.scale - 34 - (more ? 38 : 19), 2 * w, more ? 70 : 38);
+    mg.setTransform(1, 0, 0, 1, 0, 0); mg.font = '30px "Hammersmith One", sans-serif';
+    if (!e.isPlayer) {      // (a cow, pig or sheep has a name that isn't in the data: room for the longest)
+      const b = R.animals.findLast((x) => x.sid === e.sid), kind = b && R.kinds.get(b.type), w = mg.measureText(kind && kind.name && !/^(cow|pig|sheep)/i.test(kind.name) ? kind.name : 'Jononthecool').width / 2 + 8;
+      return box(e.x - w, e.y - e.scale - 53, 2 * w, 38);
+    }
+    const q = R.players.find((x) => x.sid === e.sid && x.name === e.name), L = q && q.look.at(time), icon = L && (L.leader || L.icon > 0) ? 72 : 0;
+    const w = mg.measureText((e.name || 'unknown') + (L && L.team ? '[' + L.team + '] ' : '')).width / 2 + 8 + (q && q.clan ? mg.measureText('solo:' + q.clan).width / 2 : L && L.team ? 45 : 0) + icon;      // (older clips don't have the clan)
+    return box(e.x - w, e.y - e.scale - 34 - (icon ? 38 : 19), 2 * w, icon ? 70 : 38);
   }
   function hudPlaces() {
     if (hudAt) return hudAt.map(([x, y, w, h]) => [x / view.w * innerWidth, y / view.h * innerHeight, w / view.w * innerWidth, h / view.h * innerHeight]);
     const W = view.w, H = view.h, u = innerWidth / W, v = innerHeight / H;      // (clips from before 1.0.69 don't say: where the game has them)
     return [[18, 18, 194, 32], [W - 444, 18, 426, 54], [W - 262, 18, 244, 332], [W - 90, 354, 72, 52], [18, H - 208, 130, 50], [18, H - 152, 134, 134], [W - 142, H - 178, 124, 162], [W / 2 - 40, H - 126, 80, 30], [W / 2 - 165, H - 98, 330, 25], [W / 2 - 302, H - 73, 604, 71]].map(([x, y, w, h]) => [x * u, y * v, w * u, h * v]);
   }
+  // Drawing the world again is right where it is known exactly. Trees and rocks are
+  // turned by chance, and the water's edge moves: a small spot there
+  // is filled from the recording around it instead (fill.js).
+  function unsure([x, y, w, h]) {
+    const c = G().camera, k = G().viewport.scale, x0 = (x - innerWidth / 2) / k + c.x, y0 = (y - innerHeight / 2) / k + c.y, x1 = x0 + w / k, y1 = y0 + h / k;
+    const near = (a, b, r) => Math.hypot(a - Math.max(x0, Math.min(x1, a)), b - Math.max(y0, Math.min(y1, b))) < r;
+    if (h / k > 48) return false;
+    for (const edge of [6700, 7700]) if (y1 > edge && y0 < edge + 200) return true;
+    return R.objects.some((o) => o.id < 0 && o.from <= time && o.to > time && near(o.x, o.y, o.scale * 1.1 + 6));
+  }
+  const small = new OffscreenCanvas(2, 2), sg = small.getContext('2d');      // the holes, at half the size
+  const solid = document.createElement('canvas'), kg = solid.getContext('2d');     // lines on a player or a building: those are drawn again
+  const both = document.createElement('canvas'), bg = both.getContext('2d');
+  const thin = document.createElement('canvas'), tg = thin.getContext('2d');
+  let holes = null, exact = false;       // exact: for the export, as bytes; the preview gets them without a trip off the graphics card
   function overlay() {
-    const g = G(), was = over.gone, has = (id) => was.includes(id), c = canvas.getContext('2d'), rects = was.flatMap((id) => cards[id] || []);
-    const people = seen(g.players), all = [...people, ...seen(g.animals)], r = window.devicePixelRatio || 1;
-    if (has('hp') || has('bars')) for (const e of all) rects.push(under(e, 31, 62));
-    if (has('dots')) { const low = cfg.reloadPos === 'below'; for (const e of people) if (e === g.self || (cfg.reloadStyle !== 'dots' || cfg.reloadWho !== 'self')) rects.push(under(e, low ? 48 : 10, low ? 85 : 34)); }
-    if (has('names')) for (const e of people) rects.push(nameOf(e));
-    const w = Math.round(innerWidth * r), h = Math.round(innerHeight * r);
-    if (mask.width !== w || mask.height !== h) { mask.width = w; mask.height = h; }
-    mg.setTransform(1, 0, 0, 1, 0, 0); mg.clearRect(0, 0, w, h); mg.fillStyle = '#000';
-    const lines = was.some((id) => LINES[id]);
+    const g = G(), was = over.gone, has = (id) => was.includes(id), c = canvas.getContext('2d'), redo = [], fill = [], labels = [], r = window.devicePixelRatio || 1;
+    const people = seen(g.players), all = [...people, ...seen(g.animals)], sort = (q) => { labels.push(q); (unsure(q) ? fill : redo).push(q); };
+    for (const id of was) for (const q of cards[id] || []) sort(q);
+    if (has('bars')) for (const e of all) sort(barOf(e));
+    else if (has('hp') && !own().up) for (const e of all) fill.push(box(e.x - 27, e.y + e.scale + 33, 54, 23));
+    else if (has('hp')) for (const e of all) sort(barOf(e));
+    if (has('dots')) for (const e of people) if (e === g.self || cfg.reloadWho !== 'self') sort(reloadOf(e));
+    if (has('names')) for (const e of all) sort(nameOf(e));
+    const lines = was.some((id) => LINES[id]), mine = was.flatMap((id) => cards[id] || []), hud = hudPlaces().filter((q) => !mine.some((m) => m[0] < q[0] + q[2] && q[0] < m[0] + m[2] && m[1] < q[1] + q[3] && q[1] < m[1] + m[3])), W = innerWidth, H = innerHeight, w = Math.round(W * r), h = Math.round(H * r), hw = Math.round(W / 2), hh = Math.round(H / 2);
+    for (const [x, a, b] of [[mask, w, h], [small, hw, hh], [solid, hw, hh], [thin, hw, hh], [both, hw, hh]]) if (x.width !== a || x.height !== b) { x.width = a; x.height = b; }
+    sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(0, 0, hw, hh); sg.fillStyle = '#fff'; holes = null;
     if (lines) {
       paint(Object.fromEntries(PAINTED.map((k) => [k, !!over.was[k] && !over.kept[k]]).concat(has('place') ? [['hitboxes', true]] : []))); hooks();
-      for (const l of layers()) for (const d of [2, 4]) for (let i = 0; i < 12; i++) mg.drawImage(l, Math.cos(i * Math.PI / 6) * d * r, Math.sin(i * Math.PI / 6) * d * r, w, h);
-      mg.setTransform(r, 0, 0, r, 0, 0);
-      const stay = [...hudPlaces(), ...Object.keys(cards).filter((id) => !has(id) && (id !== 'turret') && over.was[{ ks: 'keystrokes', xp: 'weaponXp', slots: 'buildCounts' }[id]]).flatMap((id) => cards[id])];
-      if (over.names) for (const e of people) stay.push(nameOf(e));
-      if (over.kept.hpMode !== 'none' && !cfg.hbarVertical) for (const e of all) stay.push(box(e.x - 25, e.y + e.scale + 36, 50, 19));      // the health number
-      for (const s of stay) mg.clearRect(...s);
+      // made wider in two rounds, at half the size: cheap enough for every frame
+      const wider = (to, from, d) => { for (let i = 0; i < 6; i++) to.drawImage(from, Math.cos(i * Math.PI / 3) * d, Math.sin(i * Math.PI / 3) * d); };
+      kg.setTransform(1, 0, 0, 1, 0, 0); tg.setTransform(1, 0, 0, 1, 0, 0); kg.clearRect(0, 0, hw, hh); tg.clearRect(0, 0, hw, hh);
+      for (const l of layers()) kg.drawImage(l, 0, 0, hw, hh);
+      wider(tg, solid, 0.9); wider(sg, thin, 1.2);
     }
-    mg.setTransform(r, 0, 0, r, 0, 0); for (const s of rects) mg.fillRect(...s);
-    const some = lines || rects.length > 0;
-    if (some) {
-      paint(over.kept); hooks(); scene(over.names, over.bars);
-      c.setTransform(1, 0, 0, 1, 0, 0); for (const l of layers()) c.drawImage(l, 0, 0, w, h);
-      c.globalCompositeOperation = 'destination-in'; c.drawImage(mask, 0, 0); c.globalCompositeOperation = 'source-over'; c.setTransform(r, 0, 0, r, 0, 0);
+    kg.setTransform(1, 0, 0, 1, 0, 0); kg.clearRect(0, 0, hw, hh);
+    if (lines) {
+      const cam = g.camera, k = g.viewport.scale, disc = (x, y, z) => { const a = (x - cam.x) * k + W / 2, b = (y - cam.y) * k + H / 2; if (a < -z * k || b < -z * k || a > W + z * k || b > H + z * k) return; kg.moveTo(a + z * k, b); kg.arc(a, b, z * k, 0, 7); };
+      kg.setTransform(hw / W, 0, 0, hh / H, 0, 0); kg.beginPath();
+      for (const e of all) disc(e.x, e.y, e.scale + 9);
+      for (const o of R.objects) if (o.id >= 0 && o.from <= time && o.to > time) disc(o.x, o.y, o.scale * (o.id < 13 && o.id > 5 ? 1.3 : 1.2));
+      kg.fill(); kg.setTransform(1, 0, 0, 1, 0, 0);
+      kg.globalCompositeOperation = 'source-in'; kg.drawImage(small, 0, 0); kg.globalCompositeOperation = 'source-over';
+      sg.globalCompositeOperation = 'destination-out'; sg.drawImage(solid, 0, 0); sg.globalCompositeOperation = 'source-over';
+    }
+    sg.setTransform(hw / W, 0, 0, hh / H, 0, 0); for (const q of fill) sg.fillRect(...q);
+    if (lines || fill.length) {
+      kg.setTransform(hw / W, 0, 0, hh / H, 0, 0);
+      const leave = (q) => { sg.clearRect(...q); kg.clearRect(...q); };
+      for (const q of hud) leave(q);
+      for (const [id, key] of [['ks', 'keystrokes'], ['xp', 'weaponXp'], ['slots', 'buildCounts']]) if (!has(id) && over.was[key]) for (const q of cards[id]) leave(q);
+      if (lines && over.kept.hpMode !== 'none' && !own().up) for (const e of all) leave(box(e.x - 25, e.y + e.scale + 36, 50, 19));      // the health number
+      holes = { w: hw, h: hh };
+      if (exact) { const d = sg.getImageData(0, 0, hw, hh).data, data = holes.data = new Uint8Array(hw * hh); for (let i = 0, p = 3; i < data.length; i++, p += 4) data[i] = d[p]; }
+    }
+    // in those places: the world where it is known, and the mods that stay
+    if (redo.length || holes || lines) {
+      paint(over.kept); hooks();
+      scene(over.names, over.bars, lines ? null : redo);
+      bg.setTransform(1, 0, 0, 1, 0, 0); bg.clearRect(0, 0, hw, hh);
+      if (lines) { bg.drawImage(solid, 0, 0); bg.setTransform(hw / W, 0, 0, hh / H, 0, 0); for (const q of redo) bg.fillRect(...q); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'destination-in'; c.drawImage(both, 0, 0, w, h); c.restore(); bg.setTransform(1, 0, 0, 1, 0, 0); }
+      if (over.bars && has('hp') && fill.length) { c.save(); c.beginPath(); for (const [x, y, a, b] of fill) c.rect(x - 3, y - 3, a + 6, b + 6); c.clip(); for (const e of all) units(c, e, e === g.self || g.tribe.has(e.sid) || (e.team != null && e.team === g.selfTeam), true); c.restore(); }
+      bg.setTransform(1, 0, 0, 1, 0, 0); bg.drawImage(small, 0, 0); bg.setTransform(hw / W, 0, 0, hh / H, 0, 0); for (const q of redo) bg.fillRect(...q);
+      mg.setTransform(1, 0, 0, 1, 0, 0); mg.clearRect(0, 0, w, h); for (const l of layers()) mg.drawImage(l, 0, 0, w, h);
+      mg.globalCompositeOperation = 'destination-in'; mg.drawImage(both, 0, 0, w, h); mg.globalCompositeOperation = 'source-over';
+      c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(mask, 0, 0); c.restore();
+      for (const q of hud) c.clearRect(...q);
     } else scene(false, false, []);
     const text = document.getElementById('mmGameDataLabels');
-    if (text) text.style.clipPath = over.label ? `path("${rects.map(([x, y, a, b]) => `M${x.toFixed(1)} ${y.toFixed(1)}h${a.toFixed(1)}v${b.toFixed(1)}h${(-a).toFixed(1)}z`).join('') || 'M0 0'}")` : '';
+    if (text) text.style.clipPath = over.label ? `path("${labels.map(([x, y, a, b]) => `M${x.toFixed(1)} ${y.toFixed(1)}h${a.toFixed(1)}v${b.toFixed(1)}h${(-a).toFixed(1)}z`).join('') || 'M0 0'}")` : '';
+    if (holes && !exact) holes.map = small.transferToImageBitmap();
     paint(over.added); hooks();
     // the reload in its own style (the plain dots come from gamedata.js)
     if (cfg.reloadDots && window.__mmcReloadOwn()) for (const e of people) units(c, e, false, false);
@@ -247,16 +303,17 @@
     if (e.isPlayer) window.__mmcReloadDraw(g, ring, e, 0, y);
     g.restore();
   }
-  function bar(g, u, animal, good) { const e = (animal ? G().animals : G().players).get(u.sid); if (e) units(g, e, good, true); }
+  function bar(g, u, animal, good) { const e = (animal ? G().animals : G().players).get(u.sid); if (e) units(g, e, good, barsOn); }
+  let barsOn = true;
   function see(o) {
-    over = o || null;
+    over = o || null; holes = null;
     document.documentElement.style.background = document.body.style.background = over ? 'transparent' : '';
     const text = document.getElementById('mmGameDataLabels'); if (text && !over) text.style.clipPath = '';
     if (over) paint(running());
   }
   // the ground, buildings and players (also again when a picture has arrived)
   function scene(names, bars, spots) {
-    const cam = G().camera; draw(time, { x: cam.x, y: cam.y, scale: G().viewport.scale, names, bars, noTexts: true, place, look: cfg, spots, bar });
+    barsOn = bars; const cam = G().camera; draw(time, { x: cam.x, y: cam.y, scale: G().viewport.scale, names, bars, noTexts: true, place, look: cfg, spots, bar });
   }
   function world() {
     if (!G().camera || !G().viewport || time < 0) return;
@@ -287,6 +344,7 @@
     see(null);
     draw = ReplayDraw(canvas, R, x.sets, () => dirty(), true);
     if (typeof draw !== 'function') draw = draw.draw;
+    exact = !!x.exact;
     prepare(Number.isFinite(x.from) ? x.from : 0, Number.isFinite(x.to) ? x.to : R.duration);
     if (x.was) { mods(x.was); frame(Math.min(R.duration, ((x.from || 0) + (x.to || 0)) / 2)); measure(); time = -1; mods(Object.fromEntries(Object.keys(x.was).map((k) => [k, x.cfg[k]]))); }
     see(x.over);
@@ -294,7 +352,7 @@
   }
   // after a change: the same moment again, from the start of the match
   const again = () => { if (R && time >= 0) { const t = time; time = -1; frame(t); } };
-  window.stage = { load, mods, frame, again, get time() { return time; }, onPictures(fn) { dirty = fn; }, last };
+  window.stage = { load, mods, frame, again, get time() { return time; }, get holes() { return holes; }, onPictures(fn) { dirty = fn; }, last };
 
   // ---- inside the editor (an iframe there) ----
   if (window.parent !== window) {
@@ -306,7 +364,7 @@
       if (m.load) window.parent.postMessage({ stage: 'loaded', ...load(m.load) }, '*');
       if (m.px > 0 && m.px !== ratio) { ratio = m.px; if (time >= 0) again(); }
       if (m.mods) { mods(m.mods, m.over); if (time >= 0) again(); }
-      if (Number.isFinite(m.t)) { frame(m.t); window.parent.postMessage({ stage: 'drawn', n: m.n }, '*'); }
+      if (Number.isFinite(m.t)) { frame(m.t); window.parent.postMessage({ stage: 'drawn', n: m.n, t: m.t, holes: over ? holes : null }, '*', holes && over ? [holes.map || holes.data.buffer] : []); holes = null; }
     });
     window.addEventListener('resize', () => { if (time >= 0) again(); });
     window.parent.postMessage({ stage: 'ready' }, '*');

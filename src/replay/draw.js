@@ -2,7 +2,8 @@
 // Match Replay: draws one moment of a match the way the game draws it (sizes,
 // colours and layers are the game's), at any zoom. No playback logic in here.
 (function (root) {
-  const MAP = 14400, SNOW = 2400, RIVER = 724, BANK = 114, OUT = '#525252', DARK = '#3d3f42', TAU = Math.PI * 2;
+  // (the river: 724 wide, up to 75 more as the water moves; the sand is always 838 across)
+  const MAP = 14400, SNOW = 2400, RIVER = 724 + 36, BANK = 48, OUT = '#525252', DARK = '#3d3f42', TAU = Math.PI * 2;
   const SKINS = ['#bf8f54', '#cbb091', '#896c4b', '#fadadc', '#ececec', '#c37373', '#4c4c4c', '#ecaff7', '#738cc3', '#8bc373'];
   const TIER = ['', '_g', '_d', '_r', '_e'], TIER_NAME = ['', 'Gold', 'Diamond', 'Ruby', 'Emerald'];
   // [picture, name, length, width, x offset, y offset, swing ms, drawn above the hands]
@@ -12,6 +13,8 @@
     ['grab_1', 'McGrabby', 130, 210, -8, 53, 700], ['musket_1', 'Musket', 205, 205, 25, 0, 0, 1]];
   const ITEMS = ['apple', 'cookie', 'cheese', 'wood_wall', 'stone_wall', 'castle_wall', 'spikes', 'greater_spikes', 'poison_spikes', 'spinning_spikes', 'windmill', 'faster_windmill', 'power_mill', 'mine', 'sapling', 'pit_trap', 'boost_pad', 'turret', 'platform', 'healing_pad', 'spawn_pad', 'blocker', 'teleporter'];
   const FLAT = new Set([15, 16, 18, 19, 20, 21, 22]);               // walked on: under the players
+  // how much larger or smaller than its body the game draws a building's picture
+  const PAD = { 6: -23, 7: -23, 8: -23, 9: -23, 10: 25, 11: 25, 12: 25 };
   const SPIN = { 9: 0.003, 10: 0.0016, 11: 0.0025, 12: 0.005 };     // turns, radians a ms
   const COLORS = { wall: '#a5974c', spike: '#939393', mill: '#a5974c', other: '#cebd5f' };
 
@@ -76,7 +79,8 @@
         let d = o.dir + (SPIN[o.id] ? SPIN[o.id] * t : 0);
         if (tu) { const i = E.last(tu.t, t); if (i >= 0) d = tu.d[i]; }
         g.rotate(d);
-        im = pic('items/' + (ITEMS[o.id] || 'x') + '.png'); size = o.scale * 2.5 + 5.5;
+        im = pic('items/' + (ITEMS[o.id] || 'x') + '.png'); size = o.scale * 2.5 + 5.5 + (PAD[o.id] || 0);
+        if (o.id === 15) g.globalAlpha = 0.6;      // a trap: hidden from others, faint for you
         if (im) g.rotate(Math.PI / 2);
       } else {
         // The game turns each one by chance when the page loads and that isn't in the data: any turn, always the same one.
@@ -225,8 +229,9 @@
           if (o.names && o.look) label(q, L, X(pos.x), Y(pos.y) - (q.scale + 34) * k, 30 * k, look.nameColors ? hex(look['name' + who + 'Color'], '') : '');
           else if (o.names) words((L.team ? '[' + L.team + '] ' : '') + (q.name || 'unknown'), X(pos.x), Y(pos.y) - Math.max(16, (q.scale + 34) * k), size, '#fff');
           g.globalAlpha = 1;
-          if (o.bars !== false) under(o, q, false, pos, q.scale, q.hp.at(t), q.maxHp || 100, good);
+          if (o.bars !== false || o.bar) under(o, q, false, pos, q.scale, q.hp.at(t), q.maxHp || 100, good);
         }
+        if (o.names && o.look) for (const [, pos, kind] of beasts) if (kind.name && !kind.boss && !/^(cow|pig|sheep)/i.test(kind.name)) label({ name: kind.name }, {}, X(pos.x), Y(pos.y) - (kind.scale + 34) * k, 30 * k, '');
         if (o.bars !== false) for (const [b, pos, kind] of beasts) under(o, b, true, pos, kind.scale, b.hp.at(t), kind.health || 100, false);
       }
       if (look.vignette > 0 && look.visualsOn !== false) {

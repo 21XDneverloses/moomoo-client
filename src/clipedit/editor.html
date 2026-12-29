@@ -10,7 +10,7 @@
 <body>
 <main id="room">
   <div id="shot">
-    <div id="view"><video id="video" muted preload="auto"></video><iframe id="stage" title="The clip, drawn again" hidden></iframe></div>
+    <div id="view"><video id="video" muted preload="auto" crossorigin="anonymous"></video><canvas id="fill"></canvas><iframe id="stage" title="The clip, drawn again" hidden></iframe></div>
     <canvas id="words"></canvas>
   </div>
   <div class="load" id="load">Opening the clip…</div>
@@ -53,6 +53,7 @@
 </footer>
 <div class="over" id="over" hidden><div class="box" role="dialog" aria-live="polite"><b id="oText"></b><div class="bar" id="oBar"><i></i></div><div class="btns"><button id="oShow" hidden>Show file</button><button id="oClose">Cancel</button></div></div></div>
 <script src="edit.js"></script>
+<script src="fill.js"></script>
 <script src="editor.js"></script>
 </body>
 </html>

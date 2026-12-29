@@ -53,7 +53,8 @@ module.exports = function setup(d) {
     const w = hidden({ width: Math.ceil(W / k), height: Math.ceil((H + STRIP) / k), useContentSize: true, frame: false, webPreferences: { offscreen: { deviceScaleFactor: k } } }, 'clip-editor-shoot');
     const wc = w.webContents;
     let n = 0, want = null, tell = {};
-    const on = (e, what) => { if (!w.isDestroyed() && e.sender === wc && tell[what]) tell[what](); };
+    let gaps = null;        // what to fill in the recording, of the newest frame
+    const on = (e, what, x) => { if (w.isDestroyed() || e.sender !== wc) return; if (what === 'holes') { gaps = x; if (want && want.shot) want.shot(); } else if (tell[what]) tell[what](); };
     const heard = (what, ms = 30000) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('the match could not be drawn (' + what + ')')), ms); tell[what] = () => { clearTimeout(t); res(); }; });
     const close = () => { ipcMain.removeListener('ce:shoot', on); if (!w.isDestroyed()) w.destroy(); };
     ipcMain.on('ce:shoot', on);
@@ -64,8 +65,9 @@ module.exports = function setup(d) {
       const b = image.toBitmap(), stride = b.length / height, row = (H + STRIP / 2 + 1) * stride;
       let got = 0; for (let i = 0; i < 16; i++) if (b[row + Math.floor((i + 0.5) * W / 16) * 4 + 1] > 127) got |= 1 << i;
       if (got !== want.n) return;
-      const r = want; want = null; clearTimeout(r.timer); clearInterval(r.poke);
-      r.res({ data: b.subarray(0, stride * H), width: W, height: H, stride });
+      const r = want, data = Buffer.from(b.subarray(0, stride * H));
+      r.shot = () => { if (!gaps || gaps.n !== r.n || want !== r) return; want = null; clearTimeout(r.timer); clearInterval(r.poke); r.res({ data, width: W, height: H, stride, holes: gaps.holes }); };
+      r.shot();
     });
     try {
       const ready = heard('ready');

@@ -91,6 +91,9 @@ async function main() {
   console.log('     pixels each switch changes at 3.0 s: ' + seen.join(', '));
   for (const id of ['names', 'bars', 'hp', 'ks', 'hb', 'rings', 'xp', 'slots']) ok(Number(seen.find((s) => s.startsWith(id + ' ')).split(' ')[1]) > 40, `switching ${id} changes the picture`);
   await v(`for (const id of ['hb', 'rings', 'xp']) edit.mods[id] = true; edit.mods.ks = false; edit.pieces[0].to = 4000; sendMods(); paint(); 1`); await sleep(500); await shot(W, 'editor-mods');
+  // a mod taken out: the video keeps playing under it
+  await v(`edit.mods = { ...was, dmg: false, bars: false }; edit.pieces[0].to = info.durMs; sendMods(); paint(); go(500); window.mended = 0; { const f = mend; mend = (h) => { if (h) mended++; f(h); }; } start(); 1`); await sleep(2000); const ran = await v(`[T, mended, stageState]`); await v(`stop(); 1`); await sleep(300); await shot(W, 'editor-out'); ok(ran[0] > 1500 && ran[1] > 3, 'with mods taken out it plays: ' + ran.join());
+  await v(`edit.mods = { ...was, xp: true, dmg: false }; edit.pieces[0].to = 4000; sendMods(); paint(); 1`); await sleep(300);
   r = await v(`ce.save(edit)`); ok(r && r.ok, 'the redrawn clip is saved: ' + JSON.stringify(r));
   const e2 = index().filter((x) => /edited/.test(x.title)).pop();
   if (e2 && e2 !== e1) { const f = path.join(dir, e2.file), p = probe(f); ok(Math.abs(+p.format.duration - 4) < 0.05 && p.packets.length === 240, `${p.packets.length} frames, ${(+p.format.duration).toFixed(2)} s at 60 a second`); const a = still(f, 1, 'redrawn-1s'), b = still(f, 3, 'redrawn-3s'); ok(differ(a, b) > 0.002, 'the picture moves'); }

@@ -8,6 +8,7 @@ const fs = require('fs');
 const mp4 = require('../killclipper/mp4');
 const { read } = require('../killclipper/mp4read');
 const { codecs, lowerFps, autoMbps } = require('../killclipper/plan');
+const { ClipFill } = window;
 const ED = window.ClipEdit || module.exports;        // (a page with Node: edit.js may have taken either way out)
 let cancelled = false, hold = false;        // hold: a match is running, so this waits
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -79,7 +80,7 @@ async function attempt(job, hw) {
   const canvas = new OffscreenCanvas(W, H), g = canvas.getContext('2d', { alpha: false, desynchronized: false });
   g.imageSmoothingQuality = 'high';
   const frames = Math.max(2, Math.round(ED.total(edit) / 1000 * fps)), out = [];
-  let track = null, err = null, clip = null, fh = null, shot = { ms: -1, f: null }, glass = null, pos = 0;
+  let track = null, err = null, clip = null, fh = null, shot = { ms: -1, f: null }, glass = null, fill = null, holes = null, pos = 0;
   const spent = { picture: 0, compose: 0, encode: 0 }; let was = performance.now(); const lap = (k) => { const n = performance.now(); spent[k] += n - was; was = n; };
   const part = job.to + '.data', w = await fs.promises.open(part, 'w'); let chain = Promise.resolve();
   const enc = new VideoEncoder({ error: (e) => { err = e; }, output: (chunk, meta) => {
@@ -91,7 +92,7 @@ async function attempt(job, hw) {
   } });
   try {
     enc.configure(conf);
-    if (job.over) glass = new Glass(W, H);
+    if (job.over) { glass = new Glass(W, H); fill = new ClipFill(new OffscreenCanvas(W, H)); }
     if (!edit.redraw || job.over) { fh = await fs.promises.open(job.from, 'r'); clip = new Clip(await read(job.from), fh); }
     const ask = (ms) => ipcRenderer.invoke('ce:frame', ms);
     const msAt = (i) => Math.round(ED.locate(edit, i * 1000 / fps).src * 10) / 10;
@@ -110,7 +111,7 @@ async function attempt(job, hw) {
           if (!p) throw new Error('the picture could not be drawn');
           if (shot.f) shot.f.close();
           shot = glass ? { ms, f: null } : { ms, f: new VideoFrame(p.data, { format: 'BGRX', codedWidth: p.width, codedHeight: p.height, layout: [{ offset: 0, stride: p.stride }], timestamp: 0 }) };
-          if (glass) glass.put(p);
+          if (glass) { glass.put(p); holes = p.holes; }
           ahead = null;
           for (let k = i + 1; k < Math.min(frames, i + 3); k++) { const m = msAt(k); if (m !== ms) { ahead = { ms: m, p: ask(m) }; ahead.p.catch(() => {}); break; } }
         }
@@ -118,6 +119,7 @@ async function attempt(job, hw) {
       }
       lap('picture');
       g.drawImage(img, c.x * iw, c.y * ih, c.w * iw, c.w * ih, 0, 0, W, H);
+      if (glass && holes) { fill.draw(img, holes); g.drawImage(fill.canvas, c.x * W, c.y * H, c.w * W, c.w * H, 0, 0, W, H); }
       if (glass) g.drawImage(glass.canvas, c.x * W, c.y * H, c.w * W, c.w * H, 0, 0, W, H);
       ED.drawTexts(g, edit, T, W, H);
       lap('compose');
@@ -136,7 +138,7 @@ async function attempt(job, hw) {
     return { frames: out.length, bytes: (await fs.promises.stat(job.to)).size, durMs: Math.round(frames * 1000 / fps), fps, width: W, height: H, codec: 'H.264', spent: Object.entries(spent).map(([k, v]) => k + '=' + (v / frames).toFixed(1)).join(' ') };
   } finally {
     if (enc.state !== 'closed') enc.close();
-    if (clip) clip.stop(); if (glass) glass.end(); if (shot.f) shot.f.close(); if (fh) await fh.close();
+    if (clip) clip.stop(); if (glass) glass.end(); if (fill) fill.end(); if (shot.f) shot.f.close(); if (fh) await fh.close();
     await w.close().catch(() => {}); await fs.promises.rm(part, { force: true }).catch(() => {});
   }
 }

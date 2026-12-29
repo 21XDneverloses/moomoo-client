@@ -18,10 +18,10 @@ window.addEventListener('message', (e) => {
   if (e.data.stage === 'ready') ipcRenderer.send('ce:shoot', 'ready');
   else if (e.data.stage === 'loaded') ipcRenderer.send('ce:shoot', 'loaded', { duration: e.data.duration });
   else if (e.data.stage === 'pictures') dirtyAt = performance.now();
-  else if (e.data.stage === 'drawn' && busy && e.data.n === busy.n) { if (busy.done) { busy.done(); return; } bits.forEach((b, i) => { b.style.background = busy.n >> i & 1 ? '#fff' : '#000'; }); busy = null; }
+  else if (e.data.stage === 'drawn' && busy && e.data.n === busy.n) { if (busy.done) { busy.done(); return; } ipcRenderer.send('ce:shoot', 'holes', { n: busy.n, holes: e.data.holes }); bits.forEach((b, i) => { b.style.background = busy.n >> i & 1 ? '#fff' : '#000'; }); busy = null; }
 });
 const draw = (t, n) => new Promise((done) => { busy = { n, done }; frame.contentWindow.postMessage({ t, n }, '*'); });
-ipcRenderer.on('ce:load', (_e, x) => { layout(x); frame.contentWindow.postMessage({ load: x.stage }, '*'); });
+ipcRenderer.on('ce:load', (_e, x) => { layout(x); frame.contentWindow.postMessage({ load: { ...x.stage, exact: true } }, '*'); });
 // Every picture the clip needs has to be there before the first frame counts.
 ipcRenderer.on('ce:warm', async (_e, times) => {
   let n = 1e6; for (const t of times) await draw(t, ++n);
