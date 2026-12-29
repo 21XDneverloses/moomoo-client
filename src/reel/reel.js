@@ -1,12 +1,12 @@
 'use strict';
-// The highlight reel's window: song search, the timeline and the preview. What a
+// The highlight reel's window: the song, the timeline and the preview. What a
 // reel is and what it shows when is in plan.js, how it looks in fx.js, how it
 // sounds in sound.js; the file is made from the same three (export.js).
 /* global ReelBeat, ReelPlan, ReelSound, ReelFx, app */
 const P = ReelPlan, $ = (id) => document.getElementById(id), el = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; };
 const btn = (text, fn, cls, title) => { const b = el('button', cls, text); b.type = 'button'; if (title) b.title = title; b.onclick = fn; return b; };
 let clips = [], song = null, buffer = null, reel = null, L = null, T = 0, sel = -1, tab = 'song', past = [], future = [], playing = false, fx = null, ready = false;
-let ctx = null, node = null, sound = null, soundKey = '', startedAt = 0, startedT = 0, loop = 0, picking = '', turn = 0, saving = false, results = [], noHint = '';
+let ctx = null, node = null, sound = null, soundKey = '', startedAt = 0, startedT = 0, loop = 0, picking = false, turn = 0, saving = false, noHint = '';
 const mm = (ms) => { const s = Math.max(0, ms) / 1000; return `${Math.floor(s / 60)}:${(Math.floor(s * 10 % 600) / 10).toFixed(1).padStart(4, '0')}`; }, clipOf = (id) => clips.find((c) => c.id === id);
 const beat = () => (song ? song.beat : P.NO_SONG), seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 function say(text, bad) { $('msg').textContent = text || ''; $('msg').classList.toggle('bad', !!bad); clearTimeout(say.t); if (text) say.t = setTimeout(() => { $('msg').textContent = ''; }, bad ? 9000 : 5000); }
@@ -30,8 +30,8 @@ async function bufferOf(s) {
   if (Number.isFinite(long) && long > 20 * 60) throw Object.assign(new Error('That song is longer than 20 minutes. Use a shorter one.'), { plain: true });
   return ReelSound.decode(bytes);
 }
-async function loadBuffer(s) { try { const b = await bufferOf(s); buffers.set(s.file, b); if (song === s) { buffer = b; soundKey = ''; if (playing) resound(); } } catch { if (song === s) songSay('The song can\'t be read any more. Pick another one.', true); } }
-// A downloaded (or your own) song goes into the reel only once it is known to work.
+async function loadBuffer(s) { try { const b = await bufferOf(s); buffers.set(s.file, b); if (song === s) { buffer = b; soundKey = ''; if (playing) resound(); } } catch { if (song === s) songSay('The song can\'t be read any more. Add another one.', true); } }
+// A song goes into the reel only once it is known to work.
 async function use(s) {
   songSay('Finding the beat…');
   try {
@@ -44,33 +44,17 @@ async function use(s) {
     say(had ? 'The reel was edited again for this song.' : 'The kills are on the beat of this song.');
   } catch (e) { app.call('badSong', s.file); songSay(e.plain ? e.message : 'That song can\'t be used. Your reel is unchanged.', true); }
 }
-async function pick(action, x) {
-  if (picking) return; const mine = picking = x || 'own'; quiet(); songSay(action === 'pick' ? 'Downloading…' : ''); paintSongs(); const r = await app.call(action, x);
-  if (r && r.song) await use(r.song); else songSay(r && r.error ? r.error + ' Your reel is unchanged.' : '', true);
-  if (picking === mine) picking = ''; paintSongs();
+async function addSong() {
+  if (picking) return; picking = true; songSay(''); paintSongs(); const r = await app.call('own');
+  if (r && r.song) await use(r.song); else songSay(r && r.error ? r.error + ' Your reel is unchanged.' : '', true); picking = false; paintSongs();
 }
-const ear = $('ear'); let hearing = '';
-function quiet() { hearing = ''; ear.pause(); ear.removeAttribute('src'); ear.load(); paintSongs(); }
-function listen(s) { if (hearing === s.id) return quiet(); stop(); hearing = s.id; ear.src = info.base + 'reel/listen/' + s.id; ear.play().catch(() => {}); paintSongs(); }
-ear.onerror = () => { if (!hearing) return; quiet(); songSay('That song can\'t be played right now. Check your internet connection or try another one.', true); };
-ear.onended = () => quiet();
-$('find').onsubmit = async (e) => {
-  e.preventDefault(); quiet(); results = []; paintSongs(); songSay('Searching…'); $('find').lastElementChild.disabled = true; const r = await app.call('search', $('q').value); $('find').lastElementChild.disabled = false;
-  if (!r || r.stale) return; if (r.error) return songSay(r.error, true); results = r.songs; songSay(`${results.length} song${results.length === 1 ? '' : 's'} you may use in videos.`); paintSongs();
-};
-$('own').onclick = () => pick('own');
+$('own').onclick = addSong;
 function paintSongs() {
   const now = $('songNow'); now.textContent = '';
   if (song) {
     now.append(el('h2', '', song.title), el('p', '', [song.by && 'by ' + song.by, song.from].filter(Boolean).join(' · ')), el('p', '', [song.licence, song.note].filter(Boolean).join(': ')), el('p', '', `${Math.round(song.beat.bpm)} beats a minute${song.beat.sure ? '' : ' (even pace)'} · ${mm(song.beat.durMs).replace(/\.\d$/, '')}`));
     const row = el('div', 'row'); if (song.by) row.append(btn('Copy credit', async () => { const r = await app.call('credit', song); say(r && r.ok ? 'Credit copied. Paste it under your video.' : 'Nothing to copy.', !(r && r.ok)); })); if (song.page) row.append(btn('Song page', () => app.call('page', song.page))); if (row.children.length) now.append(row);
-  } else now.append(el('h2', '', 'Pick a song'), el('p', '', 'Search below or add your own file. The kills land on its beat.'));
-  const box = $('results'); box.textContent = '';
-  for (const s of results) {
-    const d = el('div', 'song' + (hearing === s.id ? ' on' : '')), u = btn(picking === s.id ? 'Stop' : 'Use', () => (picking === s.id ? app.call('stopPick') : pick('pick', s.id)), 'use' + (picking === s.id ? '' : ' go')); u.disabled = !!picking && picking !== s.id;
-    const b = el('b', '', s.title); b.title = s.title; const e = btn(hearing === s.id ? '❚❚' : '▶', () => listen(s), 'ear', 'Listen'); e.setAttribute('aria-label', (hearing === s.id ? 'Stop ' : 'Listen to ') + s.title);
-    const i = el('span', '', [s.by, s.ms ? mm(s.ms).replace(/\.\d$/, '') : '', s.licence, s.from].filter(Boolean).join(' · ')); i.title = s.note; d.append(e, b, i, u); box.append(d);
-  }
+  } else now.append(el('h2', '', 'Add a song'), el('p', '', 'Add a song file from your computer. The kills land on its beat.'));
   $('own').disabled = !!picking;
 }
 
@@ -121,7 +105,7 @@ async function resound() {
   startedAt = ctx.currentTime + 0.03; startedT = T; if (sound) { node = ctx.createBufferSource(); node.buffer = sound; node.connect(ctx.destination); node.start(startedAt, Math.min(T, L.total) / 1000); }
 }
 async function play() {
-  if (playing) return stop(); if (!reel.shots.length) return say('Add a clip first.', true); quiet(); ctx = ctx || new AudioContext({ sampleRate: ReelSound.RATE }); if (T >= L.total - 50) T = 0;
+  if (playing) return stop(); if (!reel.shots.length) return say('Add a clip first.', true); ctx = ctx || new AudioContext({ sampleRate: ReelSound.RATE }); if (T >= L.total - 50) T = 0;
   playing = true; $('play').textContent = '❚❚'; $('play').setAttribute('aria-label', 'Pause'); startedAt = ctx.currentTime + 1e6; await resound(); clearInterval(loop); if (playing) loop = setInterval(tick, 15);      // (not requestAnimationFrame: FPS Unlock runs it far too often)
 }
 function stop() { if (!playing) return; playing = false; turn++; clearInterval(loop); if (node) { try { node.stop(); } catch { /* not started */ } node = null; } for (const p of pool.values()) p.v.pause(); if (ctx) ctx.suspend(); $('play').textContent = '▶'; $('play').setAttribute('aria-label', 'Play'); still(); }
@@ -189,7 +173,7 @@ $('undo').onclick = () => step(past, future); $('redo').onclick = () => step(fut
 document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => { tab = b.dataset.v; paint(); }; });
 function paint() {
   document.querySelectorAll('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.v === tab); b.setAttribute('aria-selected', String(b.dataset.v === tab)); }); document.querySelectorAll('section').forEach((s) => s.classList.toggle('on', s.dataset.tab === tab));
-  $('undo').disabled = !past.length; $('redo').disabled = !future.length; $('shuffle').disabled = reel.shots.length < 1; $('play').disabled = !reel.shots.length; $('save').disabled = !song || !reel.shots.length; $('save').title = !reel.shots.length ? 'Add a clip first' : !song ? 'Pick a song first' : 'Make the video';
+  $('undo').disabled = !past.length; $('redo').disabled = !future.length; $('shuffle').disabled = reel.shots.length < 1; $('play').disabled = !reel.shots.length; $('save').disabled = !song || !reel.shots.length; $('save').title = !reel.shots.length ? 'Add a clip first' : !song ? 'Add a song first' : 'Make the video';
   document.querySelectorAll('[data-fx]').forEach((i) => { i.checked = reel.fx[i.dataset.fx]; }); $('power').value = String(reel.power); $('want').value = String(reel.want);
   $('load').hidden = !!reel.shots.length; if (!reel.shots.length) $('load').textContent = clips.length ? 'The reel is empty. Add clips on the right.' : noHint;
   if (tab === 'song') paintSongs(); if (tab === 'clips') paintClips(); if (tab === 'shot') paintShot(); paintTrack(); paintWave();
@@ -201,7 +185,7 @@ addEventListener('resize', () => { if (!ready) return; fit(); paint(); still(); 
 const over = (text, note, x = {}) => { $('over').hidden = false; $('oText').textContent = text; $('oNote').textContent = note || ''; $('oBar').hidden = !x.bar; for (const k of ['oCredit', 'oShow', 'oStop']) $(k).hidden = !x[k]; $('oClose').textContent = x.close || 'Close'; };
 let asking = false; const progress = (p) => { const n = Math.round(p.p * 100); $('oBar').firstElementChild.style.width = n + '%'; if (!asking) $('oText').textContent = p.hold ? 'Waiting until your match is over…' : `Making the video… ${n}%`; };
 async function save() {
-  if (saving) return; stop(); quiet(); saving = true; asking = false; over('Making the video…', 'You can keep this window in the background. If you join a match, saving waits for it to end.', { bar: true, close: 'Cancel' }); $('oBar').firstElementChild.style.width = '0';
+  if (saving) return; stop(); saving = true; asking = false; over('Making the video…', 'You can keep this window in the background. If you join a match, saving waits for it to end.', { bar: true, close: 'Cancel' }); $('oBar').firstElementChild.style.width = '0';
   const r = await app.call('save', { reel, song }); saving = asking = false;
   if (r && r.ok) over('Your reel is saved.', `It is on the Clips page under Saved, ${(r.bytes / 1e6).toFixed(0)} MB.${r.credit ? ' Name the artist when you post it: ' + r.credit : ''}`, { oShow: true, oCredit: !!r.credit }); else if (r && r.cancelled) $('over').hidden = true; else over('The reel was not saved.', (r && r.error) || 'That didn\'t work.');
 }
@@ -209,7 +193,7 @@ $('save').onclick = save; $('oShow').onclick = () => app.call('show'); $('oCredi
 $('oStop').onclick = () => app.call('close'); $('oClose').onclick = () => { if (asking) { asking = false; over('Making the video…', '', { bar: true, close: 'Cancel' }); } else if (saving) app.call('cancel'); else $('over').hidden = true; };
 app.on((what, x) => {
   if (what === 'progress') progress(x); else if (what === 'closing') { asking = true; over('The reel is still being saved.', 'Closing the window now stops it, and nothing is kept of the video.', { bar: true, oStop: true, close: 'Keep saving' }); }
-  else if (what === 'download' && picking) songSay(`Downloading… ${x.p ? Math.round(x.p * 100) + '%' : (x.n / 1e6).toFixed(1) + ' MB'}`); else if (what === 'match' && playing) { stop(); say('Paused, because your match started.'); }
+  else if (what === 'match' && playing) { stop(); say('Paused, because your match started.'); }
 });
 addEventListener('keydown', (e) => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$('over').hidden || !ready) return; const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
@@ -226,5 +210,5 @@ let info = null;
   try { fx = new ReelFx($('view')); } catch (e) { $('load').textContent = 'The preview needs a graphics card that can draw it (' + e.message + ').'; return; }
   reel = info.reel; if (!reel || (!reel.shots.length && !info.lost)) { reel = null; reel = auto(); }
   ready = true; fit(); refresh(); remember();
-  const gone = [info.lost > 0 ? `${info.lost} shot${info.lost === 1 ? ' was' : 's were'} taken out because the clip is gone.` : '', info.songGone ? 'The song is gone. Pick another one.' : '', info.bad.length ? `${info.bad.length} clip${info.bad.length === 1 ? '' : 's'} can't be read and ${info.bad.length === 1 ? 'is' : 'are'} left out.` : ''].filter(Boolean).join(' '); if (gone) say(gone, true);
+  const gone = [info.lost > 0 ? `${info.lost} shot${info.lost === 1 ? ' was' : 's were'} taken out because the clip is gone.` : '', info.songGone ? 'The song is gone. Add another one.' : '', info.bad.length ? `${info.bad.length} clip${info.bad.length === 1 ? '' : 's'} can't be read and ${info.bad.length === 1 ? 'is' : 'are'} left out.` : ''].filter(Boolean).join(' '); if (gone) say(gone, true);
 })();

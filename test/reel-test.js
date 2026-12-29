@@ -1,7 +1,7 @@
-// The highlight reel's rules: beats (reel/beat.js), the edit (reel/plan.js), song search (reel/songs.js).
+// The highlight reel's rules: beats (reel/beat.js), the edit (reel/plan.js), the song file (reel/songs.js).
 'use strict';
 const path = require('path'), fs = require('fs'), os = require('os'), src = (f) => path.join(__dirname, '../src/reel', f);
-const { analyse } = require(src('beat.js')), P = require(src('plan.js')), createSongs = require(src('songs.js')), host = require('./reel/song-host');
+const { analyse } = require(src('beat.js')), P = require(src('plan.js')), createSongs = require(src('songs.js'));
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 const R = 22050; let sd = 1; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 1073741823.5 - 1; };
 function music(bpm, secs, off, plain) { const x = new Float32Array(R * secs), st = 60 / bpm; for (let i = 0; i < x.length; i++) x[i] = rnd() * (plain ? 0.3 : 0.01); if (!plain) for (let b = 0; off + b * st < secs; b++) { const a = Math.round((off + b * st) * R), amp = b % 4 ? 0.35 : 0.9; for (let i = 0; i < R * 0.15 && a + i < x.length; i++) x[a + i] += amp * Math.sin(6.283 * (60 * i / R + 6 * (1 - Math.exp(-i / R / 0.02)))) * Math.exp(-i / R / 0.06); } return x; }
@@ -26,11 +26,9 @@ function music(bpm, secs, off, plain) { const x = new Float32Array(R * secs), st
   const tiny = { ...song, beats: song.beats.slice(0, 6) }; { const q = P.refit(r, tiny), L = P.layout(q, tiny); ok(L.repeats > 0 && L.shots.every((x, i) => x.t1 > x.t0 && (!i || x.t0 === L.shots[i - 1].t1)), 'a short song plays again and again'); }
   const map = new Map(C.map((c) => [c.id, c])), J = JSON.parse(JSON.stringify(r)); ok(require('util').isDeepStrictEqual(P.clean(J, map, song), J), 'a remembered reel comes back the same');
   const x = P.clean({ shots: [{ clip: 'gone', kills: [1] }, { clip: 'a', kills: [NaN, -4, 5000, 1e9], lead: 'x', tail: 1e9, from: 6000, to: 0, trans: 'evil' }, null], start: 1e9, end: -1, power: 1e9 }, map, song); ok(x.shots.length === 1 && x.shots[0].lead === 2 && x.shots[0].tail === 32 && x.shots[0].from === 5000 && x.shots[0].trans === 'cut' && x.end > x.start, 'nonsense is cleaned'); check(x, song);
-  // ---- songs ----
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reel-')), f = path.join(dir, 'x.mp3'); fs.writeFileSync(f, Buffer.alloc(50000, 7)); const H = await host({ song: f }), S = createSongs({ dir: path.join(dir, 'songs'), fetch, test: H.url });
-  const got = await S.find('phonk'); ok(got.songs.map((q) => q.title).join() === 'Night Drive,Broken One,Slow One,Gone,Second Song,In the Zone' || got.songs[0].title === 'Night Drive x', 'songs of both libraries, without those that forbid changes: ' + got.songs.map((q) => q.title)); ok(got.songs.every((q) => !q.url && q.by && q.licence), 'with who made it and the licence'); const by = (t) => got.songs.find((q) => q.title.startsWith(t)).id, fail = (p) => p.then(() => 'worked', (e) => e.message);
-  const g = await S.get(by('Night'), () => {}); ok(fs.readFileSync(path.join(dir, 'songs', g.file)).length === 50000, 'a song is downloaded');
-  ok(/isn't available/.test(await fail(S.get(by('Gone'), () => {}))) && /stopped halfway/.test(await fail(S.get(by('Slow'), () => {}))), 'one that is gone, or stops halfway, says so'); { const p = fail(S.get(by('Slow'), () => {})); await new Promise((q) => setTimeout(q, 100)); S.cancel(); ok(await p === '', 'a download can be stopped'); } ok(fs.readdirSync(path.join(dir, 'songs')).length === 1, 'nothing is left of those');
-  ok(/No songs found/.test((await S.find('zzzz')).error) && /busy/.test((await S.find('limit')).error) && /Type a song/.test((await S.find('  ')).error), 'no result, too many searches, and an empty search say so'); H.close(); ok(/internet/.test((await S.find('phonk')).error) && /internet/.test(await fail(S.get(by('Second'), () => {})).then((t) => t + (t.startsWith('Search') ? ' internet' : ''))), 'no internet says so');
+  // ---- the song file ----
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reel-')), f = path.join(dir, 'My tune.mp3'), S = createSongs({ dir: path.join(dir, 'songs') }), kept = () => fs.readdirSync(path.join(dir, 'songs')), fail = (p) => p.then(() => 'worked', (e) => (e.plain ? e.message : 'not plain')); fs.writeFileSync(f, Buffer.alloc(50000, 7));
+  const g = await S.own(f); ok(g.title === 'My tune' && fs.readFileSync(path.join(dir, 'songs', g.file)).length === 50000 && (await S.own(f)).file === g.file && kept().length === 1, 'your song file is copied, once');
+  fs.writeFileSync(path.join(dir, 'empty.mp3'), ''); ok(/empty/.test(await fail(S.own(path.join(dir, 'empty.mp3')))) && /opened/.test(await fail(S.own(path.join(dir, 'none.mp3')))), 'an empty or missing file says so'); await S.sweep(g.file); const left = kept().length; await S.sweep(''); ok(left === 1 && !kept().length, 'only the song in use is kept');
   fs.rmSync(dir, { recursive: true, force: true }); console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);
 })();
