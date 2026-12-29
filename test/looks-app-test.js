@@ -113,8 +113,8 @@ async function main() {
 
   // fast clicking, ending on none
   for (let i = 0; i < 60; i++) { ipcMain.emit('mmc:set', { sender: G.webContents }, 'look', i % 3 === 2 ? '' : L.THEMES[i % 8].id); if (i % 7 === 0) await sleep(15); }
-  ipcMain.emit('mmc:set', { sender: G.webContents }, 'look', ''); const t60 = Date.now(), back = await until(async () => same(saved(), own) && await pixel(G, 100, 300) === '#336633', 5000); console.log('     settled after ' + (Date.now() - t60) + ' ms'); await sleep(1200);
-  ok(back && same(saved(), own) && await pixel(G, 100, 300) === '#336633', '60 quick switches end on the old look');
+  ipcMain.emit('mmc:set', { sender: G.webContents }, 'look', ''); const t60 = Date.now(), again = await until(async () => same(saved(), own) && await pixel(G, 100, 300) === '#336633', 5000); console.log('     settled after ' + (Date.now() - t60) + ' ms'); await sleep(1200);
+  ok(again && same(saved(), own) && await pixel(G, 100, 300) === '#336633', '60 quick switches end on the old look');
   ok(await js(G, `document.querySelectorAll('#mmc-theme').length === 1 && document.querySelectorAll('#mmc-settings-host').length === 1`), 'one style and one menu in the page');
   // bad values change nothing
   for (const v of ['nope', 5, null, { a: 1 }]) ipcMain.emit('mmc:set', { sender: G.webContents }, 'look', v);
