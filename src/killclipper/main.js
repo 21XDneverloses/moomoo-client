@@ -392,6 +392,13 @@ module.exports.setup = function setup(d) {
     close().then(() => app.quit());
   });
 
+  // The recorder's window is never seen, so it must not keep the app running once the last
+  // real one is closed ('window-all-closed' doesn't come while it is there). One that still
+  // makes a video (sharing a clip, saving an edit) is waited for: it closes when it is done.
+  app.on('browser-window-created', (_e, w) => w.on('closed', () => setTimeout(() => {
+    if (alive(rec) && BrowserWindow.getAllWindows().every((x) => x === rec)) { log('last window closed'); app.quit(); }
+  }, 500)));
+
   // Not before the app has a window of its own: the recorder's would be the only
   // one, and closing it after the encoder check would quit the app.
   app.once('browser-window-created', () => setTimeout(sync, 0));
