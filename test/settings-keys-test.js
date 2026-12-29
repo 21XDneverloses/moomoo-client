@@ -49,7 +49,7 @@ NEW.push('cursorOn', 'cursorStyle', 'cursorColor', 'cursorSize', 'cursorOutline'
   'nameColors', 'nameSelfColor', 'nameTeamColor', 'nameEnemyColor',
   'hbarOn', 'hbarLength', 'hbarThick', 'hbarVertical', 'hbarSide', 'hbarWho');
 NEW.push('killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast', 'kcMods');
-NEW.push('replayOn', 'replayMarkKey', 'replayDiskMB', 'replayAuto', 'replayAutoHide');
+NEW.push('replayOn', 'replayMarkKey', 'replayDiskMB', 'replayAuto', 'replayAutoWho', 'replayAutoHide');
 ok(DEFAULTS.replayAuto === false, 'automatic replay markers start off');
 ok(DEFAULTS.replayOn === false, 'Match Replay starts off');
 ok(DEFAULTS.killclipper === false, 'Killclipper starts off');
