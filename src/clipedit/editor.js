@@ -207,12 +207,12 @@ function paint() {
   video.hidden = drawn(); if (!staged() || drawn() || bare()) $('fill').hidden = true; if (!bare()) $('mix').hidden = true; stage.style.visibility = staged() && stageState === 'loaded' ? '' : 'hidden'; stage.hidden = !edit.redraw;
   for (const b of $('source').children) { b.classList.toggle('on', (b.dataset.v === 'redraw') === edit.redraw); b.setAttribute('aria-pressed', String((b.dataset.v === 'redraw') === edit.redraw)); if (b.dataset.v === 'redraw') b.disabled = !stageData; }
   $('srcNote').textContent = !stageData ? 'This clip has no match data, so the mods in it can\'t be changed. Clips recorded from 1.0.68 on have it (Killclipper settings: Mod Choices in Clips).'
-    : edit.redraw && info.clean ? 'Your recording. This clip was also recorded without mods, so any of them can be switched off completely.'
+    : edit.redraw && info.clean ? 'Your recording. This clip was also recorded without mods, so they can be switched off completely.'
     : edit.redraw && !drawn() ? 'Your recording. Mods you switch on are drawn over it, and where one was that you switch off, just that spot is drawn again.'
     : edit.redraw ? 'The Hurt Flash covers the whole picture. Without it the clip is drawn again from the match, so it looks a little different from the recording, and the game\'s own item bar, map and leaderboard are not in it.' + (info.match.fromMs < -300 ? ` The match began ${mm(-info.match.fromMs)} into this clip; the picture stands still until then.` : '')
       : 'The recording, with the mods you had on. To switch mods, pick "Choose mods" or tick one.';
   const m = $('mods'); m.hidden = !stageData; m.classList.toggle('off', !edit.redraw); if (!m.children.length) for (const x of ED.MODS) { const l = el('label'), i = el('input'); i.type = 'checkbox'; i.dataset.id = x.id; i.onchange = () => { stop(); change(() => { edit.redraw = true; edit.mods[x.id] = i.checked; }); sendMods(); }; l.append(i, x.name); m.append(l); }
-  for (const i of m.querySelectorAll('input')) { i.checked = !!edit.mods[i.dataset.id]; i.disabled = stageState === 'loaded' && ED.fixed(i.dataset.id, was, cfg, !!info.clean, stageBar); i.parentNode.title = i.disabled ? 'It is on the game\'s own item bar, and this clip doesn\'t know enough about that bar to change it. Newer clips do.' : ''; }
+  for (const i of m.querySelectorAll('input')) { i.checked = !!edit.mods[i.dataset.id]; i.disabled = ED.fixed(i.dataset.id, was, cfg, !!info.clean, stageState === 'loaded' && stageBar); i.parentNode.title = i.disabled && stageState !== 'loaded' ? 'Pick "Choose mods" first.' : i.disabled ? 'It is on the game\'s own item bar, and this clip doesn\'t know enough about that bar to change it. Newer clips do.' : ''; }
   // pieces
   const P = $('pieces'); P.textContent = ''; let at = 0;
   edit.pieces.forEach((p, i) => {
