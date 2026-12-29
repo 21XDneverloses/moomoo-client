@@ -160,7 +160,7 @@
     if (t - time > 400) for (const back of [240, 120]) if (t - back > time) { runTo(t - back); time = t - back; camera(time); hooks(); }
     runTo(t); time = t;
     const g = G();
-    for (const q of R.players) { const e = g.players.get(q.sid); if (e && e.name === q.name) e.dir = q.me && mouse ? aim() : q.track.at(t - TICK, out).d; }
+    for (const q of R.players) { if (q.spawns[0] > t) continue; const e = g.players.get(q.sid); if (e && e.name === q.name) e.dir = q.me && mouse ? aim() : q.track.at(t - TICK, out).d; }
     camera(t); if (!over) hooks(); world();
   }
   // ---- over the recording ----
@@ -202,7 +202,7 @@
       const b = R.animals.findLast((x) => x.sid === e.sid), kind = b && R.kinds.get(b.type), w = mg.measureText(kind && kind.name && !/^(cow|pig|sheep)/i.test(kind.name) ? kind.name : 'Jononthecool').width / 2 + 8;
       return box(e.x - w, e.y - e.scale - 53, 2 * w, 38);
     }
-    const q = R.players.find((x) => x.sid === e.sid && x.name === e.name), L = q && q.look.at(time), icon = L && (L.leader || L.icon > 0) ? 100 : 0;
+    const q = R.players.findLast((x) => x.sid === e.sid && x.name === e.name && x.spawns[0] <= time), L = q && q.look.at(time), icon = L && (L.leader || L.icon > 0) ? 100 : 0;
     const w = mg.measureText((e.name || 'unknown') + (L && L.team ? '[' + L.team + '] ' : '')).width / 2 + 8 + (q && q.clan ? mg.measureText('solo:' + q.clan).width / 2 : L && L.team ? (tight ? 28 : 45) : 0) + (tight ? 0 : icon);      // (older clips don't have the clan)
     return box(e.x - w, e.y - e.scale - 34 - (icon && !tight ? 38 : 19), 2 * w, icon && !tight ? 70 : 38);
   }
