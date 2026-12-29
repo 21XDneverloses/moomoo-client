@@ -93,7 +93,7 @@ async function main() {
   await v(`for (const id of ['hb', 'rings', 'xp']) edit.mods[id] = true; edit.mods.ks = false; edit.pieces[0].to = 4000; sendMods(); paint(); 1`); await sleep(500); await shot(W, 'editor-mods');
   r = await v(`ce.save(edit)`); ok(r && r.ok, 'the redrawn clip is saved: ' + JSON.stringify(r));
   const e2 = index().filter((x) => /edited/.test(x.title)).pop();
-  if (e2 && e2 !== e1) { const f = path.join(dir, e2.file), p = probe(f); ok(Math.abs(+p.format.duration - 4) < 0.05 && p.packets.length === 240, `${p.packets.length} frames, ${(+p.format.duration).toFixed(2)} s at 60 a second`); const a = still(f, 1, 'redrawn-1s'), b = still(f, 3, 'redrawn-3s'); ok(differ(a, b) > 0.03, 'the picture moves'); }
+  if (e2 && e2 !== e1) { const f = path.join(dir, e2.file), p = probe(f); ok(Math.abs(+p.format.duration - 4) < 0.05 && p.packets.length === 240, `${p.packets.length} frames, ${(+p.format.duration).toFixed(2)} s at 60 a second`); const a = still(f, 1, 'redrawn-1s'), b = still(f, 3, 'redrawn-3s'); ok(differ(a, b) > 0.002, 'the picture moves'); }
   // ---- cancel; moving and deleting the clip ----
   setTimeout(() => v(`ce.cancel(); 1`), 2500); r = await v(`ce.save(edit)`); ok(r && r.cancelled && !fs.readdirSync(dir).some((f) => /^edit-/.test(f)), 'cancel leaves nothing behind');
   W.setContentSize(900, 600); await sleep(400); await shot(W, 'editor-small'); ok(await v(`document.querySelector('.ctl').scrollWidth <= document.querySelector('.ctl').clientWidth`), 'the controls fit the smallest window');

@@ -715,6 +715,7 @@ module.exports = function hudModsPage(initial) {
   const reloadClassic = () => (cfg.reloadStyle || 'dots') === 'dots' && (cfg.reloadWho || 'self') === 'self' && (cfg.reloadPos || 'above') === 'above' &&
     !cfg.reloadHideReady && !cfg.reloadOnlyHeld && (Number(cfg.reloadSize) || 100) === 100 &&
     colOr(cfg.reloadPrimary, '#3399ff').toLowerCase() === '#3399ff' && colOr(cfg.reloadSecondary, '#ff69b4').toLowerCase() === '#ff69b4';
+  window.__mmcReloadOwn = () => !reloadClassic();
   window.__mmcReloadDraw = function (A, ue, p, x, y) {
     try {
       if (!cfg.reloadDots || !p || !p.isPlayer || !A || !visualsShown() || reloadClassic()) return false;

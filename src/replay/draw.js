@@ -30,10 +30,14 @@
     return get;
   }
 
-  root.ReplayDraw = function ReplayDraw(canvas, R, sets, redraw) {
-    const g = canvas.getContext('2d', { alpha: false }), pic = pictures(sets || {}, redraw), E = root.ReplayEngine;
+  root.ReplayDraw = function ReplayDraw(canvas, R, sets, redraw, clear) {
+    const g = canvas.getContext('2d', { alpha: !!clear }), pic = pictures(sets || {}, redraw), E = root.ReplayEngine;
     let W = 0, H = 0, dpr = 1, k = 1, cx = 0, cy = 0, T = 0;
     const p0 = { x: 0, y: 0, d: 0 };
+    let look = {};
+    const hex = (c, d) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : d);
+    // the health bar, or what the clip editor has for it (o.bar: the client's own bars)
+    const under = (o, u, animal, ...a) => { if (o.bar) o.bar(g, u, animal, a[4]); else bar(...a); };
     const biome = (y) => (y <= SNOW ? 1 : y >= MAP - SNOW ? 2 : 0);
     const layerOf = (o) => (o.id >= 0 ? (FLAT.has(o.id) ? 0 : 1) : o.type === 0 ? 2 : 1);
     const layers = [[], [], []];
@@ -120,11 +124,12 @@
     }
 
     function ground() {
-      g.fillStyle = '#b6db66'; g.fillRect(0, 0, W, H);
-      const band = (y0, y1, c) => { const a = Math.max(0, Y(y0)), b = Math.min(H, Y(y1)); if (b > a) { g.fillStyle = c; g.fillRect(0, a, W, b - a); } };
-      band(-1e6, SNOW, '#fff'); band(MAP - SNOW, 1e6, '#dbc666');
-      band(MAP / 2 - RIVER / 2 - BANK, MAP / 2 + RIVER / 2 + BANK, '#dbc666'); band(MAP / 2 - RIVER / 2, MAP / 2 + RIVER / 2, '#91b2db');
-      if (k > 0.3) {
+      const c = (k, d) => (look.mapColors ? hex(look[k], d) : d);
+      g.fillStyle = c('mapGrass', '#b6db66'); g.fillRect(0, 0, W, H);
+      const band = (y0, y1, f) => { const a = Math.max(0, Y(y0)), b = Math.min(H, Y(y1)); if (b > a) { g.fillStyle = f; g.fillRect(0, a, W, b - a); } };
+      band(-1e6, SNOW, c('mapSnow', '#ffffff')); band(MAP - SNOW, 1e6, c('mapDesert', '#dbc666'));
+      band(MAP / 2 - RIVER / 2 - BANK, MAP / 2 + RIVER / 2 + BANK, c('mapBank', '#dbc666')); band(MAP / 2 - RIVER / 2, MAP / 2 + RIVER / 2, c('mapRiver', '#91b2db'));
+      if (k > 0.3 && !look.hideGrid) {
         const step = 60 * k; g.strokeStyle = 'rgba(0,0,0,.06)'; g.lineWidth = Math.max(1, 4 * k); g.beginPath();
         for (let x = ((W / 2 - cx * k) % step + step) % step; x < W; x += step) { g.moveTo(x, 0); g.lineTo(x, H); }
         for (let y = ((H / 2 - cy * k) % step + step) % step; y < H; y += step) { g.moveTo(0, y); g.lineTo(W, y); }
@@ -145,13 +150,19 @@
     }
 
     // o: { x, y, scale (screen px per world unit), follow, trail, screen, names, marks }
-    // The clip editor also gives: place(unit, isAnimal) -> { x, y, d } (where the overlay mods have them), bars, noTexts
+    // The clip editor also gives: place(unit, isAnimal) -> { x, y, d } (where the overlay mods have them), bars, noTexts,
+    // look: the client's settings for map, name and health bar colours, spots: null (all of it) or the only places to draw, [[x, y, w, h]]
     function draw(t, o) {
       dpr = root.devicePixelRatio || 1; W = canvas.clientWidth; H = canvas.clientHeight;
       const pw = Math.round(W * dpr), ph = Math.round(H * dpr);
       if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
       g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingQuality = 'high';
-      T = t; k = o.scale; cx = o.x; cy = o.y;
+      T = t; k = o.scale; cx = o.x; cy = o.y; look = o.look || {};
+      if (!o.spots) { scene(t, o); return; }
+      g.clearRect(0, 0, W, H); if (!o.spots.length) return;
+      g.save(); g.beginPath(); for (const s of o.spots) g.rect(s[0], s[1], s[2], s[3]); g.clip(); scene(t, o); g.restore();
+    }
+    function scene(t, o) {
       ground();
       const here = [];
       for (const q of R.players) if (q.track.seenAt(t) && q.hp.at(t) > 0) { const pos = (o.place && o.place(q, false)) || q.track.at(t, { x: 0, y: 0, d: 0 }); if (inView(pos.x, pos.y, 160)) here.push([q, pos, q.look.at(t)]); }
@@ -195,11 +206,17 @@
       }
       if (o.names || o.bars) {
         for (const [q, pos, L] of here) {
-          const good = q.me || (!!mine && L.team === mine), size = Math.max(11, Math.min(34, 30 * k));
-          if (o.names) words((L.team ? '[' + L.team + '] ' : '') + (q.name || 'unknown'), X(pos.x), Y(pos.y) - Math.max(16, (q.scale + 34) * k), size, '#fff');
-          if (o.bars !== false) bar(pos, q.scale, q.hp.at(t), q.maxHp || 100, good);
+          const good = q.me || (!!mine && L.team === mine), size = Math.max(11, Math.min(34, 30 * k)), who = q.me ? 'Self' : good ? 'Team' : 'Enemy';
+          g.globalAlpha = look.nameAlphaOn ? Math.max(0, Math.min(1, look['nameAlpha' + who] / 100)) : 1;
+          if (o.names) words((L.team ? '[' + L.team + '] ' : '') + (q.name || 'unknown'), X(pos.x), Y(pos.y) - Math.max(16, (q.scale + 34) * k), size, look.nameColors ? hex(look['name' + who + 'Color'], '#fff') : '#fff');
+          g.globalAlpha = 1;
+          if (o.bars !== false) under(o, q, false, pos, q.scale, q.hp.at(t), q.maxHp || 100, good);
         }
-        if (o.bars !== false) for (const [b, pos, kind] of beasts) bar(pos, kind.scale, b.hp.at(t), kind.health || 100, false);
+        if (o.bars !== false) for (const [b, pos, kind] of beasts) under(o, b, true, pos, kind.scale, b.hp.at(t), kind.health || 100, false);
+      }
+      if (look.vignette > 0 && look.visualsOn !== false) {
+        const v = g.createRadialGradient(0, 0, 0, 0, 0, 1); v.addColorStop(0.45, 'rgba(0,0,0,0)'); v.addColorStop(1, `rgba(0,0,0,${Math.min(1, look.vignette)})`);
+        g.save(); g.translate(W / 2, H / 2); g.scale(W * Math.SQRT1_2, H * Math.SQRT1_2); g.fillStyle = v; g.fillRect(-1, -1, 2, 2); g.restore();
       }
       // the numbers of whoever you follow (yours otherwise)
       const texts = o.noTexts ? [] : E.numbers(R, o.follow);

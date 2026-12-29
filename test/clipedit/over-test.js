@@ -1,0 +1,39 @@
+// Mods over a recording: node test/clipedit/over-test.js   (needs Playwright)
+// The "recording" is the stage drawn with one set of mods. Going to another set
+// by drawing over it must give the picture that drawing everything gives.
+'use strict';
+const path = require('path'), { chromium } = require('playwright');
+const src = path.join(__dirname, '../../src'), E = require(src + '/replay/engine'), ED = require(src + '/clipedit/edit'), O = E.OP;
+const str = [], f = [], S = (s) => { let i = str.indexOf(s); if (i < 0) i = str.push(s) - 1; return i; }, put = (op, t, ...v) => f.push(op, t, ...v);
+put(O.PLAYER, 0, 5, S('me'), 5000, 5000, 0, 100, 100, 35, 0, 1); put(O.PLAYER, 0, 6, S('foe'), 5300, 5100, 0, 100, 100, 35, 1, 0); put(O.LOOK, 0, 5, -1, 4, 0, -1, 0, 53, 0, 0, 0);
+put(O.RAW, 0, S(JSON.stringify(['state', [{ weapons: [4, 9], team: null, tribe: [], counts: { 1: 3 }, xp: {}, res: {}, tier: {} }]]))); put(O.VIEW, 0, 1280, 720);
+put(O.OBJ, 0, 2, 900, 5200, 5000, 0, 43, -1, 17, 5, 901, 5040, 5110, 0, 49, -1, 6, 5);
+for (let i = 1; i < 60; i++) { const t = i * 111; put(O.MOVES, t, 2, 5, 5000 + i * 6, 5000 + i, 0, 6, 5300 - i * 3, 5100, 1); if (i === 18) put(O.HP, t, 6, 40); if (i === 20) put(O.HP, t, 5, 70); if (i === 19) put(O.ATTACK, t, 5, 1, 4); }
+const data = [...E.pack(str, new Float32Array(f))];
+const base = { keystrokes: true, ksKeys: true, ksMods: true, ksMouse: true, ksStats: true, ksScroll: true, ksDial: true, ksHistory: true, hpMode: 'percent', hudLayout: {}, hudScale: 100, visualsOn: true, hitboxes: true, hbSelf: true, hbEnemy: true, hbBuild: true, ownRings: false, ownStyle: 'ring', ownFilter: 'all', ownWidth: 100, ownOpacity: 60, reloadDots: true, weaponXp: true, buildCounts: true, damageNumbers: false, vignette: 0.6, hideGrid: true };
+let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
+(async () => {
+  const b = await chromium.launch({ args: ['--allow-file-access-from-files'] }), errors = [];
+  for (const [look, more] of [['plain', {}], ['own bars', { hbarOn: true, hbarLength: 150, hbarThick: 200, hbarColors: true, hbarWho: 'all', hbarSelfColor: '#ff00ff', hbarEnemyColor: '#00ffff', reloadStyle: 'bars', reloadWho: 'all', reloadPos: 'below' }], ['upright bars', { hbarOn: true, hbarVertical: true, hbarWho: 'all' }]]) {
+    const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); p.on('pageerror', (e) => errors.push(e.message)); await p.route(/^https/, (r) => r.abort());
+    await p.goto('file://' + src + '/clipedit/stage.html');
+    const cfg = { ...base, ...more }, was = { ...ED.modsOf(cfg) };
+    await p.evaluate(([d, c, w]) => stage.load({ data: new Uint8Array(d), sets: {}, cfg: { ...c, ...w }, was: w, over: null, from: 2000, to: 5000 }), [data, cfg, ED.settingsOf(was, cfg)]);
+    const pic = async (mods, over, t = 2400) => { await p.evaluate(([m, o, t]) => { stage.mods(m, o); stage.frame(0); stage.frame(t); }, [ED.settingsOf(mods, cfg), over, t]); return (await p.screenshot({ omitBackground: true })).toString('base64'); };
+    const rec = await pic(was, null);
+    for (const [name, ch] of [['keystrokes off', { ks: false }], ['health numbers off', { hp: false }], ['reload off', { dots: false }], ['cards off', { ks: false, xp: false, slots: false }], ['rings on', { rings: true }], ['rings on, keystrokes off', { rings: true, ks: false }]]) {
+      const mods = { ...was, ...ch }, plan = ED.plan(mods, was); if (plan.how !== 'over') { ok(false, name + ': ' + plan.how); continue; }
+      const want = await pic(mods, null), top = await pic(plan.show, plan.over);
+      const r = await p.evaluate(async (list) => {
+        const im = await Promise.all(list.map(async (s) => { const i = new Image(); i.src = 'data:image/png;base64,' + s; await i.decode(); return i; })), c = new OffscreenCanvas(1280, 720), g = c.getContext('2d', { willReadFrequently: true });
+        const px = (a) => { g.clearRect(0, 0, 1280, 720); for (const i of a) g.drawImage(i, 0, 0); return g.getImageData(0, 0, 1280, 720).data; }, diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 24) n++; return n; };
+        const [rec, want, top] = im; return { before: diff(px([rec]), px([want])), after: diff(px([rec, top]), px([want])) };
+      }, [rec, want, top]);
+      ok(r.before > 15 && r.after <= Math.max(12, r.before * 0.03), `${look}, ${name}: ${r.before} pixels to change, ${r.after} left wrong`);
+      if (process.argv[2]) for (const [n, s] of [['rec', rec], ['want', want], ['top', top]]) require('fs').writeFileSync(path.join(process.argv[2], `${look}-${name}-${n}.png`.replace(/[ ,]+/g, '-')), Buffer.from(s, 'base64'));
+    }
+    await p.close();
+  }
+  ok(!errors.length, 'no errors ' + errors.slice(0, 3).join(' | '));
+  await b.close(); console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);
+})();

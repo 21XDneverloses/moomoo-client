@@ -702,7 +702,7 @@ module.exports = function gameDataPage(initial) {
         if (!hp) { /* HP labels off, or drawn inside the game */ }
         else if (cfg.hpMode === 'percent' && entity.maxHealth > 0) label(entity, Math.round(entity.health / entity.maxHealth * 100) + '%', pos.x, barY + 11.5 * scale, 20 * scale);
         else if (cfg.hpMode === 'numbers') label(entity, String(Math.round(entity.health)), pos.x, barY + 11.5 * scale, 20 * scale);
-        if (!fx && cfg.reloadDots && entity === player && player.alive) {
+        if (!fx && cfg.reloadDots && entity === player && player.alive && !(cfg.clipStage && window.__mmcReloadOwn && window.__mmcReloadOwn())) {
           for (let slot = 0; slot < 2; slot++) {
             const weapon = entity.weapons[slot]; if (weapon == null) continue;
             ctx.strokeStyle = outline; ctx.lineWidth = 2 * scale;

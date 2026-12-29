@@ -307,5 +307,5 @@ module.exports = function hudLayout(initial) {
   }, true);
   window.addEventListener('keyup', (e) => { if (editing) e.stopImmediatePropagation(); }, true);
 
-  window[KEY] = { register, place: (id) => { const m = mods.get(id); if (m) place(m); }, get editing() { return editing; }, setEdit };
+  window[KEY] = { register, get parts() { return [...mods.values()]; }, place: (id) => { const m = mods.get(id); if (m) place(m); }, get editing() { return editing; }, setEdit };
 };

@@ -48,13 +48,38 @@ class Clip {
   }
 }
 
+// The stage's see-through picture (its colours come multiplied by how solid they
+// are, which a VideoFrame can't say) as something a canvas draws rightly.
+class Glass {
+  constructor(W, H) {
+    this.canvas = new OffscreenCanvas(W, H);
+    const gl = this.gl = this.canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
+    if (!gl) throw new Error('no WebGL');
+    const p = gl.createProgram(), sh = (type, s) => { const x = gl.createShader(type); gl.shaderSource(x, '#version 300 es\n' + s); gl.compileShader(x); gl.attachShader(p, x); };
+    sh(gl.VERTEX_SHADER, 'void main(){vec2 v=vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.;gl_Position=vec4(v,0,1);}');
+    sh(gl.FRAGMENT_SHADER, 'precision highp float;uniform highp sampler2D t;out vec4 o;void main(){ivec2 s=textureSize(t,0),q=ivec2(gl_FragCoord.xy);o=texelFetch(t,ivec2(q.x,s.y-1-q.y),0).bgra;}');
+    gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('WebGL: ' + gl.getProgramInfoLog(p));
+    gl.useProgram(p); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, W, H); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.viewport(0, 0, W, H);
+  }
+  put(p) {
+    const gl = this.gl;
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, p.stride / 4);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, p.width, p.height, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(p.data.buffer, p.data.byteOffset, p.data.byteLength));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return this.canvas;
+  }
+  end() { const x = this.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); }
+}
+
 async function attempt(job, hw) {
   const { edit, width: W, height: H, fps } = job, conf = await encoderFor(W, H, fps, hw);
   if (!conf) throw new Error('no H.264 encoder');
   const canvas = new OffscreenCanvas(W, H), g = canvas.getContext('2d', { alpha: false, desynchronized: false });
   g.imageSmoothingQuality = 'high';
   const frames = Math.max(2, Math.round(ED.total(edit) / 1000 * fps)), out = [];
-  let track = null, err = null, clip = null, fh = null, shot = { ms: -1, f: null }, pos = 0;
+  let track = null, err = null, clip = null, fh = null, shot = { ms: -1, f: null }, glass = null, pos = 0;
   const spent = { picture: 0, compose: 0, encode: 0 }; let was = performance.now(); const lap = (k) => { const n = performance.now(); spent[k] += n - was; was = n; };
   const part = job.to + '.data', w = await fs.promises.open(part, 'w'); let chain = Promise.resolve();
   const enc = new VideoEncoder({ error: (e) => { err = e; }, output: (chunk, meta) => {
@@ -66,7 +91,8 @@ async function attempt(job, hw) {
   } });
   try {
     enc.configure(conf);
-    if (!edit.redraw) { fh = await fs.promises.open(job.from, 'r'); clip = new Clip(await read(job.from), fh); }
+    if (job.over) glass = new Glass(W, H);
+    if (!edit.redraw || job.over) { fh = await fs.promises.open(job.from, 'r'); clip = new Clip(await read(job.from), fh); }
     const ask = (ms) => ipcRenderer.invoke('ce:frame', ms);
     const msAt = (i) => Math.round(ED.locate(edit, i * 1000 / fps).src * 10) / 10;
     let ahead = null;                                   // the next picture is made while this one is encoded
@@ -77,20 +103,22 @@ async function attempt(job, hw) {
       const T = i * 1000 / fps, { piece, src } = ED.locate(edit, T), c = ED.crop(piece);
       let img, iw, ih;
       if (clip) { img = await clip.at(src); iw = img.displayWidth; ih = img.displayHeight; }
-      else {
+      if (edit.redraw) {
         const ms = msAt(i);
         if (shot.ms !== ms) {
           const p = ahead && ahead.ms === ms ? await ahead.p : await ask(ms);
           if (!p) throw new Error('the picture could not be drawn');
           if (shot.f) shot.f.close();
-          shot = { ms, f: new VideoFrame(p.data, { format: 'BGRX', codedWidth: p.width, codedHeight: p.height, layout: [{ offset: 0, stride: p.stride }], timestamp: 0 }) };
+          shot = glass ? { ms, f: null } : { ms, f: new VideoFrame(p.data, { format: 'BGRX', codedWidth: p.width, codedHeight: p.height, layout: [{ offset: 0, stride: p.stride }], timestamp: 0 }) };
+          if (glass) glass.put(p);
           ahead = null;
           for (let k = i + 1; k < Math.min(frames, i + 3); k++) { const m = msAt(k); if (m !== ms) { ahead = { ms: m, p: ask(m) }; ahead.p.catch(() => {}); break; } }
         }
-        img = shot.f; iw = img.displayWidth; ih = img.displayHeight;
+        if (!glass) { img = shot.f; iw = img.displayWidth; ih = img.displayHeight; }
       }
       lap('picture');
       g.drawImage(img, c.x * iw, c.y * ih, c.w * iw, c.w * ih, 0, 0, W, H);
+      if (glass) g.drawImage(glass.canvas, c.x * W, c.y * H, c.w * W, c.w * H, 0, 0, W, H);
       ED.drawTexts(g, edit, T, W, H);
       lap('compose');
       const f = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
@@ -108,7 +136,7 @@ async function attempt(job, hw) {
     return { frames: out.length, bytes: (await fs.promises.stat(job.to)).size, durMs: Math.round(frames * 1000 / fps), fps, width: W, height: H, codec: 'H.264', spent: Object.entries(spent).map(([k, v]) => k + '=' + (v / frames).toFixed(1)).join(' ') };
   } finally {
     if (enc.state !== 'closed') enc.close();
-    if (clip) clip.stop(); if (shot.f) shot.f.close(); if (fh) await fh.close();
+    if (clip) clip.stop(); if (glass) glass.end(); if (shot.f) shot.f.close(); if (fh) await fh.close();
     await w.close().catch(() => {}); await fs.promises.rm(part, { force: true }).catch(() => {});
   }
 }

@@ -5,7 +5,8 @@
 // the mods are the client's own code (keystrokes.js, gamedata.js, hudmods.js),
 // given the recorded messages and keys instead of a running game.
 //   stage.load({ data, sets, cfg, from, to (ms: the part that is needed) }) -> { duration }
-//   stage.mods({ settingKey: value })     stage.frame(ms)
+//   over: null (the whole picture) or { patch, only } (edit.js 'plan': see-through, to go over the recording); was: the mods' settings while recording
+//   stage.mods({ settingKey: value }, over)     stage.frame(ms)
 /* global ReplayEngine, ReplayDraw, stageClock, stageMods */
 (function () {
   const { OP, LEN, EACH, parse, build, last } = ReplayEngine;
@@ -152,6 +153,7 @@
 
   function frame(t) {
     if (!R) return;
+    document.body.style.visibility = over && t < 0 ? 'hidden' : '';      // (the match had not begun)
     t = Math.max(0, Math.min(R.duration, t));
     if (t < time || time < 0) rewind();
     // after a jump the cards get a few frames to settle
@@ -161,13 +163,55 @@
     for (const q of R.players) { const e = g.players.get(q.sid); if (e && e.name === q.name) e.dir = q.me && mouse ? aim() : q.track.at(t - TICK, out).d; }
     camera(t); hooks(); world();
   }
+  // ---- over the recording ----
+  // The places to draw again: where the cards were, and the bars of whoever is in view.
+  let over = null, cards = {};
+  const outline = (n) => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.width < innerWidth * 0.9 ? [r.left - 4, r.top - 4, r.width + 8, r.height + 8] : null; };
+  function measure() {
+    const all = (window[Symbol.for('mmc.hud')] || { parts: [] }).parts, of = (ok) => all.filter((m) => ok(m.id)).map((m) => outline(m.el)).filter(Boolean);
+    const box = document.getElementById('mmks'), keys = box ? [...box.querySelectorAll('.panel')].map(outline).filter(Boolean) : [];
+    cards = { ks: [...keys, ...of((id) => id.startsWith('ks-'))], xp: of((id) => id === 'wxp'), slots: of((id) => id === 'builds') };
+  }
+  function spots() {
+    const g = G(), cam = g.camera, k = g.viewport.scale, list = over.patch.flatMap((id) => cards[id] || []), hp = over.patch.includes('hp'), dots = over.patch.includes('dots');
+    const own = cfg.hbarOn, wide = own ? Math.max(0, cfg.hbarLength / 100 - 1) * 50 || 0 : 0, down = (own ? Math.max(0, cfg.hbarThick / 100 - 1) * 8 || 0 : 0) + (dots && cfg.reloadPos === 'below' ? 24 : 0);
+    const box = (x, y, w, h) => list.push([(x - cam.x) * k + innerWidth / 2, (y - cam.y) * k + innerHeight / 2, w * k, h * k]);
+    const at = (e, up) => { if (own && cfg.hbarVertical) box(e.x - e.scale - 60, e.y - 80, 2 * e.scale + 120, 170); box(e.x - 66 - wide, e.y + e.scale + up, 132 + 2 * wide, 62 - up + down); };
+    if (hp || dots) for (const e of g.players.values()) if (e.visible && e.alive !== false && (hp || e === g.self || cfg.reloadWho !== 'self')) { g.sample(e, stageClock.now); at(e, dots ? 6 : 26); }
+    if (hp) for (const e of g.animals.values()) if (e.visible) { g.sample(e, stageClock.now); at(e, 26); }
+    return list;
+  }
+  // The bar under someone, and their reload in the client's own style, by the same code as in the game.
+  const E = { healthBarWidth: 50, healthBarPad: 4.5, nameY: 34 };
+  function units(g, e, good, health) {
+    const cam = G().camera, k = G().viewport.scale, y = e.scale + 34;
+    if (!g.fillRoundRect) g.fillRoundRect = function (x, y, w, h, r) { if (!(w > 0 && h > 0)) return; this.beginPath(); this.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); this.fill(); };
+    const ring = (x, y, r, a, noLine) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); if (!noLine) g.stroke(); };
+    g.save(); g.translate((e.x - cam.x) * k + innerWidth / 2, (e.y - cam.y) * k + innerHeight / 2); g.scale(k, k);
+    if (health && e.health > 0) {
+      g.fillStyle = '#3d3f42'; window.__mmcBarRR(g, e, E, 0, -54.5, y, 109, 17, 8);
+      g.fillStyle = good ? '#8ecc51' : '#cc5151'; window.__mmcBarRR(g, e, E, 1, -50, y + 4.5, 100 * Math.min(1, e.health / (e.maxHealth || 100)), 8, 7);
+    }
+    if (e.isPlayer) window.__mmcReloadDraw(g, ring, e, 0, y);
+    g.restore();
+  }
+  function bar(g, u, animal, good) { const e = (animal ? G().animals : G().players).get(u.sid); if (e) units(g, e, good, true); }
+  function see(o) {
+    over = o || null;
+    document.documentElement.style.background = document.body.style.background = over ? 'transparent' : ''; if (!over || !over.only) document.body.style.clipPath = '';
+  }
   // the ground, buildings and players (also again when a picture has arrived)
   function world() {
+    const places = over && G().camera && G().viewport ? spots() : null;
+    if (over && over.only && places) document.body.style.clipPath = `path("${places.map(([x, y, w, h]) => `M${x.toFixed(1)} ${y.toFixed(1)}h${w.toFixed(1)}v${h.toFixed(1)}h${(-w).toFixed(1)}z`).join('') || 'M0 0'}")`;
     const g = G(), cam = g.camera, vp = g.viewport;
-    if (cam && vp && time >= 0) draw(time, { x: cam.x, y: cam.y, scale: vp.scale, names: !!cfg.clipNames, bars: !!cfg.clipBars, noTexts: true, place });
+    if (cam && vp && time >= 0) draw(time, { x: cam.x, y: cam.y, scale: vp.scale, names: !!cfg.clipNames, bars: !!cfg.clipBars, noTexts: true, place, look: cfg, spots: places, bar });
+    // added over the recording: the reload in its own style (the plain dots come from gamedata.js)
+    if (over && !over.only && cfg.reloadDots && window.__mmcReloadOwn()) for (const e of g.players.values()) if (e.visible && e.alive !== false) units(canvas.getContext('2d'), e, false, false);
   }
 
-  function mods(more) {
+  function mods(more, o) {
+    if (o !== undefined) see(o);
     for (const [k, v] of Object.entries(more)) { cfg[k] = v; window.dispatchEvent(new MessageEvent('message', { source: window, data: { __mmc: 'cfg', key: k, value: v } })); }
   }
   function load(x) {
@@ -187,9 +231,12 @@
     cfg = { ...x.cfg, clipStage: true, hpInCanvas: false, fxInCanvas: false, bcLayout: x.cfg.bcLayout === 'hotbar' ? 'vertical' : x.cfg.bcLayout, mapDetail: false, mapExpand: false };
     if (!started) { started = true; for (const m of ['hud', 'keystrokes', 'gamedata', 'hudmods']) stageMods[m](cfg); }
     else mods(cfg);
-    draw = ReplayDraw(canvas, R, x.sets, () => dirty());
+    see(null);
+    draw = ReplayDraw(canvas, R, x.sets, () => dirty(), true);
     if (typeof draw !== 'function') draw = draw.draw;
     prepare(Number.isFinite(x.from) ? x.from : 0, Number.isFinite(x.to) ? x.to : R.duration);
+    if (x.was) { mods(x.was); frame(Math.min(R.duration, ((x.from || 0) + (x.to || 0)) / 2)); measure(); time = -1; mods(Object.fromEntries(Object.keys(x.was).map((k) => [k, x.cfg[k]]))); }
+    see(x.over);
     return { duration: R.duration, view: (() => { const v = list.find((e) => e.op === OP.VIEW); return v ? { w: v.d[v.p], h: v.d[v.p + 1] } : null; })() };
   }
   // after a change: the same moment again, from the start of the match
@@ -205,7 +252,7 @@
       const m = e.data;
       if (m.load) window.parent.postMessage({ stage: 'loaded', ...load(m.load) }, '*');
       if (m.px > 0 && m.px !== ratio) { ratio = m.px; if (time >= 0) again(); }
-      if (m.mods) { mods(m.mods); if (time >= 0) again(); }
+      if (m.mods) { mods(m.mods, m.over); if (time >= 0) again(); }
       if (Number.isFinite(m.t)) { frame(m.t); window.parent.postMessage({ stage: 'drawn', n: m.n }, '*'); }
     });
     window.addEventListener('resize', () => { if (time >= 0) again(); });

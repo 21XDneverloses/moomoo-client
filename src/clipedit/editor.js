@@ -15,6 +15,9 @@ function change(fn) { const b = copy(); fn(); mark(b); paint(); }
 function step(from, to) { if (!from.length) return; stop(); to.push(copy()); const old = edit.mods; edit = JSON.parse(from.pop()); sel = Math.min(sel, edit.pieces.length - 1); txt = Math.min(txt, edit.texts.length - 1); if (JSON.stringify(old) !== JSON.stringify(edit.mods)) sendMods(); paint(); }
 
 // ---- the picture ----
+// how the picture is made right now (edit.js 'plan'): the recording, mods over the recording, or all drawn again
+let was = {};
+const plan = () => (edit.redraw ? ED.plan(edit.mods, was) : { how: 'video', over: null }), drawn = () => plan().how === 'full', staged = () => plan().how !== 'video';
 function fit() {
   if (!info) return;
   const k = Math.min((room.clientWidth - 24) / info.w, (room.clientHeight - 24) / info.h), w = Math.max(80, info.w * k), h = Math.max(50, info.h * k);
@@ -32,14 +35,14 @@ function ask(ms) {
   const zoom = Math.max(1, ED.locate(edit, T).piece.zoom), px = Math.min(devicePixelRatio, Math.round(shot.clientWidth * zoom * devicePixelRatio / info.view.w * 20) / 20);
   stage.contentWindow.postMessage({ t: ms, px }, '*');
 }
-const matchMs = (src) => Math.max(0, info.match.fromMs + src);
+const matchMs = (src) => info.match.fromMs + src - ED.LAG;
 function show() {
   if (!edit) return;
   const L = ED.locate(edit, T), c = ED.crop(L.piece), W = shot.clientWidth, H = shot.clientHeight;
   $('view').style.transform = `scale(${1 / c.w}) translate(${-c.x * W}px,${-c.y * H}px)`;
   shot.classList.toggle('pan', L.piece.zoom > 1);
-  if (edit.redraw) { if (stageState === 'loaded') ask(matchMs(L.src)); }
-  else if (!playing) seek(L.src);
+  if (!drawn() && !playing) seek(L.src);
+  if (staged() && stageState === 'loaded') ask(matchMs(L.src));
   const g = $('words').getContext('2d'); g.clearRect(0, 0, g.canvas.width, g.canvas.height);
   ED.drawTexts(g, edit, T, g.canvas.width, g.canvas.height);
   if (txt >= 0 && edit.texts[txt]) { const b = ED.textBox(g, edit.texts[txt], g.canvas.width, g.canvas.height); if (T >= edit.texts[txt].from && T < edit.texts[txt].to) { g.strokeStyle = '#f0c94b'; g.lineWidth = 1.5 * devicePixelRatio; g.strokeRect(b.left - 6, b.top - 2, b.w + 12, b.h + 4); } }
@@ -51,13 +54,13 @@ function show() {
 function seek(ms) { if (video.seeking) { seekTo = ms; return; } seekTo = -1; const s = Math.min(ms / 1000, (video.duration || 1e9) - 0.001); if (Math.abs(video.currentTime - s) > 0.004) video.currentTime = s; }
 video.addEventListener('seeked', () => { if (seekTo >= 0) { const s = seekTo; seekTo = -1; if (!playing) seek(s); } });
 
-function go(ms) { T = ED.clamp(ms, 0, ED.total(edit) - 1); nowPiece = -1; if (playing && !edit.redraw) startPiece(); show(); }
+function go(ms) { T = ED.clamp(ms, 0, ED.total(edit) - 1); nowPiece = -1; if (playing && !drawn()) startPiece(); show(); }
 function startPiece() { const L = ED.locate(edit, T); nowPiece = L.i; video.currentTime = L.src / 1000; video.playbackRate = L.piece.speed; video.play().catch(() => {}); }
 function start() {
   if (!edit || playing) return;
   if (T >= ED.total(edit) - 40) T = 0;
   playing = true; $('play').textContent = '❚❚'; $('play').setAttribute('aria-label', 'Pause'); lastAt = performance.now();
-  if (!edit.redraw) startPiece();
+  if (!drawn()) startPiece();
   loop = requestAnimationFrame(tick);
 }
 function stop() { if (!playing) return; playing = false; cancelAnimationFrame(loop); video.pause(); $('play').textContent = '▶'; $('play').setAttribute('aria-label', 'Play'); show(); }
@@ -65,7 +68,7 @@ function tick(now) {
   if (!playing) return;
   loop = requestAnimationFrame(tick);
   const len = ED.total(edit);
-  if (edit.redraw) { T += Math.min(100, now - lastAt); } else if (!video.seeking) {
+  if (drawn()) { T += Math.min(100, now - lastAt); } else if (!video.seeking) {
     // the video is the clock; at the end of a piece it goes on to the next one
     const p = edit.pieces[nowPiece], src = video.currentTime * 1000;
     if (!p) { startPiece(); return; }
@@ -81,11 +84,12 @@ function tick(now) {
 }
 
 // ---- mods ----
-function sendMods() { if (stageState === 'loaded') { stage.contentWindow.postMessage({ mods: ED.settingsOf(edit.mods, cfg) }, '*'); show(); } }
+const forStage = () => { const p = ED.plan(edit.mods, was); return { mods: ED.settingsOf(p.show, cfg), over: p.over }; };
+function sendMods() { if (stageState === 'loaded') { stage.contentWindow.postMessage(forStage(), '*'); show(); } }
 window.addEventListener('message', (e) => {
   if (e.source !== stage.contentWindow || !e.data) return;
-  if (e.data.stage === 'ready') { stageState = 'ready'; stage.contentWindow.postMessage({ load: { ...stageData, cfg: { ...stageData.cfg, ...ED.settingsOf(edit.mods, cfg) } } }, '*'); }
-  else if (e.data.stage === 'drawn') { asked = 0; if (wish >= 0 && edit && edit.redraw) ask(wish); }
+  if (e.data.stage === 'ready') { stageState = 'ready'; stage.contentWindow.postMessage({ load: { ...stageData, over: forStage().over, cfg: { ...stageData.cfg, ...forStage().mods } } }, '*'); }
+  else if (e.data.stage === 'drawn') { asked = 0; if (wish >= 0 && edit && staged()) ask(wish); }
   else if (e.data.stage === 'loaded') { asked = 0; wish = -1; stageState = 'loaded'; paint(); }
 });
 function useStage() { if (edit.redraw && !stageState && stageData) { stageState = 'opening'; stage.src = 'stage.html'; } }
@@ -96,10 +100,11 @@ function paint() {
   if (!edit) return;
   useStage();
   const len = ED.total(edit); T = ED.clamp(T, 0, Math.max(0, len - 1)); sel = ED.clamp(sel, 0, edit.pieces.length - 1);
-  video.hidden = edit.redraw; stage.hidden = !edit.redraw;
+  video.hidden = drawn(); stage.style.visibility = staged() && stageState === 'loaded' ? '' : 'hidden'; stage.hidden = !edit.redraw;
   for (const b of $('source').children) { b.classList.toggle('on', (b.dataset.v === 'redraw') === edit.redraw); b.setAttribute('aria-pressed', String((b.dataset.v === 'redraw') === edit.redraw)); if (b.dataset.v === 'redraw') b.disabled = !stageData; }
   $('srcNote').textContent = !stageData ? 'This clip has no match data, so the mods in it can\'t be changed. Clips recorded from 1.0.68 on have it (Killclipper settings: Mod Choices in Clips).'
-    : edit.redraw ? 'The clip is drawn again from the match, so it looks a little different from the recording. The game\'s own item bar, map and leaderboard are not in it.' + (info.match.fromMs < -300 ? ` The match began ${mm(-info.match.fromMs)} into this clip; the picture stands still until then.` : '')
+    : edit.redraw && !drawn() ? 'Your recording. Mods you switch on are drawn over it.'
+    : edit.redraw ? 'A mod that lies all over the picture is off, so the whole clip is drawn again from the match. It looks a little different from the recording, and the game\'s own item bar, map and leaderboard are not in it.' + (info.match.fromMs < -300 ? ` The match began ${mm(-info.match.fromMs)} into this clip; the picture stands still until then.` : '')
       : 'The recording, with the mods you had on. To switch mods, pick "Choose mods" or tick one.';
   const m = $('mods'); m.hidden = !stageData; m.classList.toggle('off', !edit.redraw); if (!m.children.length) for (const x of ED.MODS) { const l = el('label'), i = el('input'); i.type = 'checkbox'; i.dataset.id = x.id; i.onchange = () => { stop(); change(() => { edit.redraw = true; edit.mods[x.id] = i.checked; }); sendMods(); }; l.append(i, x.name); m.append(l); }
   for (const i of m.querySelectorAll('input')) i.checked = !!edit.mods[i.dataset.id];
@@ -121,7 +126,7 @@ function paint() {
   $('save').disabled = !changed(); $('len').textContent = `${info.w}x${info.h}`;
   show();
 }
-const changed = () => JSON.stringify({ ...ED.clean(edit, info.durMs), mods: 0 }) !== JSON.stringify({ ...ED.clean(ED.whole(info.durMs), info.durMs), mods: 0 });
+const changed = () => JSON.stringify({ ...ED.clean({ ...edit, redraw: staged() }, info.durMs), mods: 0 }) !== JSON.stringify({ ...ED.clean(ED.whole(info.durMs), info.durMs), mods: 0 });
 for (const s of ED.SPEEDS) $('speed').append(new Option(s + 'x', String(s)));
 for (const c of ED.COLORS) { const b = el('button'); b.style.background = c; b.dataset.c = c; b.setAttribute('aria-label', 'Colour ' + c); b.onclick = () => change(() => { edit.texts[txt].color = c; }); $('tColors').append(b); }
 $('speed').onchange = (e) => { stop(); change(() => { const p = edit.pieces[sel], L = ED.locate(edit, T); p.speed = Number(e.target.value); T = L.i === sel ? ED.startOf(edit, sel) + (L.src - p.from) / p.speed : T; }); };
@@ -212,7 +217,7 @@ async function open() {
   const r = await ce.load(); if (n !== opening) return;
   if (!r || r.error) { $('load').textContent = (r && r.error) || 'This clip can\'t be opened.'; return; }
   if (r.theme && r.theme.on && /^#[0-9a-f]{6}$/i.test(r.theme.accent || '')) document.documentElement.style.setProperty('--accent', r.theme.accent);
-  info = r.clip; cfg = r.cfg; stageData = r.stage; edit = ED.whole(info.durMs); edit.mods = r.mods;
+  info = r.clip; cfg = r.cfg; stageData = r.stage; edit = ED.whole(info.durMs); edit.mods = { ...r.mods }; was = r.mods;
   video.src = r.url; fit(); paint(); $('load').hidden = true;
 }
 video.addEventListener('error', () => { if (info && video.getAttribute('src')) { $('load').hidden = false; $('load').textContent = 'This clip can\'t be played here.'; } });
