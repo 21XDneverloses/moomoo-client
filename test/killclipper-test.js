@@ -109,6 +109,7 @@ async function library() {
   const before = L.bytes('killclipper'); await L.setClean('killclipper', q.id, { offMs: -940.5, w: 1732, h: 1032, fps: 60, bytes: 700 });
   ok(L.bytes('killclipper') === before + 700 && L.get('killclipper', q.id).clean.offMs === -940.5, 'clean video: counted in the size');
   await sleep(50); ok(createLibrary(root).list().killclipper.filter((x) => /clean/.test(x.file)).length === 0, 'clean video: not listed as a clip');
+  L.get('killclipper', q.id).clean.bytes = undefined; ok((await L.enforce(1e9)).length === 0, 'limit: a size that is missing deletes nothing'); L.get('killclipper', q.id).clean.bytes = 700;
   await L.move('killclipper', q.id); ok(fs.existsSync(cf()) && cf().includes('saved') && L.get('saved', q.id).clean, 'clean video: moves along');
   const was = cf(); await L.remove('saved', q.id); ok(!fs.existsSync(was), 'clean video: deleted along');
   // The hook in the game's frame: after the night tint, before the loop over everybody

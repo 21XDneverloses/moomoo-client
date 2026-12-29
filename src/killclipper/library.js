@@ -13,9 +13,9 @@ const crypto = require('crypto');
 const LIBS = ['killclipper', 'saved'];
 const TYPES = ['kill', 'death', 'manual', 'session'];
 const EXTRA = ['.jpg', '.mmr', '.clean.mp4'], CLEAN = /^[a-z0-9]{16}\.clean\.mp4$/;
-const size = (c) => c.bytes + (c.clean ? c.clean.bytes : 0);
 const clean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const size = (c) => num(c.bytes) + num(c.clean && c.clean.bytes);      // (never NaN: the limit would then delete everything)
 const fileSafe = (s) => clean(s, 60).replace(/[<>:"/\\|?*]/g, '').replace(/[. ]+$/, '').trim();
 
 function createLibrary(root, log = () => {}) {
