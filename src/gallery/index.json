@@ -1,0 +1,111 @@
+{
+ "v": 1,
+ "packs": [
+  {
+   "id": "pvp-buildings",
+   "name": "PvP Buildings",
+   "author": "21xd",
+   "license": "Made for MooMoo Client",
+   "about": "Only the buildings and food of the MooMoo Client pack: every building fills its hitbox. Hats, weapons and animals stay the game's.",
+   "version": 1,
+   "date": "2026-12-29",
+   "file": "packs/pvp-buildings-1.zip",
+   "bytes": 359286,
+   "sha256": "42c9fa82a26744cf3a48fc9fe2385d8ac61e39cb7f5df4f2b7a0cc015951c5fe",
+   "cover": "covers/pvp-buildings-1.png",
+   "coverSha256": "c85857afa6756583262f210277636ff170313b488baf19c52355ef5c0c9ec35c",
+   "counts": {
+    "items": 23
+   }
+  },
+  {
+   "id": "pvp-weapons",
+   "name": "PvP Weapons",
+   "author": "21xd",
+   "license": "Made for MooMoo Client",
+   "about": "Only the weapons of the MooMoo Client pack, with a clear colour for gold, diamond, ruby and emerald.",
+   "version": 1,
+   "date": "2026-12-29",
+   "file": "packs/pvp-weapons-1.zip",
+   "bytes": 846240,
+   "sha256": "b01708830c651c50a1bbc60caff99464f007051666a2f4de433691c4b7291dff",
+   "cover": "covers/pvp-weapons-1.png",
+   "coverSha256": "7ad248024b2c0b7ce1d211cb73829aff2703c5bc04f7eda5066c254eec559924",
+   "counts": {
+    "weapons": 82
+   }
+  },
+  {
+   "id": "hats-and-capes",
+   "name": "Hats and Capes",
+   "author": "21xd",
+   "license": "Made for MooMoo Client",
+   "about": "Only the hats and accessories of the MooMoo Client pack.",
+   "version": 1,
+   "date": "2026-12-29",
+   "file": "packs/hats-and-capes-1.zip",
+   "bytes": 1037804,
+   "sha256": "6396d77146adf1453385e994f931007aff834ae650b94090260958f6bf34d47b",
+   "cover": "covers/hats-and-capes-1.png",
+   "coverSha256": "c080eb7323a7611593ec59e3f7aebe1118c470cab508b19c2b2432f2abca31c3",
+   "counts": {
+    "hats": 55,
+    "accessories": 21
+   }
+  },
+  {
+   "id": "frost",
+   "name": "Frost",
+   "author": "21xd",
+   "license": "Made for MooMoo Client",
+   "about": "Icy steel and frozen wood for weapons and buildings. Gold, diamond, ruby and emerald keep their colours.",
+   "version": 1,
+   "date": "2026-12-29",
+   "file": "packs/frost-1.zip",
+   "bytes": 787241,
+   "sha256": "55040d41261b1a0d6b0d9fb2c821d30cf508a059feeec0a3ce799eb4d38c3535",
+   "cover": "covers/frost-1.png",
+   "coverSha256": "637160b1bf4d6df601d1d709bbec7540d804b21185c0995b02c6a451af088385",
+   "counts": {
+    "weapons": 82,
+    "items": 23
+   }
+  },
+  {
+   "id": "ember",
+   "name": "Ember",
+   "author": "21xd",
+   "license": "Made for MooMoo Client",
+   "about": "Charred steel and glowing wood for weapons and buildings. Gold, diamond, ruby and emerald keep their colours.",
+   "version": 1,
+   "date": "2026-12-29",
+   "file": "packs/ember-1.zip",
+   "bytes": 774182,
+   "sha256": "bcb97b12c914864786bfc31c67c7c415b526ffff313ab3672830815c2c40befd",
+   "cover": "covers/ember-1.png",
+   "coverSha256": "f03cf2f55cfece591692d31bbee0f892040191c6a1798f17ffea423611895302",
+   "counts": {
+    "weapons": 82,
+    "items": 23
+   }
+  },
+  {
+   "id": "colour-safe",
+   "name": "Colour Safe",
+   "author": "21xd",
+   "license": "Made for MooMoo Client",
+   "about": "For red-green colour blindness: poison spikes turn blue and emerald weapons violet, so they stand out from red and grey.",
+   "version": 1,
+   "date": "2026-12-29",
+   "file": "packs/colour-safe-1.zip",
+   "bytes": 1138359,
+   "sha256": "f8cd9d4cd09d8478972aad2cd19b13b4f3704fa337c3a21dbb3568bd00ba9733",
+   "cover": "covers/colour-safe-1.png",
+   "coverSha256": "1a1ec55361e3b5dfd14c8135ffaf95e1589052484dde2144bd203b28644e53e9",
+   "counts": {
+    "weapons": 82,
+    "items": 23
+   }
+  }
+ ]
+}

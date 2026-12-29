@@ -16,8 +16,9 @@ const path = require('path');
 const fs = require('fs');
 const { store: makeStore, dataUrl, imageType, cleanName, upgradeOldBuiltin } = require('./texpacks');
 const cat = require('./launcher/texcatalog');
+const { gallery: makeGallery, plain } = require('./gallery');
 
-module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameWin, launcherWin, log, refetch }) {
+module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameWin, launcherWin, log, refetch, fetch: get }) {
   // the built-in pack ships in src/packs (read from app.asar like any other file)
   // "Existenz pack" (1.0.54): third-party community art, see src/packs/CREDITS.md
   const BUILTIN = 'MooMoo Client';
@@ -157,6 +158,57 @@ module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameW
   };
   const importMsg = (r) => 'Imported ' + r.name + ': ' + r.added + ' texture' + (r.added === 1 ? '' : 's') + (r.skipped ? ', ' + r.skipped + ' file' + (r.skipped === 1 ? '' : 's') + ' left out (not a texture of the game\'s)' : '') + '.';
 
+  // ---- the launcher's Gallery (gallery.js) ----
+  // The online list sits next to the downloads. Test hook: MMC_GALLERY_URL=<address ending in />.
+  const gal = makeGallery({ store, bundled: path.join(__dirname, 'gallery'), log,
+    base: process.env.MMC_GALLERY_URL || 'https://raw.githubusercontent.com/21XDneverloses/moomoo-client-releases/main/gallery/',
+    fetch: get || (() => Promise.reject(new Error('no network'))),
+    onJob: (id, job) => { const w = launcherWin(); if (w && !w.isDestroyed()) w.webContents.send('mmc:gal', id, job); },
+    // a new pack only shows up in the lists; an update of the pack in use shows in the game right away
+    onInstalled: (name, updated) => { if (updated && name === activeName()) settingChanged(); else push(null); } });
+  const galState = (extra) => ({ ...gal.list(), active: cfg().texturePacks ? activeName() : '', plain: !!cfg().plainMode, ...extra });
+  const galName = (id) => { const i = gal.installed().get(id); if (!i) throw new Error('Install it first.'); return i.name; };
+  const watched = new WeakSet();
+  const galActions = {
+    list: () => galState(),
+    refresh: async () => { await gal.refresh(); return galState(); },
+    cover: async (_e, id) => ({ url: await gal.cover(id) }),
+    preview: async (e, id) => {
+      // the launcher closed while a pack is open: don't keep its pictures
+      if (!watched.has(e.sender)) { watched.add(e.sender); e.sender.once('destroyed', () => gal.closePreview()); }
+      const files = await gal.preview(id);
+      if (e.sender.isDestroyed()) gal.closePreview();
+      return { files, labels: cat.LABELS, catalog: cat.CATEGORIES.map((c) => ({ id: c.id, label: c.label })) };
+    },
+    closePreview: () => { gal.closePreview(); return {}; },
+    install: async (_e, id) => {
+      const r = await gal.install(id);
+      return galState({ msg: r.updated ? r.name + ' is up to date.' + (r.kept ? ' The textures you changed yourself stayed yours.' : '') : 'Installed ' + r.name + '. Click Use to play with it.' });
+    },
+    cancel: (_e, id) => { gal.cancel(id); return galState(); },
+    use: (_e, id) => {
+      const n = galName(id);
+      if (!cfg().texturePacks) set('texturePacks', true);
+      select(n);
+      return galState({ msg: cfg().plainMode ? n + ' is picked, but Plain Mode is on, so the game keeps its own textures until you switch that off.' : 'Using ' + n + '.' });
+    },
+    remove: (_e, id) => {
+      const n = galName(id), was = n === cfg().texturePack;
+      store.del(n);
+      if (was) select(''); else push(null);
+      return galState({ msg: 'Removed ' + n + '.' + (was ? ' The game is back to its own textures.' : '') });
+    },
+  };
+  ipcMain.handle('mmc:gal', async (e, action, id) => {
+    const fn = Object.prototype.hasOwnProperty.call(galActions, action) ? galActions[action] : null;
+    if (!fn) return { error: 'Unknown action.' };
+    try { return await fn(e, id); } catch (err) {
+      if (err && err.name === 'AbortError') return { cancelled: true };
+      log('gallery ' + action + ' failed: ' + (err && err.message));
+      return { error: plain(err) };
+    }
+  });
+
   ipcMain.handle('mmc:tex', async (e, action, ...args) => {
     const fn = Object.prototype.hasOwnProperty.call(actions, action) ? actions[action] : null;
     if (!fn) return state({ error: 'Unknown action.' });
@@ -189,5 +241,5 @@ module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameW
     return true;
   }
   log(`texture-packs ${on() ? 'on' : 'off'} pack=${activeName() || '-'} files=${active.size} packs=${store.list().length}`);
-  return { PATTERNS, wanted, onImage, settingChanged, store, state, cleanName };
+  return { PATTERNS, wanted, onImage, settingChanged, store, state, cleanName, gallery: gal };
 };

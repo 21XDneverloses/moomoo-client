@@ -25,7 +25,7 @@ function go(page) {
   $$('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + page));
   document.querySelector('main').scrollTop = 0;
   if (page === 'versions') loadVersions();
-  if (page === 'textures') showTextures();
+  if (page === 'textures') showTextures(); else if (galleryUi) galleryUi.hide();
   if (page === 'clips') showClips(); else if (clipsUi) clipsUi.hide();
   if (page === 'replays') showReplays(); else if (replaysUi) replaysUi.hide();
 }
@@ -34,7 +34,21 @@ $('#allNotes').onclick = () => go('versions');
 
 // ---- Texture Packs (texpack-ui.js, the same manager as the game's TEXTURES tab) ----
 let texMgr = null;
+let galleryUi = null, texTab = 'mine';   // My packs | Gallery (gallery-ui.js; nothing is fetched until it is opened)
+$$('#texTabs button').forEach((b) => { b.onclick = () => { texTab = b.dataset.v; showTextures(); }; });
+mmc.onGallery((id, job) => { if (galleryUi) galleryUi.onJob(id, job); });
+mmc.onTex(() => { if (galleryUi) galleryUi.changed(); });
 function showTextures() {
+  $$('#texTabs button').forEach((b) => { b.classList.toggle('on', b.dataset.v === texTab); b.setAttribute('aria-pressed', String(b.dataset.v === texTab)); });
+  $('#texMgr').hidden = texTab !== 'mine';
+  $('#texGallery').hidden = texTab !== 'gallery';
+  if (texTab === 'gallery') {
+    /* global buildGallery */
+    if (!galleryUi) galleryUi = buildGallery({ node: $('#texGallery'), call: (a, id) => mmc.gallery(a, id) });
+    galleryUi.show();
+    return;
+  }
+  if (galleryUi) galleryUi.hide();
   if (!texMgr && typeof buildTexManager === 'function') {
     /* global buildTexManager */
     texMgr = buildTexManager({ api: { call: (a, ...args) => mmc.tex(a, ...args), onChange: (fn) => mmc.onTex(fn) },

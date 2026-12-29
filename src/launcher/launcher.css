@@ -322,3 +322,49 @@ html.light .texmgr .tx-tile .x { background: rgba(0,0,0,.45); }
 .rp-mid .kc-title { margin: 0 4px; cursor: text; }
 .rp-row .kc-acts { flex: 0 0 auto; margin: 0; flex-wrap: nowrap; }
 .rp-row .kc-acts button { padding: 0 10px; }
+
+/* Texture pack Gallery (gallery-ui.js) */
+.tex-tabs { width: max-content; margin-bottom: 12px; }
+.texmgr[hidden], .gal[hidden] { display: none; }
+.gal-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gal-top .kc-chips { margin: 0; }
+.gal-find { height: 30px; width: 200px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); color: var(--ink); user-select: text; }
+.gal-find:focus { outline: none; border-color: rgba(var(--accent-rgb), .7); }
+.gal-net { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--field); color: var(--ink-soft); font-size: 12.5px; }
+.gal-net[hidden] { display: none; }
+.gal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+.gal-card { display: flex; flex-direction: column; min-width: 0; padding: 8px 8px 12px; border-radius: var(--radius); background: var(--glass); border: 1px solid var(--line); }
+.gal-card:hover { border-color: var(--line-2); }
+.gal-card.using { border-color: rgba(var(--accent-rgb), .55); }
+.gal-pic { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; border-radius: 9px; overflow: hidden; background: #768f5a; }
+.gal-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gal-pic img[hidden], .gal-none[hidden], .gal-tag[hidden] { display: none; }
+.gal-none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,.8); font-size: 12.5px; }
+.gal-look { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 7px 16px; border-radius: 99px; background: rgba(0,0,0,.72); color: #fff; font-size: 13px; font-weight: 600; opacity: 0; }
+.gal-pic:hover .gal-look, .gal-pic:focus-visible .gal-look { opacity: 1; }
+.gal-tag { position: absolute; left: 7px; top: 7px; padding: 2px 7px; border-radius: 6px; background: rgba(0,0,0,.66); color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .06em; }
+.using .gal-tag { background: var(--accent); color: var(--accent-ink); }
+.gal-name { margin: 10px 4px 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gal-by { margin: 1px 4px 0; font-size: 12.5px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gal-text { flex: 1; margin: 6px 4px 0; font-size: 12.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.gal-acts, .gal-vact { display: flex; flex-wrap: wrap; gap: 6px; }
+.gal-acts { margin: 12px 4px 0; }
+.btn.sure { background: var(--red); color: #fff; box-shadow: none; }
+.gal-note { margin: 8px 4px 0; font-size: 12.5px; color: var(--ink-soft); }
+.gal-note:empty { display: none; }
+.gal-note.bad, .gal-wait .bad { color: var(--warn); }
+.gal-view { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 26px; background: rgba(0,0,0,.7); -webkit-app-region: no-drag; }
+.gal-view[hidden] { display: none; }
+.gal-box { display: flex; flex-direction: column; width: min(100%, 980px); height: 100%; border-radius: 16px; background: var(--bg); border: 1px solid var(--line-2); overflow: hidden; }
+.gal-vhead { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.gal-vhead b { font-size: 17px; font-weight: 600; white-space: nowrap; }
+.gal-vhead .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gal-vbody { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 20px; }
+.gal-vbody h3 { margin: 18px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+.gal-about { margin: 0; }
+.gal-lic { margin: 4px 0 0; font-size: 12.5px; }
+.gal-wait { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; margin: 0; color: var(--ink-soft); }
+.gal-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.gal-tile { display: flex; flex-direction: column; gap: 5px; min-width: 0; text-align: center; font-size: 11px; line-height: 1.2; color: var(--ink-soft); }
+.gal-tile .im { height: 82px; padding: 8px; border-radius: 10px; background: #768f5a; display: flex; align-items: center; justify-content: center; }
+.gal-tile img { max-width: 100%; max-height: 100%; object-fit: contain; }
