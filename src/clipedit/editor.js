@@ -17,7 +17,7 @@ function step(from, to) { if (!from.length) return; stop(); to.push(copy()); con
 // ---- the picture ----
 // how the picture is made right now (edit.js 'plan'): the recording, mods over the recording, or all drawn again
 let was = {};
-const plan = () => (edit.redraw ? ED.plan(edit.mods, was) : { how: 'video', over: null }), drawn = () => plan().how === 'full', staged = () => plan().how !== 'video';
+const plan = () => (edit.redraw ? ED.plan(edit.mods, was, cfg) : { how: 'video', over: null }), drawn = () => plan().how === 'full', staged = () => plan().how !== 'video';
 function fit() {
   if (!info) return;
   const k = Math.min((room.clientWidth - 24) / info.w, (room.clientHeight - 24) / info.h), w = Math.max(80, info.w * k), h = Math.max(50, info.h * k);
@@ -84,7 +84,7 @@ function tick(now) {
 }
 
 // ---- mods ----
-const forStage = () => { const p = ED.plan(edit.mods, was); return { mods: ED.settingsOf(p.show, cfg), over: p.over }; };
+const forStage = () => { const p = ED.plan(edit.mods, was, cfg); return { mods: p.set, over: p.over }; };
 function sendMods() { if (stageState === 'loaded') { stage.contentWindow.postMessage(forStage(), '*'); show(); } }
 window.addEventListener('message', (e) => {
   if (e.source !== stage.contentWindow || !e.data) return;
@@ -103,11 +103,11 @@ function paint() {
   video.hidden = drawn(); stage.style.visibility = staged() && stageState === 'loaded' ? '' : 'hidden'; stage.hidden = !edit.redraw;
   for (const b of $('source').children) { b.classList.toggle('on', (b.dataset.v === 'redraw') === edit.redraw); b.setAttribute('aria-pressed', String((b.dataset.v === 'redraw') === edit.redraw)); if (b.dataset.v === 'redraw') b.disabled = !stageData; }
   $('srcNote').textContent = !stageData ? 'This clip has no match data, so the mods in it can\'t be changed. Clips recorded from 1.0.68 on have it (Killclipper settings: Mod Choices in Clips).'
-    : edit.redraw && !drawn() ? 'Your recording. Mods you switch on are drawn over it.'
-    : edit.redraw ? 'A mod that lies all over the picture is off, so the whole clip is drawn again from the match. It looks a little different from the recording, and the game\'s own item bar, map and leaderboard are not in it.' + (info.match.fromMs < -300 ? ` The match began ${mm(-info.match.fromMs)} into this clip; the picture stands still until then.` : '')
+    : edit.redraw && !drawn() ? 'Your recording. Mods you switch on are drawn over it, and where one was that you switch off, just that spot is drawn again.'
+    : edit.redraw ? 'The Hurt Flash covers the whole picture. Without it the clip is drawn again from the match, so it looks a little different from the recording, and the game\'s own item bar, map and leaderboard are not in it.' + (info.match.fromMs < -300 ? ` The match began ${mm(-info.match.fromMs)} into this clip; the picture stands still until then.` : '')
       : 'The recording, with the mods you had on. To switch mods, pick "Choose mods" or tick one.';
   const m = $('mods'); m.hidden = !stageData; m.classList.toggle('off', !edit.redraw); if (!m.children.length) for (const x of ED.MODS) { const l = el('label'), i = el('input'); i.type = 'checkbox'; i.dataset.id = x.id; i.onchange = () => { stop(); change(() => { edit.redraw = true; edit.mods[x.id] = i.checked; }); sendMods(); }; l.append(i, x.name); m.append(l); }
-  for (const i of m.querySelectorAll('input')) i.checked = !!edit.mods[i.dataset.id];
+  for (const i of m.querySelectorAll('input')) { i.checked = !!edit.mods[i.dataset.id]; i.disabled = ED.fixed(i.dataset.id, was, cfg); i.parentNode.title = i.disabled ? 'In this recording it is on the game\'s own item bar, so it can\'t be taken out.' : ''; }
   // pieces
   const P = $('pieces'); P.textContent = ''; let at = 0;
   edit.pieces.forEach((p, i) => {

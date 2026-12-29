@@ -51,6 +51,7 @@ module.exports = function replayRecord(initial) {
     head(OP.PLAYER, t);
     buf[n++] = sid; buf[n++] = text(p.name); buf[n++] = x; buf[n++] = y; buf[n++] = num(p.dir, 0);
     buf[n++] = num(hp, 100); buf[n++] = num(p.maxHp, 100); buf[n++] = num(p.scale, 35); buf[n++] = num(p.skin, 0); buf[n++] = me;      // 1 = you, 2 = on your screen already, 0 = joined (seen once an update moves them)
+    if (p.clan) putRaw(t, 'clan', [sid, p.clan]);
   }
   // look: build item, weapon, weapon tier, team, leader, hat, accessory, icon, layer
   function putLook(t, sid, look) {
@@ -75,7 +76,7 @@ module.exports = function replayRecord(initial) {
     if (!self) return;
     clearTimeout(endTimer);
     R = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), t0: now, flushed: now, strings: new Map(), fresh: [], kills: null, dead: false };
-    n = 0;
+    n = 0; boxAt = -1e9; boxWas = '';
     post({ type: 'start', wall: Math.round(Date.now() - (performance.now() - now)), name: String(self.name || '').slice(0, 40) });
     for (const k of (G.animalKinds ? G.animalKinds.values() : [])) {
       room(ROOM); head(OP.KIND, 0);
@@ -102,6 +103,14 @@ module.exports = function replayRecord(initial) {
     if (s.length > 4000) return;
     room(ROOM); head(OP.RAW, t); buf[n++] = text(s, 4000);
   }
+  // Where the game's own boxes are, so the clip editor doesn't paint over them. Looked at once a second.
+  const BOXES = '#leaderboard, #mapDisplay, .actionBarItem, #foodDisplay, #woodDisplay, #stoneDisplay, #scoreDisplay, #killCounter, #ageBar, #ageText, #storeButton, #allianceButton, #chatButton, #upgradeHolder, #itemInfoHolder, #storeMenu, #allianceMenu, #chatHolder, #pingDisplay, #settingsButton, #topInfoHolder';
+  let boxAt = -1e9, boxWas = '';
+  function boxes(t, now) {
+    if (now - boxAt < 1000 || !document.querySelectorAll) return; boxAt = now;
+    const list = []; for (const e of document.querySelectorAll(BOXES)) { const r = e.getBoundingClientRect(); if (r.width > 1 && r.height > 1 && r.width < innerWidth * 0.7 && list.length < 60) list.push([Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]); }
+    const s = JSON.stringify(list); if (list.length && s !== boxWas) { boxWas = s; putRaw(t, 'hud', list); }
+  }
   function putKey(t, code, v) { room(ROOM); head(OP.KEY, t); buf[n++] = text(code); buf[n++] = v; }
   function putView(t) { room(ROOM); head(OP.VIEW, t); buf[n++] = window.innerWidth || 0; buf[n++] = window.innerHeight || 0; }
   function stop(why) {
@@ -119,7 +128,7 @@ module.exports = function replayRecord(initial) {
     if (kind === 'config') { if (a && Array.isArray(a.animals)) { stop('left'); people.clear(); beasts.clear(); } return; }
     if (kind === 'spawn') {
       if (!Array.isArray(a) || a.length < 10) return;
-      const q = { id: a[0], name: a[2], dir: num(a[5], 0), maxHp: num(a[7], 100), scale: num(a[8], 35), skin: num(a[9], 0), look: null };
+      const q = { id: a[0], name: a[2], dir: num(a[5], 0), maxHp: num(a[7], 100), scale: num(a[8], 35), skin: num(a[9], 0), clan: typeof a[12] === 'string' ? a[12].slice(0, 20) : '', look: null };
       people.set(a[1], q);
       if (b) start(now);
       else if (R) putPlayer(Math.round(now - R.t0), a[1], q, num(a[3], 0), num(a[4], 0), a[6], 0);
@@ -144,6 +153,7 @@ module.exports = function replayRecord(initial) {
         buf[at] = c;
       }
       looks(b, t, true);
+      boxes(t, now);
       gone(OP.GONE, args[2], t);
     } else if (kind === 'animals') {
       if (Array.isArray(a) && a.length >= 8) {

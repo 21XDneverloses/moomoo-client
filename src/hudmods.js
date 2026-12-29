@@ -1368,7 +1368,7 @@ module.exports = function hudModsPage(initial) {
   let lastRun = 0, lastCards = 0, lastHook = 0;
   function frame() {
     const now = performance.now();
-    if (now - lastRun < 4) return;
+    if (now - lastRun < 4 && !cfg.clipStage) return;
     lastRun = now;
     const G = gd();
     const hud = inHud(), shown = visualsShown(), edit = editing();

@@ -81,10 +81,12 @@
           q.maxHp = d[p + 6]; q.hp.add(t, d[p + 5]); q.spawns.push(t);
           if (q.track.t.length && q.track.seenAt(t)) q.track.hide(t);
           // a join message has a place, but they are on your screen only once an update moves them
-          if (d[p + 9]) q.track.add(t, d[p + 2], d[p + 3], d[p + 4]);
+          if (d[p + 9]) q.track.add(t, d[p + 2], d[p + 3], d[p + 4] / 100);
           if (q.me) me = q;
         } else if (op === OP.MOVES) {
-          for (let k = 0; k < count; k++, p += 4) { const q = person(d[p]); if (q) q.track.add(t, d[p + 1], d[p + 2], d[p + 3]); }
+          for (let k = 0; k < count; k++, p += 4) { const q = person(d[p]); if (q) q.track.add(t, d[p + 1], d[p + 2], d[p + 3] / 100); }      // the game sends directions x100
+        } else if (op === OP.RAW) {
+          const s = S(d[p]); if (s && s.startsWith('["clan"')) try { const [sid, clan] = JSON.parse(s)[1], q = person(sid); if (q) q.clan = String(clan || '').slice(0, 20); } catch (e) { /* not readable */ }
         } else if (op === OP.LOOK) {
           const q = person(d[p]);
           if (q) q.look.add(t, { build: d[p + 1], weapon: d[p + 2], tier: d[p + 3], team: S(d[p + 4]), leader: d[p + 5], hat: d[p + 6], acc: d[p + 7], layer: d[p + 9] });
@@ -96,7 +98,7 @@
           for (let k = 0; k < count; k++, p += 7) {
             const sid = d[p]; let b = beast.get(sid);
             if (!b || b.type !== d[p + 1]) { if (b) b.track.hide(t); b = { sid, type: d[p + 1], track: new Track(), hp: new Steps(), state: new Steps() }; beast.set(sid, b); animals.push(b); }
-            b.track.add(t, d[p + 2], d[p + 3], d[p + 4] / 100);      // the game sends an animal's direction x100 (a player's is as is)
+            b.track.add(t, d[p + 2], d[p + 3], d[p + 4] / 100);      // the game sends an animal's direction x100 (a player's too)
             if (!b.hp.t.length || b.hp.v[b.hp.v.length - 1] !== d[p + 5]) b.hp.add(t, d[p + 5]);
             if (!b.state.t.length || b.state.v[b.state.v.length - 1] !== d[p + 6]) b.state.add(t, d[p + 6]);
           }

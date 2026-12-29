@@ -5,7 +5,7 @@
 // the mods are the client's own code (keystrokes.js, gamedata.js, hudmods.js),
 // given the recorded messages and keys instead of a running game.
 //   stage.load({ data, sets, cfg, from, to (ms: the part that is needed) }) -> { duration }
-//   over: null (the whole picture) or { patch, only } (edit.js 'plan': see-through, to go over the recording); was: the mods' settings while recording
+//   over: null (the whole picture) or edit.js 'plan'.over (see-through, to go over the recording); was: the mods' settings while recording
 //   stage.mods({ settingKey: value }, over)     stage.frame(ms)
 /* global ReplayEngine, ReplayDraw, stageClock, stageMods */
 (function () {
@@ -52,7 +52,7 @@
     else if (op === OP.RAW) {
       let m; try { m = JSON.parse(S(d[p])); } catch (x) { return; }
       if (!Array.isArray(m) || !Array.isArray(m[1])) return;
-      if (m[0] === 'state') known(m[1][0] || {}); else if (['itemCount', 'team', 'store', 'assign', 'property'].includes(m[0])) feed(m[0], ...m[1]);
+      if (m[0] === 'state') known(m[1][0] || {}); else if (m[0] === 'hud') hudAt = m[1]; else if (['itemCount', 'team', 'store', 'assign', 'property'].includes(m[0])) feed(m[0], ...m[1]);
     }
   }
   let view = { w: innerWidth, h: innerHeight };
@@ -84,7 +84,7 @@
   }
   const maps = ['players', 'animals', 'objects', 'bosses'];
   function save() {
-    const g = G(), by = -base, x = { at, view: { ...view }, mouse: mouse && { ...mouse }, held: [...held], team: g.selfTeam, me: g.self && g.self.sid, hud: document.body.classList.contains('hud') };
+    const g = G(), by = -base, x = { at, view: { ...view }, mouse: mouse && { ...mouse }, held: [...held], team: g.selfTeam, me: g.self && g.self.sid, hudAt, hud: document.body.classList.contains('hud') };
     for (const m of maps) x[m] = [...g[m]].map(([k, v]) => [k, copy(v, by)]);
     x.tribe = [...g.tribe]; x.hats = [...g.ownedHats]; x.counts = { ...g.itemCounts }; x.wxp = copy(g.wxp, by); x.hurt = copy(g.hurt, by);
     return x;
@@ -96,7 +96,7 @@
     for (const m of maps) for (const [k, v] of x[m]) if (m !== 'players' || k !== x.me) g[m].set(k, copy(v, by));
     for (const v of x.tribe) g.tribe.add(v); for (const v of x.hats) g.ownedHats.add(v);
     Object.assign(g.itemCounts, x.counts); Object.assign(g.wxp, copy(x.wxp, by)); Object.assign(g.hurt, copy(x.hurt, by));
-    view = { ...x.view }; at = x.at; for (const c of x.held) key(c, 1);
+    view = { ...x.view }; hudAt = x.hudAt; at = x.at; for (const c of x.held) key(c, 1);
     if (x.mouse) point(x.mouse.x, x.mouse.y);
     document.body.classList.toggle('hud', x.hud);
   }
@@ -107,7 +107,7 @@
     feed('config', { animals: [...R.kinds].map(([id, k]) => ({ id, name: k.name, src: k.src, scale: k.scale, health: k.health, boss: k.boss })) });
     G().hurt.at = -1e9;
     document.body.classList.add('hud');
-    at = 0; time = -1;
+    at = 0; time = -1; hudAt = null;
     if (saved && !whole) { stageClock.set(base + from); restore(saved); time = from; }
   }
   const hooks = () => { for (const f of window[Symbol.for('mmc.frameHooks')] || []) f(stageClock.now); };
@@ -161,26 +161,78 @@
     runTo(t); time = t;
     const g = G();
     for (const q of R.players) { const e = g.players.get(q.sid); if (e && e.name === q.name) e.dir = q.me && mouse ? aim() : q.track.at(t - TICK, out).d; }
-    camera(t); hooks(); world();
+    camera(t); if (!over) hooks(); world();
   }
   // ---- over the recording ----
-  // The places to draw again: where the cards were, and the bars of whoever is in view.
-  let over = null, cards = {};
+  // What is over the recording: the new mods, and the spots where a mod was that is
+  // off now. Those are the places that mod itself paints, a little wider, or the
+  // place of its card or label. In them the world is drawn again with the mods
+  // that stay; the game's own buttons and lists lie on top and are left alone.
+  const PAINTED = ['hitboxes', 'hbPlace', 'hitRange', 'ownRings', 'turretDots', 'reloadDots', 'damageNumbers'];
+  const LINES = { hb: 1, place: 1, range: 1, rings: 1, turret: 1, dmg: 1 };
+  let over = null, cards = {}, hudAt = null;
+  const mask = document.createElement('canvas'), mg = mask.getContext('2d');
   const outline = (n) => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.width < innerWidth * 0.9 ? [r.left - 4, r.top - 4, r.width + 8, r.height + 8] : null; };
   function measure() {
     const all = (window[Symbol.for('mmc.hud')] || { parts: [] }).parts, of = (ok) => all.filter((m) => ok(m.id)).map((m) => outline(m.el)).filter(Boolean);
-    const box = document.getElementById('mmks'), keys = box ? [...box.querySelectorAll('.panel')].map(outline).filter(Boolean) : [];
-    cards = { ks: [...keys, ...of((id) => id.startsWith('ks-'))], xp: of((id) => id === 'wxp'), slots: of((id) => id === 'builds') };
+    const keys = [...document.querySelectorAll('#mmks .panel')].map(outline).filter(Boolean), hat = document.querySelector('.mmc-turretbar');
+    cards = { ks: [...keys, ...of((id) => id.startsWith('ks-'))], xp: of((id) => id === 'wxp'), slots: cfg.bcLayout === 'hotbar' ? [] : of((id) => id === 'builds'), turret: hat && outline(hat) ? [outline(hat)] : [] };
   }
-  function spots() {
-    const g = G(), cam = g.camera, k = g.viewport.scale, list = over.patch.flatMap((id) => cards[id] || []), hp = over.patch.includes('hp'), dots = over.patch.includes('dots');
-    const own = cfg.hbarOn, wide = own ? Math.max(0, cfg.hbarLength / 100 - 1) * 50 || 0 : 0, down = (own ? Math.max(0, cfg.hbarThick / 100 - 1) * 8 || 0 : 0) + (dots && cfg.reloadPos === 'below' ? 24 : 0);
-    const box = (x, y, w, h) => list.push([(x - cam.x) * k + innerWidth / 2, (y - cam.y) * k + innerHeight / 2, w * k, h * k]);
-    const at = (e, up) => { if (own && cfg.hbarVertical) box(e.x - e.scale - 60, e.y - 80, 2 * e.scale + 120, 170); box(e.x - 66 - wide, e.y + e.scale + up, 132 + 2 * wide, 62 - up + down); };
-    if (hp || dots) for (const e of g.players.values()) if (e.visible && e.alive !== false && (hp || e === g.self || cfg.reloadWho !== 'self')) { g.sample(e, stageClock.now); at(e, dots ? 6 : 26); }
-    if (hp) for (const e of g.animals.values()) if (e.visible) { g.sample(e, stageClock.now); at(e, 26); }
-    return list;
+  const paint = (set) => { const more = {}; for (const k of PAINTED) if (cfg[k] !== set[k]) more[k] = set[k]; if (Object.keys(more).length) mods(more); };
+  const layers = () => ['mmHudWorld', 'mmGameData'].map((id) => document.getElementById(id)).filter((c) => c && c.width && c.style.display !== 'none');
+  const box = (x, y, w, h) => { const c = G().camera, k = G().viewport.scale; return [(x - c.x) * k + innerWidth / 2, (y - c.y) * k + innerHeight / 2, w * k, h * k]; };
+  const seen = (m) => [...m.values()].filter((e) => { if (!e.visible || e.alive === false) return false; G().sample(e, stageClock.now); return true; });
+  // where someone's bar and reload are; where their name is
+  function under(e, up, down) {
+    const own = cfg.hbarOn, wide = own ? Math.max(0, cfg.hbarLength / 100 - 1) * 50 || 0 : 0, thick = own ? Math.max(0, cfg.hbarThick / 100 - 1) * 8 || 0 : 0;
+    return own && cfg.hbarVertical ? box(e.x - e.scale - 60, e.y - 80, 2 * e.scale + 120, 170) : box(e.x - 58 - wide, e.y + e.scale + up, 116 + 2 * wide, down + thick - up);
   }
+  function nameOf(e) {
+    mg.font = '30px "Hammersmith One", sans-serif';
+    const q = R.players.find((x) => x.sid === e.sid && x.name === e.name), L = q && q.look.at(time), more = L && L.leader ? 95 : 0;
+    const w = mg.measureText((e.name || 'unknown') + (L && L.team ? '[' + L.team + '] ' : '')).width / 2 + 8 + (q && q.clan ? mg.measureText('solo:' + q.clan).width / 2 : L && L.team ? 45 : 0) + more;      // (older clips don't have the clan)
+    return box(e.x - w, e.y - e.scale - 34 - (more ? 38 : 19), 2 * w, more ? 70 : 38);
+  }
+  function hudPlaces() {
+    if (hudAt) return hudAt.map(([x, y, w, h]) => [x / view.w * innerWidth, y / view.h * innerHeight, w / view.w * innerWidth, h / view.h * innerHeight]);
+    const W = view.w, H = view.h, u = innerWidth / W, v = innerHeight / H;      // (clips from before 1.0.69 don't say: where the game has them)
+    return [[18, 18, 194, 32], [W - 444, 18, 426, 54], [W - 262, 18, 244, 332], [W - 90, 354, 72, 52], [18, H - 208, 130, 50], [18, H - 152, 134, 134], [W - 142, H - 178, 124, 162], [W / 2 - 40, H - 126, 80, 30], [W / 2 - 165, H - 98, 330, 25], [W / 2 - 302, H - 73, 604, 71]].map(([x, y, w, h]) => [x * u, y * v, w * u, h * v]);
+  }
+  function overlay() {
+    const g = G(), was = over.gone, has = (id) => was.includes(id), c = canvas.getContext('2d'), rects = was.flatMap((id) => cards[id] || []);
+    const people = seen(g.players), all = [...people, ...seen(g.animals)], r = window.devicePixelRatio || 1;
+    if (has('hp') || has('bars')) for (const e of all) rects.push(under(e, 31, 62));
+    if (has('dots')) { const low = cfg.reloadPos === 'below'; for (const e of people) if (e === g.self || (cfg.reloadStyle !== 'dots' || cfg.reloadWho !== 'self')) rects.push(under(e, low ? 48 : 10, low ? 85 : 34)); }
+    if (has('names')) for (const e of people) rects.push(nameOf(e));
+    const w = Math.round(innerWidth * r), h = Math.round(innerHeight * r);
+    if (mask.width !== w || mask.height !== h) { mask.width = w; mask.height = h; }
+    mg.setTransform(1, 0, 0, 1, 0, 0); mg.clearRect(0, 0, w, h); mg.fillStyle = '#000';
+    const lines = was.some((id) => LINES[id]);
+    if (lines) {
+      paint(Object.fromEntries(PAINTED.map((k) => [k, !!over.was[k] && !over.kept[k]]).concat(has('place') ? [['hitboxes', true]] : []))); hooks();
+      for (const l of layers()) for (const d of [2, 4]) for (let i = 0; i < 12; i++) mg.drawImage(l, Math.cos(i * Math.PI / 6) * d * r, Math.sin(i * Math.PI / 6) * d * r, w, h);
+      mg.setTransform(r, 0, 0, r, 0, 0);
+      const stay = [...hudPlaces(), ...Object.keys(cards).filter((id) => !has(id) && (id !== 'turret') && over.was[{ ks: 'keystrokes', xp: 'weaponXp', slots: 'buildCounts' }[id]]).flatMap((id) => cards[id])];
+      if (over.names) for (const e of people) stay.push(nameOf(e));
+      if (over.kept.hpMode !== 'none' && !cfg.hbarVertical) for (const e of all) stay.push(box(e.x - 25, e.y + e.scale + 36, 50, 19));      // the health number
+      for (const s of stay) mg.clearRect(...s);
+    }
+    mg.setTransform(r, 0, 0, r, 0, 0); for (const s of rects) mg.fillRect(...s);
+    const some = lines || rects.length > 0;
+    if (some) {
+      paint(over.kept); hooks(); scene(over.names, over.bars);
+      c.setTransform(1, 0, 0, 1, 0, 0); for (const l of layers()) c.drawImage(l, 0, 0, w, h);
+      c.globalCompositeOperation = 'destination-in'; c.drawImage(mask, 0, 0); c.globalCompositeOperation = 'source-over'; c.setTransform(r, 0, 0, r, 0, 0);
+    } else scene(false, false, []);
+    const text = document.getElementById('mmGameDataLabels');
+    if (text) text.style.clipPath = over.label ? `path("${rects.map(([x, y, a, b]) => `M${x.toFixed(1)} ${y.toFixed(1)}h${a.toFixed(1)}v${b.toFixed(1)}h${(-a).toFixed(1)}z`).join('') || 'M0 0'}")` : '';
+    paint(over.added); hooks();
+    // the reload in its own style (the plain dots come from gamedata.js)
+    if (cfg.reloadDots && window.__mmcReloadOwn()) for (const e of people) units(c, e, false, false);
+    paint(running());
+  }
+  // While time passes, a mod that keeps count (damage numbers) has to be on if it was or will be.
+  const running = () => Object.fromEntries(PAINTED.map((k) => [k, k === 'damageNumbers' ? !!(over.was[k] || over.added[k]) : cfg[k]]));
   // The bar under someone, and their reload in the client's own style, by the same code as in the game.
   const E = { healthBarWidth: 50, healthBarPad: 4.5, nameY: 34 };
   function units(g, e, good, health) {
@@ -198,21 +250,22 @@
   function bar(g, u, animal, good) { const e = (animal ? G().animals : G().players).get(u.sid); if (e) units(g, e, good, true); }
   function see(o) {
     over = o || null;
-    document.documentElement.style.background = document.body.style.background = over ? 'transparent' : ''; if (!over || !over.only) document.body.style.clipPath = '';
+    document.documentElement.style.background = document.body.style.background = over ? 'transparent' : '';
+    const text = document.getElementById('mmGameDataLabels'); if (text && !over) text.style.clipPath = '';
+    if (over) paint(running());
   }
   // the ground, buildings and players (also again when a picture has arrived)
+  function scene(names, bars, spots) {
+    const cam = G().camera; draw(time, { x: cam.x, y: cam.y, scale: G().viewport.scale, names, bars, noTexts: true, place, look: cfg, spots, bar });
+  }
   function world() {
-    const places = over && G().camera && G().viewport ? spots() : null;
-    if (over && over.only && places) document.body.style.clipPath = `path("${places.map(([x, y, w, h]) => `M${x.toFixed(1)} ${y.toFixed(1)}h${w.toFixed(1)}v${h.toFixed(1)}h${(-w).toFixed(1)}z`).join('') || 'M0 0'}")`;
-    const g = G(), cam = g.camera, vp = g.viewport;
-    if (cam && vp && time >= 0) draw(time, { x: cam.x, y: cam.y, scale: vp.scale, names: !!cfg.clipNames, bars: !!cfg.clipBars, noTexts: true, place, look: cfg, spots: places, bar });
-    // added over the recording: the reload in its own style (the plain dots come from gamedata.js)
-    if (over && !over.only && cfg.reloadDots && window.__mmcReloadOwn()) for (const e of g.players.values()) if (e.visible && e.alive !== false) units(canvas.getContext('2d'), e, false, false);
+    if (!G().camera || !G().viewport || time < 0) return;
+    if (over) overlay(); else scene(!!cfg.clipNames, !!cfg.clipBars);
   }
 
   function mods(more, o) {
-    if (o !== undefined) see(o);
     for (const [k, v] of Object.entries(more)) { cfg[k] = v; window.dispatchEvent(new MessageEvent('message', { source: window, data: { __mmc: 'cfg', key: k, value: v } })); }
+    if (o !== undefined) see(o);
   }
   function load(x) {
     const chunks = parse(x.data instanceof Uint8Array ? x.data : new Uint8Array(x.data));

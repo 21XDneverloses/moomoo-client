@@ -40,7 +40,7 @@ module.exports = function setup(d) {
     try { return Buffer.from((await work({ read: lib.dataOf(l, c.id) })).data); } catch (e) { log('clip editor match data: ' + e.message); return null; }
   }
   const wasOf = (c) => c.match.mods || ED.modsOf(cfg());      // the mods in the recording (clips from before 1.0.69 don't say)
-  const stageLoad = (data, plan, c) => ({ was: ED.settingsOf(wasOf(c), cfg()), over: plan.over, from: c.match.fromMs, to: c.match.toMs, data, sets: textures() || {}, cfg: { ...cfg(), ...ED.settingsOf(plan.show, cfg()) } });
+  const stageLoad = (data, plan, c) => ({ was: ED.settingsOf(wasOf(c), cfg()), over: plan.over, from: c.match.fromMs, to: c.match.toMs, data, sets: textures() || {}, cfg: { ...cfg(), ...plan.set } });
 
   // ---- the finished video ----
   const hidden = (more, partition) => new BrowserWindow({ show: false, width: 200, height: 100, skipTaskbar: true, focusable: false, transparent: true, backgroundColor: '#00000000', title: 'Killclipper', ...more,
@@ -79,8 +79,8 @@ module.exports = function setup(d) {
     } catch (e) { close(); throw e; }
     let chain = Promise.resolve();
     const frame = (ms) => new Promise((res, rej) => {
-      n = n % 65535 + 1;
-      want = { n, res, timer: setTimeout(() => { const s = want && want.size; clearInterval(want && want.poke); want = null; rej(new Error('a picture did not arrive' + (s ? ' (' + s + ')' : ''))); }, 10000), poke: setInterval(() => { if (!w.isDestroyed()) wc.invalidate(); }, 250) };
+      n = n % 65535 + 1; let waited = 0;      // (a busy graphics card can lose one: it is asked for again)
+      want = { n, res, timer: setTimeout(() => { const s = want && want.size; clearInterval(want && want.poke); want = null; rej(new Error('a picture did not arrive' + (s ? ' (' + s + ')' : ''))); }, 45000), poke: setInterval(() => { if (w.isDestroyed()) return; wc.invalidate(); if (++waited % 12 === 0 && want) wc.send('ce:shoot', want.n, ms); }, 250) };
       wc.send('ce:shoot', n, ms);
     });
     return { frame: (ms) => { const p = chain.then(() => frame(ms)); chain = p.catch(() => {}); return p; }, close };
@@ -99,7 +99,7 @@ module.exports = function setup(d) {
     ses.webRequest.onBeforeRequest((r, cb) => cb({ cancel: !/^(file|devtools|blob|data):/.test(r.url) }));
     try {
       const W = even(c.w), H = even(c.h);
-      const plan = edit.redraw && c.match ? ED.plan(edit.mods, wasOf(c)) : null;
+      const plan = edit.redraw && c.match ? ED.plan(edit.mods, wasOf(c), cfg()) : null;
       if (plan && plan.how === 'video') edit.redraw = false;
       if (edit.redraw) {
         const data = await matchOf(l, c); if (!data) return { error: 'This clip has no match data, so its mods can\'t be changed.' };
@@ -154,7 +154,7 @@ module.exports = function setup(d) {
         const at = clip(); if (!at) return { error: 'That clip is gone.' };
         const { l, c } = at, data = await matchOf(l, c);
         win.setTitle(c.title + ' · Clip Editor');
-        return { clip: { id: c.id, title: c.title, durMs: c.durMs, w: c.w, h: c.h, fps: c.fps, atMs: c.atMs, match: data ? c.match : null, view: data ? await viewOf(data, c) : null }, url: urlOf(l, c.id), mods: data ? wasOf(c) : ED.modsOf(cfg()), cfg: cfg(), stage: data ? stageLoad(data, { show: wasOf(c), over: null }, c) : null, theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent } };
+        return { clip: { id: c.id, title: c.title, durMs: c.durMs, w: c.w, h: c.h, fps: c.fps, atMs: c.atMs, match: data ? c.match : null, view: data ? await viewOf(data, c) : null }, url: urlOf(l, c.id), mods: data ? wasOf(c) : ED.modsOf(cfg()), cfg: cfg(), stage: data ? stageLoad(data, { set: ED.settingsOf(wasOf(c), cfg()), over: null }, c) : null, theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent } };
       }
       if (action === 'export') return await save(e, x);
       if (action === 'cancel') { if (job) job.cancel(); return { ok: true }; }

@@ -15,7 +15,7 @@ const x = document.getElementById('gameCanvas').getContext('2d'); let n = 0;
 (function f() { requestAnimFrame(f); n++; x.fillStyle = '#7a9b4e'; x.fillRect(0, 0, 960, 600); x.fillStyle = '#fff'; x.fillRect((n * 7) % 900, 200, 60, 60); })();
 ${require('./handlers')}
 var rnd = (s) => () => (s = (s * 16807) % 2147483647) / 2147483647, L = (sid, w, tier, hat, acc, team, build) => [sid, build == null ? -1 : build, w, tier, team || null, 0, hat, acc, 0, 0];
-var ang = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]), i = 0, timer = 0;
+var ang = (a, b) => Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) * 100), i = 0, timer = 0;
 // you circle around a base; bob chases you, zoe passes by, tim is far away most of the time
 var me = () => [5200 + Math.cos(i / 30) * 420, 6300 + Math.sin(i / 30) * 420], bob = () => [5200 + Math.cos(i / 30 - .35) * 430, 6300 + Math.sin(i / 30 - .35) * 430], zoe = () => [4200 + i * 9, 5900 + Math.sin(i / 9) * 60], tim = () => [6100, 6900 - i * 4];
 window.play = () => {
@@ -30,7 +30,7 @@ window.play = () => {
   const looks = [...L(5, 4, 3, 7, 18, 'MOO'), ...L(7, 5, 2, 6, 11), ...L(9, 15, 1, 53, 21, 'MOO'), ...L(11, 0, 0, 0, 0, null, 7)];
   timer = setInterval(() => {
     i++; const a = me(), b = bob(), c = zoe(), d = tim(), alive = i < 95;
-    run('move', [5, ...a, ang(a, b), ...(alive ? [7, ...b, ang(b, a)] : []), 9, ...c, 0, ...(i > 40 && i < 70 ? [11, ...d, -1.57] : [])], i === 1 ? looks : [], [...(i === 95 ? [7] : []), ...(i === 70 ? [11] : [])]);
+    run('move', [5, ...a, ang(a, b), ...(alive ? [7, ...b, ang(b, a)] : []), 9, ...c, 0, ...(i > 40 && i < 70 ? [11, ...d, -157] : [])], i === 1 ? looks : [], [...(i === 95 ? [7] : []), ...(i === 70 ? [11] : [])]);
     run('animals', [50, 0, 4700 + i * 2, 6900, 0, 500, null, 0, 51, 3, 5900 - i * 3, 5700, 314, 1500 - i * 5, null, 0], []);
     if (i % 5 === 0) run('attack', 5, 1, 4); if (i % 7 === 0) run('attack', 7, 0, 5);
     if (i % 5 === 0 && alive) { run('text', b[0], b[1], 40, 1); run('health', 7, Math.max(10, 100 - (i % 25) * 4)); }

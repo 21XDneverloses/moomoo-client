@@ -39,10 +39,10 @@ const chunksOf = (list) => list.filter((m) => m.type === 'data').map((m) => ({ s
   // ---- one life ----
   set(true); clock += 100; join();
   const t0 = clock;
-  run('move', [5, 1000, 3000, 0, 7, 1500, 3000, 3], [...look(5, { weapon: 4, tier: 3, hat: 7, team: 'AB' }), ...look(7, { weapon: 5, acc: 11 })], []);
+  run('move', [5, 1000, 3000, 0, 7, 1500, 3000, 300], [...look(5, { weapon: 4, tier: 3, hat: 7, team: 'AB' }), ...look(7, { weapon: 5, acc: 11 })], []);
   for (let i = 1; i <= 40; i++) {
     clock += 111;
-    run('move', i <= 20 ? [5, 1000 + i * 10, 3000, 0.1 * i, 7, 1500 - i * 5, 3000, 3] : [5, 1200 + (i - 20) * 10, 3000, 0], [], []);
+    run('move', i <= 20 ? [5, 1000 + i * 10, 3000, 10 * i, 7, 1500 - i * 5, 3000, 300] : [5, 1200 + (i - 20) * 10, 3000, 0], [], []);
     run('animals', [30, 0, 2000, 3000 + (i > 10 ? 50 : 0), 157, 500, null, 0], []);
   }
   run('projectile', 1200, 3000, 0, 1000, 1.6, 0, 1, 9); run('objects', [3, 1300, 3000, 0, 45, null, 10, 5]); run('objects', [2, 900, 3000, 0.5, 50, null, 3, 5]);
@@ -96,7 +96,7 @@ const chunksOf = (list) => list.filter((m) => m.type === 'data').map((m) => ({ s
     set(false); out = []; run('config', { animals: [{ id: 0, src: 'cow_1', name: 'Cow', scale: 72, health: 500 }] }); set(true); clock += 100;
     run('objects', [50, 2000, 2090, 0, 49, null, 6, 7]);                                                     // bob's spikes
     for (const [id, sid, name, x, y] of [['a', 5, 'me', 1000, 1000], ['b', 7, 'bob', 1500, 1500], ['c', 8, 'zoe', 1600, 1500], ['d', 9, 'mate', 1580, 1560], ['e', 10, 'kim', 1900, 1500], ['f', 11, 'gil', 2000, 2010]]) run('spawn', [id, sid, name, x, y, 0, 100, 100, 35, 0], sid === 5);
-    run('move', [5, 1000, 1000, 0, 7, 1500, 1500, 0, 8, 1600, 1500, 3.14, 9, 1580, 1560, 0, 10, 1900, 1500, 3.14, 11, 2000, 2010, 0],
+    run('move', [5, 1000, 1000, 0, 7, 1500, 1500, 0, 8, 1600, 1500, 314, 9, 1580, 1560, 0, 10, 1900, 1500, 314, 11, 2000, 2010, 0],
       [...look(5, {}), ...look(7, { weapon: 4, team: 'AB' }), ...look(8, { weapon: 9 }), ...look(9, { team: 'AB' }), ...look(10, {}), ...look(11, {})], []);
     const step = (ms = 400) => { clock += ms; run('move', [5, 1000, 1000, 0], [], []); };
     step(); run('attack', 7, 1, 4); run('health', 8, 60); run('health', 9, 80);                            // hits zoe; the clan mate's loss is not his
@@ -108,7 +108,7 @@ const chunksOf = (list) => list.filter((m) => m.type === 'data').map((m) => ({ s
     step(); run('projectile', 1530, 1500, 0, 1000, 1.6, 0, 1, 9); step(200); run('health', 10, 25);         // an arrow, but he holds a sword
     step(); run('projectile', 1570, 1500, 3.14, 1000, 1.6, 0, 1, 10); step(60); run('health', 7, 65);       // zoe's arrow hits him
     // as seen in a real fight: a hit without the hit mark, told after the knockback; a turret hat told after its shot
-    step(); run('attack', 7, 0, 4); run('move', [10, 1620, 1500, 3.14], [], []); step(); run('attack', 7, 0, 4); run('move', [10, 1760, 1500, 3.14], [], []); run('health', 10, 0); run('health', 10, -5);
+    step(); run('attack', 7, 0, 4); run('move', [10, 1620, 1500, 314], [], []); step(); run('attack', 7, 0, 4); run('move', [10, 1760, 1500, 314], [], []); run('health', 10, 0); run('health', 10, -5);
     step(); run('spawn', ['g', 12, 'tur', 3000, 3000, 0, 100, 100, 35, 0], false); run('spawn', ['h', 13, 'hit', 3150, 3000, 0, 100, 100, 35, 0], false);
     run('move', [12, 3000, 3000, 0, 13, 3150, 3000, 0], [...look(12, {}), ...look(13, {})], []); step();
     run('projectile', 3070, 3000, 0, 700, 1.5, 1, 1, 11); clock += 10; run('move', [], look(12, { hat: 53 }), []); run('health', 13, 80);
@@ -131,7 +131,7 @@ const chunksOf = (list) => list.filter((m) => m.type === 'data').map((m) => ({ s
   // ---- size and speed: an hour with 12 players ----
   out = []; join(); for (let s = 20; s < 32; s++) run('spawn', ['p' + s, s, 'player' + s, 0, 0, 0, 100, 100, 35, 0], false);
   const c0 = process.hrtime.bigint(); let N = 9 * 3600;
-  for (let i = 0; i < N; i++) { clock += 111; const a = [5, 1000 + (i % 500), 3000, i % 6]; for (let s = 20; s < 32; s++) a.push(s, 1000 + ((i * s) % 700), 3000 + ((i * 3) % 400), (i * s) % 6); run('move', a, i % 9 ? [] : look(5, { hat: i % 50 }), []); }
+  for (let i = 0; i < N; i++) { clock += 111; const a = [5, 1000 + (i % 500), 3000, (i % 6) * 50]; for (let s = 20; s < 32; s++) a.push(s, 1000 + ((i * s) % 700), 3000 + ((i * 3) % 400), ((i * s) % 6) * 50); run('move', a, i % 9 ? [] : look(5, { hat: i % 50 }), []); }
   const us = Number(process.hrtime.bigint() - c0) / 1e3 / N;
   run('death'); later(4100);
   const S2 = createStore(fs.mkdtempSync(path.join(os.tmpdir(), 'rp2-'))), id2 = out[0].id; S2.start(id2, { title: 'hour' });

@@ -729,7 +729,7 @@ module.exports = function gameDataPage(initial) {
     // unlock and redrew the whole layer each time: lag.) Without the client's
     // frame pacing, fall back to ~120 a second.
     let lastDraw = 0, lastHook = 0;
-    const onFrame = (t) => { lastHook = performance.now(); const now = performance.now(); if (now - lastDraw < 4) return; lastDraw = now; draw(now); };
+    const onFrame = (t) => { lastHook = performance.now(); const now = performance.now(); if (now - lastDraw < 4 && !cfg.clipStage) return; lastDraw = now; draw(now); };
     const hooks = window[Symbol.for('mmc.frameHooks')] || (window[Symbol.for('mmc.frameHooks')] = new Set());
     hooks.add(onFrame);
     cleanups.push(() => hooks.delete(onFrame));

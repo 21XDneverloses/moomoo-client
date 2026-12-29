@@ -51,9 +51,10 @@
     function resource(o, b) {
       const s = o.scale;
       g.lineJoin = 'round'; g.lineWidth = 5.5; g.strokeStyle = OUT;
-      if (o.type === 0) { star(b === 1 ? 5 : 7, s, s * 0.7); g.fillStyle = ['#9ebf57', '#e3f1f4', '#c9b76a'][b]; g.fill(); g.stroke(); star(b === 1 ? 5 : 7, s * 0.5, s * 0.35); g.fillStyle = ['#b4db62', '#ffffff', '#dfcd80'][b]; g.fill(); }
-      else if (o.type === 1) { star(6, s, s * 0.72); g.fillStyle = b === 2 ? '#89a54c' : b === 1 ? '#e3f1f4' : '#89a54c'; g.fill(); g.stroke(); if (b !== 2) for (let i = 0; i < 4; i++) circle(Math.cos(i * 1.57 + 0.5) * s * 0.4, Math.sin(i * 1.57 + 0.5) * s * 0.4, 10, '#6a64af'); else circle(0, 0, s * 0.3, '#a5c65b'); }
-      else { star(o.type === 3 ? 4 : 3, s, s * (o.type === 3 ? 0.8 : 0.85)); const rock = o.type === 2; g.fillStyle = rock ? (b === 2 ? '#b2ab90' : '#939393') : '#e0c655'; g.fill(); g.stroke(); star(rock ? 3 : 4, s * 0.55, s * 0.5); g.fillStyle = rock ? (b === 2 ? '#bcb699' : '#a5a5a5') : '#ebdca3'; g.fill(); }
+      if (o.type === 0) { const n = o.sid % 2 ? 7 : 5; star(n, s, s * 0.7); g.fillStyle = b === 1 ? '#e3f1f4' : '#9ebf57'; g.fill(); g.stroke(); star(n, s * 0.5, s * 0.35); g.fillStyle = b === 1 ? '#ffffff' : '#b4db62'; g.fill(); }
+      else if (o.type === 1 && b === 2) { star(6, s * 0.71, s * 0.3); g.fillStyle = '#606060'; g.fill(); g.stroke(); circle(0, 0, s * 0.55, '#89a54c', 5.5); circle(0, 0, s * 0.3, '#a5c65b'); }
+      else if (o.type === 1) { star(6, s, s * 0.7); g.fillStyle = b === 1 ? '#e3f1f4' : '#89a54c'; g.fill(); g.stroke(); for (let i = 0; i < 4; i++) circle(Math.cos(i * 1.57 + 0.5) * s * 0.36, Math.sin(i * 1.57 + 0.5) * s * 0.36, 11, b === 1 ? '#6a64af' : '#c15555'); }
+      else { star(3, s, s); const rock = o.type === 2; g.fillStyle = rock ? (b === 2 ? '#938d77' : '#939393') : '#e0c655'; g.fill(); g.stroke(); star(3, s * 0.55, s * 0.65); g.fillStyle = rock ? (b === 2 ? '#b2ab90' : '#bcbcbc') : '#ebdca3'; g.fill(); }
     }
     function building(o) {
       const s = o.scale, id = o.id;
@@ -63,6 +64,7 @@
       else if (FLAT.has(id)) { g.beginPath(); g.rect(-s * 0.8, -s * 0.8, s * 1.6, s * 1.6); g.fillStyle = COLORS.other; g.fill(); g.stroke(); }
       else circle(0, 0, s, COLORS.other, 5.5);
     }
+    const packed = (name) => !!(sets && sets.pack && sets.pack['world/' + name + '.png']);
     function drawObject(o, t) {
       if (o.from > t || o.to <= t || !inView(o.x, o.y, o.scale * 1.6)) return;
       const b = biome(o.y), px = o.scale * k;
@@ -77,9 +79,11 @@
         im = pic('items/' + (ITEMS[o.id] || 'x') + '.png'); size = o.scale * 2.5 + 5.5;
         if (im) g.rotate(Math.PI / 2);
       } else {
-        g.rotate(o.dir || 0);
+        // The game turns each one by chance when the page loads and that isn't in the data: any turn, always the same one.
+        g.rotate((Math.sin(o.sid * 127.1) * 43758.5453 % 1 + 1) % 1 * (Math.PI + 1));
         const n = [['tree', 'tree_snow', 'tree_desert'], ['bush', 'bush_snow', 'cactus'], ['rock', 'rock_snow', 'rock_desert'], ['gold', 'gold', 'gold']][o.type];
-        im = n && pic('world/' + n[b] + '.png', o.type === 1 && b === 2 ? null : 'world/' + n[0] + '.png'); size = o.scale * 2.1 + 5.5;
+        im = n && ((packed(n[b]) && pic('world/' + n[b] + '.png')) || (!(o.type === 1 && b === 2) && packed(n[0]) && pic('world/' + n[0] + '.png')));      // (a texture pack's; otherwise drawn like the game does)
+        size = o.scale * 2.1 + 5.5;
       }
       if (im) { const f = size / Math.max(im.naturalWidth, im.naturalHeight); g.drawImage(im, -im.naturalWidth * f / 2, -im.naturalHeight * f / 2, im.naturalWidth * f, im.naturalHeight * f); }
       else if (o.id >= 0) building(o); else resource(o, b);
@@ -116,6 +120,16 @@
       g.restore();
     }
     function words(s, x, y, size, fill) { g.font = size + 'px "Hammersmith One", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = Math.max(2.5, size * 0.27); g.strokeStyle = DARK; g.strokeText(s, x, y); g.fillStyle = fill; g.fillText(s, x, y); }
+    // the name as the game writes it: [team:clan] name, a crown for a leader
+    function label(q, L, x, y, size, color) {
+      const parts = [], font = (s) => s + 'px "Hammersmith One", sans-serif', tag = L.team || q.clan;
+      if (tag) { const same = L.team === q.clan; if (same) parts.push(['[' + q.clan + '] ', '#ffd34d', 0.7]); else { parts.push(['[' + (L.team || 'solo') + (q.clan ? ':' : '] '), '#fff', 0.7]); if (q.clan) parts.push([q.clan, '#ffd34d', 0.7], ['] ', '#fff', 0.7]); } }
+      parts.push([q.name || 'unknown', '#fff', 1]);
+      const wide = parts.map(([s, , z]) => { g.font = font(size * z); return g.measureText(s).width; }), all = wide.reduce((a, b) => a + b, 0);
+      g.textAlign = 'left'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 8 * k; g.strokeStyle = DARK;
+      let at = x - all / 2; parts.forEach(([s, c, z], i) => { g.font = font(size * z); g.strokeText(s, at, y); g.fillStyle = color || c; g.fillText(s, at, y); at += wide[i]; });
+      if (L.leader) { const im = pic('icons/crown.png'); if (im) g.drawImage(im, x - all / 2 - 65 * k, y - 35 * k, 60 * k, 60 * k); }
+    }
     function box(x, y, w, h, r, c) { if (w <= 0) return; g.beginPath(); g.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); g.fillStyle = c; g.fill(); }
     function bar(pos, scale, hp, max, good) {
       if (!(hp > 0) || k < 0.16) return;
@@ -208,7 +222,8 @@
         for (const [q, pos, L] of here) {
           const good = q.me || (!!mine && L.team === mine), size = Math.max(11, Math.min(34, 30 * k)), who = q.me ? 'Self' : good ? 'Team' : 'Enemy';
           g.globalAlpha = look.nameAlphaOn ? Math.max(0, Math.min(1, look['nameAlpha' + who] / 100)) : 1;
-          if (o.names) words((L.team ? '[' + L.team + '] ' : '') + (q.name || 'unknown'), X(pos.x), Y(pos.y) - Math.max(16, (q.scale + 34) * k), size, look.nameColors ? hex(look['name' + who + 'Color'], '#fff') : '#fff');
+          if (o.names && o.look) label(q, L, X(pos.x), Y(pos.y) - (q.scale + 34) * k, 30 * k, look.nameColors ? hex(look['name' + who + 'Color'], '') : '');
+          else if (o.names) words((L.team ? '[' + L.team + '] ' : '') + (q.name || 'unknown'), X(pos.x), Y(pos.y) - Math.max(16, (q.scale + 34) * k), size, '#fff');
           g.globalAlpha = 1;
           if (o.bars !== false) under(o, q, false, pos, q.scale, q.hp.at(t), q.maxHp || 100, good);
         }

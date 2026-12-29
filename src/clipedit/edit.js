@@ -9,7 +9,7 @@
   const COLORS = ['#ffffff', '#f0c94b', '#7ee559', '#5aa7ff', '#ff6b6b', '#c58bff', '#111111'];
   // The video shows a moment this much after the match data has it: the game
   // draws it, the screen shows it, then it is recorded. Measured on real clips.
-  const LAG = 44;
+  const LAG = 38;
   const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -44,20 +44,24 @@
     return out;
   }
 
-  // How a choice of mods is made. The recording stays the picture wherever it
-  // can: mods that were off are drawn over it, and where a card, a health number
-  // or a reload dot was, just that spot is drawn again. Taking away something
-  // that lies all over the picture means drawing the whole clip again.
-  //   was: { id: on } while recording
-  //   -> { how: 'video' | 'over' | 'full', show: { id: on } for the stage, over: null | { patch: [ids], only } }
-  const SPOTS = ['ks', 'xp', 'slots', 'hp', 'dots'];
-  function plan(mods, was) {
-    const added = MODS.filter((m) => mods[m.id] && !was[m.id]).map((m) => m.id), gone = MODS.filter((m) => !mods[m.id] && was[m.id]).map((m) => m.id);
-    if (!added.length && !gone.length) return { how: 'video', show: { ...mods }, over: null };
-    if (gone.some((id) => !SPOTS.includes(id))) return { how: 'full', show: { ...mods }, over: null };
-    // nothing added: the spots show everything that is still on. Otherwise only what is new, the rest is in the recording.
-    return { how: 'over', show: added.length ? Object.fromEntries(MODS.map((m) => [m.id, added.includes(m.id)])) : { ...mods }, over: { patch: gone, only: !added.length } };
+  // How a choice of mods is made. The recording stays the picture: mods that were
+  // off are drawn over it, and where one was that is now off, just those spots are
+  // drawn again. Only the Hurt Flash is all over the picture: without it the whole
+  // clip is drawn again.
+  //   mods, was: { id: on } now / while recording   cfg: the client's settings
+  //   -> { how: 'video' | 'over' | 'full', set: the stage's settings, over: null | { gone: [ids], kept, added, names, hp } }
+  // kept and added are settings again: of what is in the recording and stays, and of what is new.
+  function plan(mods, was, cfg) {
+    const pick = (f) => Object.fromEntries(MODS.map((m) => [m.id, !!f(m.id)]));
+    const gone = MODS.filter((m) => !mods[m.id] && was[m.id]).map((m) => m.id), added = pick((id) => mods[id] && !was[id]), kept = pick((id) => mods[id] && was[id]);
+    if (gone.includes('hurt')) return { how: 'full', set: settingsOf(mods, cfg), over: null };
+    const how = gone.length || Object.values(added).some(Boolean) ? 'over' : 'video';
+    // a health number that stays is only drawn where its bar is drawn again
+    const label = kept.hp && (gone.includes('dots') || gone.includes('bars'));
+    return { how, set: settingsOf({ ...added, hp: added.hp || label }, cfg), over: { gone, kept: settingsOf(kept, cfg), added: settingsOf(added, cfg), was: settingsOf(was, cfg), names: kept.names, bars: kept.bars, label } };
   }
+  // Building Slots on the game's own item bar can't be taken out: that bar isn't drawn again.
+  const fixed = (id, was, cfg) => id === 'slots' && !!was.slots && cfg.bcLayout === 'hotbar';
 
   const lenOf = (p) => (p.to - p.from) / p.speed;
   const total = (e) => e.pieces.reduce((s, p) => s + lenOf(p), 0);
@@ -102,6 +106,6 @@
     const texts = (Array.isArray(e.texts) ? e.texts : []).slice(0, MAX_TEXTS).map((x) => ({ text: String(x.text || '').slice(0, 200), from: Math.max(0, num(x.from, 0)), to: Math.max(0, num(x.to, 0)), x: clamp(num(x.x, 0.5), 0, 1), y: clamp(num(x.y, 0.5), 0, 1), size: clamp(num(x.size, 0.07), 0.02, 0.4), color: /^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#ffffff' }));
     return { pieces, texts, redraw: !!e.redraw, mods: Object.fromEntries(MODS.map((m) => [m.id, !!(e.mods && e.mods[m.id])])) };
   }
-  const api = { LAG, MIN_PIECE, SPEEDS, MAX_ZOOM, COLORS, MODS, modsOf, settingsOf, plan, lenOf, total, startOf, locate, crop, textBox, drawTexts, whole, clean, clamp };
+  const api = { LAG, MIN_PIECE, SPEEDS, MAX_ZOOM, COLORS, MODS, modsOf, settingsOf, plan, fixed, lenOf, total, startOf, locate, crop, textBox, drawTexts, whole, clean, clamp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ClipEdit = api;
 })(typeof window !== 'undefined' ? window : globalThis);
