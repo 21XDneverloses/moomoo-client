@@ -32,23 +32,32 @@ function ask(ms) {
   const now = performance.now();
   if (asked && now - asked < 2000) { wish = ms; return; }
   asked = now; wish = -1;
-  const zoom = Math.max(1, ED.locate(edit, T).piece.zoom), px = Math.min(devicePixelRatio, Math.round(shot.clientWidth * zoom * devicePixelRatio / info.view.w * 20) / 20);
+  const zoom = Math.max(1, ED.locate(edit, T).piece.zoom), soft = playing && !drawn() ? 0.7 : 1, px = soft * Math.min(devicePixelRatio, Math.round(shot.clientWidth * zoom * devicePixelRatio / info.view.w * 20) / 20);
   stage.contentWindow.postMessage({ t: ms, px }, '*');
 }
 // where a mod was taken out of the recording: filled from the picture around it (fill.js)
-let filler = null;
+// While playing, the frame the mods were drawn for is shown with them, so nothing trails behind.
+let filler = null, held = null;
+const hold = (f) => { if (held) held.close(); held = f; };
 function mend(holes) {
-  const c = $('fill'); c.hidden = !holes || video.readyState < 2; if (c.hidden) return;
+  const c = $('fill'); c.hidden = !staged() || drawn() || (!holes && !held) || video.readyState < 2; if (c.hidden) return hold(null);
   const w = Math.min(info.w, Math.round(shot.clientWidth * devicePixelRatio * Math.max(1, ED.locate(edit, T).piece.zoom))), h = Math.round(w * info.h / info.w);
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-  try { filler = filler || new ClipFill(c); filler.draw(video, holes); } catch (e) { c.hidden = true; console.error('fill: ' + e.message); }
+  try { filler = filler || new ClipFill(c); filler.draw(held || video, holes, true); } catch (e) { c.hidden = true; console.error('fill: ' + e.message); }
+  hold(null);
 }
 // While the recording plays, the mods follow the frames it shows, 60 a second at most: the video comes first.
-let frameAt = 0;
+// If the video still falls behind the clock, they follow half as often, then a third.
+let frameAt = 0, gap = 15, clock0 = 0, video0 = 0;
+function pace(now, ms, speed) {
+  if (!clock0 || now - clock0 > 1500 || ms < video0) { if (clock0 && ms > video0 && (now - clock0) - (ms - video0) / speed > 30) gap = Math.min(46, gap + 16); clock0 = now; video0 = ms; }
+}
 video.requestVideoFrameCallback(function next(now, f) {
   video.requestVideoFrameCallback(next);
-  if (!playing || !edit || !staged() || drawn() || stageState !== 'loaded' || now - frameAt < 15 || (asked && performance.now() - asked < 2000)) return;
-  frameAt = now; ask(matchMs(f.mediaTime * 1000));
+  if (playing && edit && !drawn() && edit.pieces[nowPiece]) pace(now, f.mediaTime * 1000, edit.pieces[nowPiece].speed); else clock0 = 0;
+  if (!playing || !edit || !staged() || drawn() || stageState !== 'loaded' || now - frameAt < gap || (asked && performance.now() - asked < 2000)) return;
+  frameAt = now; try { hold(new VideoFrame(video, { timestamp: 0 })); } catch (e) { hold(null); }
+  ask(matchMs(f.mediaTime * 1000));
 });
 const matchMs = (src) => info.match.fromMs + src - ED.LAG;
 function show() {
@@ -78,7 +87,7 @@ function start() {
   if (!drawn()) startPiece();
   loop = requestAnimationFrame(tick);
 }
-function stop() { if (!playing) return; playing = false; cancelAnimationFrame(loop); video.pause(); $('play').textContent = '▶'; $('play').setAttribute('aria-label', 'Play'); show(); }
+function stop() { if (!playing) return; playing = false; hold(null); asked = 0; cancelAnimationFrame(loop); video.pause(); $('play').textContent = '▶'; $('play').setAttribute('aria-label', 'Play'); show(); }
 function tick(now) {
   if (!playing) return;
   loop = requestAnimationFrame(tick);

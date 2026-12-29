@@ -41,12 +41,13 @@
     const hex = (c, d) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : d);
     // the health bar, or what the clip editor has for it (o.bar: the client's own bars)
     const under = (o, u, animal, ...a) => { if (o.bar) o.bar(g, u, animal, a[4]); else bar(...a); };
+    let only = null;        // the places that are drawn, if not all of it
     const biome = (y) => (y <= SNOW ? 1 : y >= MAP - SNOW ? 2 : 0);
     const layerOf = (o) => (o.id >= 0 ? (FLAT.has(o.id) ? 0 : 1) : o.type === 0 ? 2 : 1);
     const layers = [[], [], []];
     for (const o of R.objects) layers[layerOf(o)].push(o);
     const X = (x) => (x - cx) * k + W / 2, Y = (y) => (y - cy) * k + H / 2;
-    const inView = (x, y, r) => { const a = X(x), b = Y(y), q = r * k; return a > -q && b > -q && a < W + q && b < H + q; };
+    const inView = (x, y, r) => { const a = X(x), b = Y(y), q = r * k; return a > -q && b > -q && a < W + q && b < H + q && (!only || only.some((s) => a > s[0] - q && b > s[1] - q && a < s[0] + s[2] + q && b < s[1] + s[3] + q)); };
 
     function circle(x, y, r, fill, line) { g.beginPath(); g.arc(x, y, r, 0, TAU); if (fill) { g.fillStyle = fill; g.fill(); } if (line) { g.strokeStyle = OUT; g.lineWidth = line; g.stroke(); } }
     function star(points, outer, inner) { g.beginPath(); for (let i = 0; i < points * 2; i++) { const r = i % 2 ? inner : outer, a = (i / points) * Math.PI; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); }
@@ -176,6 +177,7 @@
       if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
       g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingQuality = 'high';
       T = t; k = o.scale; cx = o.x; cy = o.y; look = o.look || {};
+      only = o.spots || null;
       if (!o.spots) { scene(t, o); return; }
       g.clearRect(0, 0, W, H); if (!o.spots.length) return;
       g.save(); g.beginPath(); for (const s of o.spots) g.rect(s[0], s[1], s[2], s[3]); g.clip(); scene(t, o); g.restore();

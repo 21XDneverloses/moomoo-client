@@ -196,15 +196,15 @@
     if (custom && cfg.reloadStyle === 'bars') { const h = Math.max(3, 6 * z); return box(e.x - 50 * z - 4, low ? top + th : top - h - 7, 100 * z + 8 + hat, h + 6); }
     const y = low ? top + th + 4 + 5 * z : top - 10 * z; return box(e.x - 17 * z - 4, y - 5 * z - 4, 34 * z + 8 + hat, 10 * z + 8);
   }
-  function nameOf(e) {
+  function nameOf(e, tight) {      // tight: only where its letters surely are
     mg.setTransform(1, 0, 0, 1, 0, 0); mg.font = '30px "Hammersmith One", sans-serif';
     if (!e.isPlayer) {      // (a cow, pig or sheep has a name that isn't in the data: room for the longest)
       const b = R.animals.findLast((x) => x.sid === e.sid), kind = b && R.kinds.get(b.type), w = mg.measureText(kind && kind.name && !/^(cow|pig|sheep)/i.test(kind.name) ? kind.name : 'Jononthecool').width / 2 + 8;
       return box(e.x - w, e.y - e.scale - 53, 2 * w, 38);
     }
-    const q = R.players.find((x) => x.sid === e.sid && x.name === e.name), L = q && q.look.at(time), icon = L && (L.leader || L.icon > 0) ? 72 : 0;
-    const w = mg.measureText((e.name || 'unknown') + (L && L.team ? '[' + L.team + '] ' : '')).width / 2 + 8 + (q && q.clan ? mg.measureText('solo:' + q.clan).width / 2 : L && L.team ? 45 : 0) + icon;      // (older clips don't have the clan)
-    return box(e.x - w, e.y - e.scale - 34 - (icon ? 38 : 19), 2 * w, icon ? 70 : 38);
+    const q = R.players.find((x) => x.sid === e.sid && x.name === e.name), L = q && q.look.at(time), icon = L && (L.leader || L.icon > 0) ? 100 : 0;
+    const w = mg.measureText((e.name || 'unknown') + (L && L.team ? '[' + L.team + '] ' : '')).width / 2 + 8 + (q && q.clan ? mg.measureText('solo:' + q.clan).width / 2 : L && L.team ? (tight ? 28 : 45) : 0) + (tight ? 0 : icon);      // (older clips don't have the clan)
+    return box(e.x - w, e.y - e.scale - 34 - (icon && !tight ? 38 : 19), 2 * w, icon && !tight ? 70 : 38);
   }
   function hudPlaces() {
     if (hudAt) return hudAt.map(([x, y, w, h]) => [x / view.w * innerWidth, y / view.h * innerHeight, w / view.w * innerWidth, h / view.h * innerHeight]);
@@ -230,7 +230,7 @@
     const g = G(), was = over.gone, has = (id) => was.includes(id), c = canvas.getContext('2d'), redo = [], fill = [], labels = [], r = window.devicePixelRatio || 1;
     const people = seen(g.players), all = [...people, ...seen(g.animals)], sort = (q) => { labels.push(q); (unsure(q) ? fill : redo).push(q); };
     for (const id of was) for (const q of cards[id] || []) sort(q);
-    if (has('bars')) for (const e of all) sort(barOf(e));
+    if (has('bars')) for (const e of all) { sort(barOf(e)); if (over.kept.reloadDots && e.isPlayer && (e === g.self || (window.__mmcReloadOwn() && cfg.reloadWho !== 'self'))) sort(reloadOf(e)); }      // (they touch)
     else if (has('hp') && !own().up) for (const e of all) fill.push(box(e.x - 27, e.y + e.scale + 33, 54, 23));
     else if (has('hp')) for (const e of all) sort(barOf(e));
     if (has('dots')) for (const e of people) if (e === g.self || cfg.reloadWho !== 'self') sort(reloadOf(e));
@@ -247,13 +247,16 @@
       wider(tg, solid, 0.9); wider(sg, thin, 1.2);
     }
     kg.setTransform(1, 0, 0, 1, 0, 0); kg.clearRect(0, 0, hw, hh);
-    if (lines) {
-      const cam = g.camera, k = g.viewport.scale, disc = (x, y, z) => { const a = (x - cam.x) * k + W / 2, b = (y - cam.y) * k + H / 2; if (a < -z * k || b < -z * k || a > W + z * k || b > H + z * k) return; kg.moveTo(a + z * k, b); kg.arc(a, b, z * k, 0, 7); };
+    const boxes = [];
+    if (lines || fill.length) {
+      const cam = g.camera, k = g.viewport.scale, disc = (x, y, z) => { const a = (x - cam.x) * k + W / 2, b = (y - cam.y) * k + H / 2; if (a < -z * k || b < -z * k || a > W + z * k || b > H + z * k) return; const l = a - z * k, u = b - z * k, d = 2 * z * k; if (!lines && !fill.some((q) => q[0] < l + d && l < q[0] + q[2] && q[1] < u + d && u < q[1] + q[3])) return; boxes.push([Math.floor(a - z * k), Math.floor(b - z * k), Math.ceil(2 * z * k) + 1, Math.ceil(2 * z * k) + 1]); kg.moveTo(a + z * k, b); kg.arc(a, b, z * k, 0, 7); };
       kg.setTransform(hw / W, 0, 0, hh / H, 0, 0); kg.beginPath();
       for (const e of all) disc(e.x, e.y, e.scale + 9);
-      for (const o of R.objects) if (o.id >= 0 && o.from <= time && o.to > time) disc(o.x, o.y, o.scale * (o.id < 13 && o.id > 5 ? 1.3 : 1.2));
+      // (spinning spikes and windmills turn on their own: how far isn't in the data)
+      for (const o of R.objects) if (o.id >= 0 && !(o.id > 8 && o.id < 13) && o.from <= time && o.to > time) disc(o.x, o.y, o.scale * (o.id > 12 ? 1.5 : 1.3));
       kg.fill(); kg.setTransform(1, 0, 0, 1, 0, 0);
-      kg.globalCompositeOperation = 'source-in'; kg.drawImage(small, 0, 0); kg.globalCompositeOperation = 'source-over';
+      tg.setTransform(1, 0, 0, 1, 0, 0); tg.clearRect(0, 0, hw, hh); tg.drawImage(small, 0, 0); tg.setTransform(hw / W, 0, 0, hh / H, 0, 0); tg.fillStyle = '#fff'; for (const q of fill) tg.fillRect(...q);
+      kg.globalCompositeOperation = 'source-in'; kg.drawImage(thin, 0, 0); kg.globalCompositeOperation = 'source-over';
       sg.globalCompositeOperation = 'destination-out'; sg.drawImage(solid, 0, 0); sg.globalCompositeOperation = 'source-over';
     }
     sg.setTransform(hw / W, 0, 0, hh / H, 0, 0); for (const q of fill) sg.fillRect(...q);
@@ -262,6 +265,7 @@
       const leave = (q) => { sg.clearRect(...q); kg.clearRect(...q); };
       for (const q of hud) leave(q);
       for (const [id, key] of [['ks', 'keystrokes'], ['xp', 'weaponXp'], ['slots', 'buildCounts']]) if (!has(id) && over.was[key]) for (const q of cards[id]) leave(q);
+      if (lines && over.names) for (const e of all) leave(nameOf(e, true));
       if (lines && over.kept.hpMode !== 'none' && !own().up) for (const e of all) leave(box(e.x - 25, e.y + e.scale + 36, 50, 19));      // the health number
       holes = { w: hw, h: hh };
       if (exact) { const d = sg.getImageData(0, 0, hw, hh).data, data = holes.data = new Uint8Array(hw * hh); for (let i = 0, p = 3; i < data.length; i++, p += 4) data[i] = d[p]; }
@@ -269,10 +273,10 @@
     // in those places: the world where it is known, and the mods that stay
     if (redo.length || holes || lines) {
       paint(over.kept); hooks();
-      scene(over.names, over.bars, lines ? null : redo);
+      scene(over.names, over.bars, [...boxes, ...redo]);
       bg.setTransform(1, 0, 0, 1, 0, 0); bg.clearRect(0, 0, hw, hh);
-      if (lines) { bg.drawImage(solid, 0, 0); bg.setTransform(hw / W, 0, 0, hh / H, 0, 0); for (const q of redo) bg.fillRect(...q); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'destination-in'; c.drawImage(both, 0, 0, w, h); c.restore(); bg.setTransform(1, 0, 0, 1, 0, 0); }
-      if (over.bars && has('hp') && fill.length) { c.save(); c.beginPath(); for (const [x, y, a, b] of fill) c.rect(x - 3, y - 3, a + 6, b + 6); c.clip(); for (const e of all) units(c, e, e === g.self || g.tribe.has(e.sid) || (e.team != null && e.team === g.selfTeam), true); c.restore(); }
+      if (boxes.length) { bg.drawImage(solid, 0, 0); bg.setTransform(hw / W, 0, 0, hh / H, 0, 0); for (const q of redo) bg.fillRect(...q); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'destination-in'; c.drawImage(both, 0, 0, w, h); c.restore(); bg.setTransform(1, 0, 0, 1, 0, 0); }
+      if (fill.length) { c.save(); c.beginPath(); for (const [x, y, a, b] of fill) c.rect(x - 3, y - 3, a + 6, b + 6); c.clip(); for (const e of all) units(c, e, e === g.self || g.tribe.has(e.sid) || (e.team != null && e.team === g.selfTeam), over.bars); c.restore(); }
       bg.setTransform(1, 0, 0, 1, 0, 0); bg.drawImage(small, 0, 0); bg.setTransform(hw / W, 0, 0, hh / H, 0, 0); for (const q of redo) bg.fillRect(...q);
       mg.setTransform(1, 0, 0, 1, 0, 0); mg.clearRect(0, 0, w, h); for (const l of layers()) mg.drawImage(l, 0, 0, w, h);
       mg.globalCompositeOperation = 'destination-in'; mg.drawImage(both, 0, 0, w, h); mg.globalCompositeOperation = 'source-over';

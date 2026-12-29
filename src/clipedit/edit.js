@@ -57,7 +57,7 @@
     if (gone.includes('hurt')) return { how: 'full', set: settingsOf(mods, cfg), over: null };
     const how = gone.length || Object.values(added).some(Boolean) ? 'over' : 'video';
     // a health number that stays is only drawn where its bar is drawn again
-    const label = kept.hp && (gone.includes('dots') || gone.includes('bars'));
+    const label = kept.hp && ['dots', 'bars', 'names'].some((id) => gone.includes(id));
     return { how, set: settingsOf({ ...added, hp: added.hp || label }, cfg), over: { gone, kept: settingsOf(kept, cfg), added: settingsOf(added, cfg), was: settingsOf(was, cfg), names: kept.names, bars: kept.bars, label } };
   }
   // Building Slots on the game's own item bar can't be taken out: that bar isn't drawn again.
