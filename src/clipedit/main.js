@@ -19,6 +19,7 @@ module.exports = function setup(d) {
 
   function open(l, id) {
     const c = lib.get(l, id);
+    if (c && c.type === 'reel') return { error: 'Change a reel in the highlight reel window, then save it again.' };
     if (!c || c.type === 'session') return { error: 'Live sessions can\'t be edited. Save a clip of the moment instead.' };
     if (job) { if (alive(win)) { win.show(); win.focus(); } return { error: 'An edit is still being saved.' }; }
     showing = id; made = null;

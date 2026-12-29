@@ -55,6 +55,8 @@ const FX = ['fxKill', 'fxKillStyle', 'fxKillColor', 'fxKillSize', 'fxKillAnimals
 NEW.push(...FX);
 for (const k of ['fxKill', 'fxSwing', 'fxBreak', 'fxPlace']) ok(DEFAULTS[k] === false, k + ' must start off');
 for (const k of FX) ok(used.has(k), 'the menu has a control for ' + k);
+NEW.push('reelOn');
+ok(DEFAULTS.reelOn === false, 'Highlight reels start off');
 ok(DEFAULTS.replayOn === false, 'Match Replay starts off');
 ok(DEFAULTS.killclipper === false, 'Killclipper starts off');
 for (const k of NEW) ok(valid(k, DEFAULTS[k]), 'default of ' + k + ' (' + JSON.stringify(DEFAULTS[k]) + ') fails its own check, so it would not save');

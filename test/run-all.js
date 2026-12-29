@@ -24,6 +24,7 @@ const T = [
   ['live-settings-test.js', (out) => /all passed/.test(out)],
   ['killclipper-test.js', (out) => /all passed/.test(out)],
   ['clipedit-test.js', (out) => /all passed/.test(out)],
+  ['reel-test.js', (out) => /all passed/.test(out)],
   ['clipturns-test.js', (out) => /all passed/.test(out)],
   ['replay-test.js', (out) => /all passed/.test(out)],
   ['replay-moments-test.js', (out) => /all passed/.test(out)],

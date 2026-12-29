@@ -272,6 +272,10 @@ html.light .texmgr .tx-tile .x { background: rgba(0,0,0,.45); }
 .kc-status.bad { color: var(--warn); }
 #kcSettings { margin-bottom: 16px; }
 #kcSettings[hidden] { display: none; }
+.kc-reel { display: flex; align-items: center; gap: 14px; margin: 0 0 16px; padding: 11px 14px; border-radius: var(--radius); background: var(--glass); border: 1px solid var(--line); }
+.kc-reel b { display: block; font-weight: 600; } .kc-reel div span { color: var(--ink-soft); font-size: 12.5px; }
+.kc-reel .btn:disabled { opacity: .4; cursor: default; }
+.kc-type.reel { background: var(--blue); }
 .kc-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .kc-tools .muted { font-size: 12.5px; }
 .kc-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0 0; }

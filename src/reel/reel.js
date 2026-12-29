@@ -1,0 +1,230 @@
+'use strict';
+// The highlight reel's window: song search, the timeline and the preview. What a
+// reel is and what it shows when is in plan.js, how it looks in fx.js, how it
+// sounds in sound.js; the file is made from the same three (export.js).
+/* global ReelBeat, ReelPlan, ReelSound, ReelFx, app */
+const P = ReelPlan, $ = (id) => document.getElementById(id), el = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; };
+const btn = (text, fn, cls, title) => { const b = el('button', cls, text); b.type = 'button'; if (title) b.title = title; b.onclick = fn; return b; };
+let clips = [], song = null, buffer = null, reel = null, L = null, T = 0, sel = -1, tab = 'song', past = [], future = [], playing = false, fx = null, ready = false;
+let ctx = null, node = null, sound = null, soundKey = '', startedAt = 0, startedT = 0, loop = 0, picking = '', turn = 0, saving = false, results = [], noHint = '';
+const mm = (ms) => { const s = Math.max(0, ms) / 1000; return `${Math.floor(s / 60)}:${(Math.floor(s * 10 % 600) / 10).toFixed(1).padStart(4, '0')}`; }, clipOf = (id) => clips.find((c) => c.id === id);
+const beat = () => (song ? song.beat : P.NO_SONG), seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+function say(text, bad) { $('msg').textContent = text || ''; $('msg').classList.toggle('bad', !!bad); clearTimeout(say.t); if (text) say.t = setTimeout(() => { $('msg').textContent = ''; }, bad ? 9000 : 5000); }
+const songSay = (text, bad) => { $('songMsg').textContent = text || ''; $('songMsg').classList.toggle('bad', !!bad); };
+
+// ---- changes, undo and remembering ----
+const copy = () => JSON.stringify({ reel, song: song && song.file }), songs = new Map(), buffers = new Map();       // songs used while the window is open: for undo
+function mark(was) { if (was === copy()) return; past.push(was); if (past.length > 100) past.shift(); future = []; remember(); }
+function change(fn) { const was = copy(); fn(); mark(was); refresh(); }
+function step(from, to) {
+  if (!from.length) return; stop(); to.push(copy()); const x = JSON.parse(from.pop()); reel = x.reel; song = x.song ? songs.get(x.song) : null; buffer = x.song ? buffers.get(x.song) || null : null;
+  sel = Math.min(sel, reel.shots.length - 1); if (song && !buffer) loadBuffer(song); remember(); refresh();
+}
+let remT = 0; function remember() { clearTimeout(remT); remT = setTimeout(() => app.call('keep', { reel, song }), 250); }
+function refresh() { L = P.layout(reel, beat()); T = Math.min(T, Math.max(0, L.total - 1)); if (playing) resound(); paint(); if (!playing) still(); }
+
+// ---- the song ----
+async function bufferOf(s) {
+  const r = await fetch(s.url); if (!r.ok) throw new Error('gone'); const bytes = await r.arrayBuffer();
+  const long = await new Promise((res) => { const a = new Audio(); a.preload = 'metadata'; a.onloadedmetadata = () => res(a.duration); a.onerror = () => res(0); setTimeout(() => res(0), 4000); a.src = s.url; });
+  if (Number.isFinite(long) && long > 20 * 60) throw Object.assign(new Error('That song is longer than 20 minutes. Use a shorter one.'), { plain: true });
+  return ReelSound.decode(bytes);
+}
+async function loadBuffer(s) { try { const b = await bufferOf(s); buffers.set(s.file, b); if (song === s) { buffer = b; soundKey = ''; if (playing) resound(); } } catch { if (song === s) songSay('The song can\'t be read any more. Pick another one.', true); } }
+// A downloaded (or your own) song goes into the reel only once it is known to work.
+async function use(s) {
+  songSay('Finding the beat…');
+  try {
+    let b; try { b = await bufferOf(s); } catch (e) { throw e.plain ? e : Object.assign(new Error('That song file is broken or not a sound file. Your reel is unchanged.'), { plain: true }); }
+    if (b.duration < 3) throw Object.assign(new Error('That song is shorter than 3 seconds. Your reel is unchanged.'), { plain: true });
+    const m = await ReelSound.mono(b), a = await ReelBeat.analyse(m.samples, m.rate, () => new Promise((r) => setTimeout(r)));
+    const was = copy(), had = !!song; stop(); song = { ...s, beat: a }; buffer = b; songs.set(s.file, song); buffers.set(s.file, b); for (const k of buffers.keys()) if (buffers.size > 3 && k !== s.file) buffers.delete(k);
+    reel = reel.shots.length ? P.refit(reel, a) : auto(); T = 0; sel = -1; mark(was); refresh();
+    songSay(a.silent ? 'This song is silent. The cuts use an even pace.' : a.sure ? '' : 'This song has no clear beat, so the cuts use an even pace.');
+    say(had ? 'The reel was edited again for this song.' : 'The kills are on the beat of this song.');
+  } catch (e) { app.call('badSong', s.file); songSay(e.plain ? e.message : 'That song can\'t be used. Your reel is unchanged.', true); }
+}
+async function pick(action, x) {
+  if (picking) return; const mine = picking = x || 'own'; quiet(); songSay(action === 'pick' ? 'Downloading…' : ''); paintSongs(); const r = await app.call(action, x);
+  if (r && r.song) await use(r.song); else songSay(r && r.error ? r.error + ' Your reel is unchanged.' : '', true);
+  if (picking === mine) picking = ''; paintSongs();
+}
+const ear = $('ear'); let hearing = '';
+function quiet() { hearing = ''; ear.pause(); ear.removeAttribute('src'); ear.load(); paintSongs(); }
+function listen(s) { if (hearing === s.id) return quiet(); stop(); hearing = s.id; ear.src = info.base + 'reel/listen/' + s.id; ear.play().catch(() => {}); paintSongs(); }
+ear.onerror = () => { if (!hearing) return; quiet(); songSay('That song can\'t be played right now. Check your internet connection or try another one.', true); };
+ear.onended = () => quiet();
+$('find').onsubmit = async (e) => {
+  e.preventDefault(); quiet(); results = []; paintSongs(); songSay('Searching…'); $('find').lastElementChild.disabled = true; const r = await app.call('search', $('q').value); $('find').lastElementChild.disabled = false;
+  if (!r || r.stale) return; if (r.error) return songSay(r.error, true); results = r.songs; songSay(`${results.length} song${results.length === 1 ? '' : 's'} you may use in videos.`); paintSongs();
+};
+$('own').onclick = () => pick('own');
+function paintSongs() {
+  const now = $('songNow'); now.textContent = '';
+  if (song) {
+    now.append(el('h2', '', song.title), el('p', '', [song.by && 'by ' + song.by, song.from].filter(Boolean).join(' · ')), el('p', '', [song.licence, song.note].filter(Boolean).join(': ')), el('p', '', `${Math.round(song.beat.bpm)} beats a minute${song.beat.sure ? '' : ' (even pace)'} · ${mm(song.beat.durMs).replace(/\.\d$/, '')}`));
+    const row = el('div', 'row'); if (song.by) row.append(btn('Copy credit', async () => { const r = await app.call('credit', song); say(r && r.ok ? 'Credit copied. Paste it under your video.' : 'Nothing to copy.', !(r && r.ok)); })); if (song.page) row.append(btn('Song page', () => app.call('page', song.page))); if (row.children.length) now.append(row);
+  } else now.append(el('h2', '', 'Pick a song'), el('p', '', 'Search below or add your own file. The kills land on its beat.'));
+  const box = $('results'); box.textContent = '';
+  for (const s of results) {
+    const d = el('div', 'song' + (hearing === s.id ? ' on' : '')), u = btn(picking === s.id ? 'Stop' : 'Use', () => (picking === s.id ? app.call('stopPick') : pick('pick', s.id)), 'use' + (picking === s.id ? '' : ' go')); u.disabled = !!picking && picking !== s.id;
+    const b = el('b', '', s.title); b.title = s.title; const e = btn(hearing === s.id ? '❚❚' : '▶', () => listen(s), 'ear', 'Listen'); e.setAttribute('aria-label', (hearing === s.id ? 'Stop ' : 'Listen to ') + s.title);
+    const i = el('span', '', [s.by, s.ms ? mm(s.ms).replace(/\.\d$/, '') : '', s.licence, s.from].filter(Boolean).join(' · ')); i.title = s.note; d.append(e, b, i, u); box.append(d);
+  }
+  $('own').disabled = !!picking;
+}
+
+// ---- the automatic edit ----
+const moments = () => clips.flatMap((c) => P.momentsOf(c, false));
+function auto() { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); return P.make(m, beat(), { seed: seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1 }); }
+function toggle(c) {
+  change(() => {
+    if (reel.shots.some((s) => s.clip === c.id)) { reel.shots = reel.shots.filter((s) => s.clip !== c.id); sel = -1; return; }
+    let pos = P.length(reel) % 4; for (const m of P.momentsOf(c, true).sort((a, b) => b.score - a.score).slice(0, 4)) { if (reel.shots.length >= P.MAX_SHOTS) { say(`A reel has at most ${P.MAX_SHOTS} shots.`, true); break; } const s = P.shotOf(m, P.beatMs(beat()), pos, false); s.trans = P.TRANS[seed() % 9][0]; reel.shots.push(s); pos = (pos + P.beatsOf(s)) % 4; }
+  });
+}
+
+// ---- preview: a few hidden players, one for each shot near the playhead ----
+const pool = new Map();
+function player(i) {
+  let p = pool.get(i); const s = reel.shots[i], url = clipOf(s.clip).url;
+  if (p && p.url !== url) { drop(i); p = null; }
+  if (!p) { const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.crossOrigin = 'anonymous'; v.src = url; p = { v, url, bad: false }; v.onerror = () => { p.bad = true; say(`"${s.title}" can't be shown. Take it out of the reel.`, true); }; v.onseeked = v.onloadeddata = () => { if (!playing) still(); }; pool.set(i, p); }
+  return p;
+}
+function drop(i) { const p = pool.get(i); if (!p) return; pool.delete(i); p.v.onerror = p.v.onseeked = p.v.onloadeddata = null; p.v.pause(); p.v.removeAttribute('src'); p.v.load(); }
+function near(a, b) { const keep = new Set([a, b, a + 1].filter((i) => i >= 0 && i < reel.shots.length)); for (const i of [...pool.keys()]) if (!keep.has(i)) drop(i); }
+function aim(i, src, rate) {
+  const { v, bad } = player(i); if (bad) return null; const want = src / 1000, off = want - v.currentTime;
+  if (rate <= 0 || !playing) { if (!v.paused) v.pause(); if (Math.abs(off) > 0.004 && !v.seeking && v.readyState >= 1) v.currentTime = want; return v; }
+  if (Math.abs(off) > 0.25) { if (!v.seeking && v.readyState >= 1) v.currentTime = want + 0.03 * rate; } else v.playbackRate = Math.max(0.0625, Math.min(8, rate * (1 + Math.max(-0.5, Math.min(0.5, off * 5)))));
+  if (v.paused) v.play().catch(() => {}); return v;
+}
+function render() {
+  const k = L && P.look(L, reel, T); if (!k) { fx.gl.clearColor(0, 0, 0, 1); fx.gl.clear(fx.gl.COLOR_BUFFER_BIT); near(-9, -9); return; }
+  near(k.a, k.b); const rate = (i) => (P.srcAt(L.shots[i], T + 8, reel.fx) - P.srcAt(L.shots[i], T - 8, reel.fx)) / 16;
+  const a = aim(k.a, k.srcA, playing ? rate(k.a) : 0); if (a && a.readyState >= 2) fx.put(0, a);
+  if (k.b >= 0) { const b = aim(k.b, k.srcB, playing ? rate(k.b) : 0); if (b && b.readyState >= 2) fx.put(1, b); }
+  else if (playing && k.a + 1 < L.shots.length) { const x = L.shots[k.a + 1], p = player(k.a + 1), at = P.srcAt(x, x.t0 - (L.shots[k.a].over || 0), reel.fx) / 1000; if (!p.v.seeking && p.v.readyState >= 1 && Math.abs(p.v.currentTime - at) > 0.02) p.v.currentTime = at; }        // the next one waits at its start
+  fx.draw(playing ? k : { ...k, fade: 1 });          // (standing still at the start is not a black picture)
+}
+function still() { if (ready && !playing) { render(); head(); } }
+function tick() {
+  if (!playing) return; T = startedT + (ctx.currentTime - (ctx.outputLatency || 0) - startedAt) * 1000; if (T >= L.total) { stop(); T = 0; still(); return; }
+  T = Math.max(0, T); render(); head();
+}
+async function resound() {
+  const mine = ++turn; if (node) { try { node.stop(); } catch { /* not started */ } node = null; }
+  const key = JSON.stringify([song && song.file, L.total, L.from, L.loop, !!buffer]);
+  if (key !== soundKey) { sound = null; if (buffer && L.total > 0) sound = await ReelSound.render(buffer, L); if (mine !== turn) return; soundKey = key; }
+  await ctx.resume(); if (mine !== turn || !playing) return;
+  startedAt = ctx.currentTime + 0.03; startedT = T; if (sound) { node = ctx.createBufferSource(); node.buffer = sound; node.connect(ctx.destination); node.start(startedAt, Math.min(T, L.total) / 1000); }
+}
+async function play() {
+  if (playing) return stop(); if (!reel.shots.length) return say('Add a clip first.', true); quiet(); ctx = ctx || new AudioContext({ sampleRate: ReelSound.RATE }); if (T >= L.total - 50) T = 0;
+  playing = true; $('play').textContent = '❚❚'; $('play').setAttribute('aria-label', 'Pause'); startedAt = ctx.currentTime + 1e6; await resound(); clearInterval(loop); if (playing) loop = setInterval(tick, 15);      // (not requestAnimationFrame: FPS Unlock runs it far too often)
+}
+function stop() { if (!playing) return; playing = false; turn++; clearInterval(loop); if (node) { try { node.stop(); } catch { /* not started */ } node = null; } for (const p of pool.values()) p.v.pause(); if (ctx) ctx.suspend(); $('play').textContent = '▶'; $('play').setAttribute('aria-label', 'Play'); still(); }
+function go(t) { const on = playing; if (on) stop(); T = Math.max(0, Math.min(t, Math.max(0, L.total - 1))); if (on) play(); else still(); }
+
+// ---- the timeline ----
+const X = (t) => (L.total ? t / L.total * 100 : 0);
+function head() { $('head').style.left = X(T) + '%'; $('time').textContent = `${mm(T)} / ${mm(L.total)}`; }
+function canvasOf(id) { const c = $(id), r = c.getBoundingClientRect(), k = devicePixelRatio || 1; c.width = Math.max(1, Math.round(r.width * k)); c.height = Math.max(1, Math.round(r.height * k)); const g = c.getContext('2d'); g.scale(k, k); return { g, w: r.width, h: r.height }; }
+function paintTrack() {
+  const { g, w } = canvasOf('beats'); if (L.beats) for (let k = 0, gap = w / L.beats; k <= L.beats; k++) { const strong = P.heavy(beat(), reel.start + k); if (gap < 4 && !strong) continue; g.fillStyle = strong ? 'rgba(240,201,75,.9)' : 'rgba(255,255,255,.28)'; g.fillRect(L.at(k) / L.total * w - 0.5, strong ? 0 : 4, 1.5, strong ? 11 : 7); }
+  const box = $('shots'); box.textContent = '';
+  L.shots.forEach((x, i) => {
+    const c = clipOf(x.shot.clip), d = el('div', 'shot' + (i === sel ? ' on' : '')); d.style.left = X(x.t0) + '%'; d.style.width = X(x.t1 - x.t0) + '%'; if (c) d.style.backgroundImage = `url("${c.pic}")`; d.title = x.shot.title;
+    const a = el('i', 'l'), b = el('i', 'r'); a.onpointerdown = (e) => trimDrag(e, i, 'from'); b.onpointerdown = (e) => trimDrag(e, i, 'to'); d.append(el('span', '', x.shot.title), a, b); d.onpointerdown = (e) => shotDrag(e, i, d); box.append(d);
+    x.kills.forEach((q, k) => { const m = btn('', null, 'kill', 'Drag this kill to another beat'); m.setAttribute('aria-label', `Kill ${k + 1} of ${x.shot.title}`); m.style.left = X(q.t) + '%'; m.onpointerdown = (e) => killDrag(e, i, k); m.onkeydown = (e) => { const s = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0; if (s) { e.preventDefault(); e.stopPropagation(); change(() => P.moveKill(reel.shots[i], k, s)); } }; box.append(m); });
+  });
+  head();
+}
+// Follows the pointer until it is let go: move(px since the start), then done()
+function drag(e, move, done) { if (e.button) return; e.preventDefault(); e.stopPropagation(); const x0 = e.clientX, m = (q) => move(q.clientX - x0, q.clientX), u = () => { removeEventListener('pointermove', m); removeEventListener('pointerup', u); removeEventListener('pointercancel', u); if (done) done(); }; addEventListener('pointermove', m); addEventListener('pointerup', u); addEventListener('pointercancel', u); }
+const beatPx = () => $('track').clientWidth / Math.max(1, L.beats);
+function beatDrag(e, i, fn) { stop(); select(i, false); const was = copy(), start = JSON.stringify(reel.shots[i]), px = beatPx(); let last = 0; drag(e, (dx) => { const n = Math.round(dx / px); if (n === last) return; last = n; reel.shots[i] = JSON.parse(start); for (let k = 0; k < Math.abs(n); k++) if (fn(reel.shots[i], Math.sign(n)) === false) break; refresh(); }, () => { mark(was); refresh(); }); }
+const killDrag = (e, i, k) => beatDrag(e, i, (s, d) => P.moveKill(s, k, d));
+const trimDrag = (e, i, side) => beatDrag(e, i, (s, d) => P.trim(s, side, side === 'from' ? -d : d, P.beatMs(beat())));
+function shotDrag(e, i, d) {
+  stop(); const r = $('track').getBoundingClientRect(), t = (x) => (x - r.left) / r.width * L.total, down = e.clientX; let to = i, moved = false; d.classList.add('drag');
+  drag(e, (dx, x) => { if (!moved && Math.abs(dx) < 5) return; moved = true; d.style.transform = `translateX(${dx}px)`; to = P.shotAt(L, Math.max(0, t(x))); }, () => { d.classList.remove('drag'); d.style.transform = ''; if (moved && to !== i) change(() => { const [s] = reel.shots.splice(i, 1); reel.shots.splice(to, 0, s); sel = to; }); else if (!moved) { select(i); go(t(down)); } });
+}
+$('track').onpointerdown = (e) => { const r = $('track').getBoundingClientRect(), f = (x) => go((x - r.left) / r.width * L.total); f(e.clientX); drag(e, (_d, x) => f(x)); };
+function select(i, show = true) { sel = i; if (show) tab = 'shot'; paint(); }
+
+// ---- the part of the song ----
+function paintWave() {
+  const { g, w, h } = canvasOf('waveC'), b = beat(), p = song ? b.peaks : [], t = (i) => (i < b.beats.length ? b.beats[i] : b.durMs) / b.durMs * 100; g.fillStyle = 'rgba(243,245,241,.5)'; p.forEach((v, i) => { const y = Math.max(1, v * (h - 8)); g.fillRect(i / p.length * w, (h - y) / 2, Math.max(1, w / p.length - 0.4), y); });
+  $('part').hidden = !song; if (!song) return; $('part').style.left = t(reel.start) + '%'; $('part').style.width = t(reel.end) - t(reel.start) + '%';
+}
+function partDrag(e, which) {
+  if (!song) return; stop(); const was = copy(), b = song.beat.beats, a0 = reel.start, z0 = reel.end, w = $('wave').clientWidth, find = (ms) => { let i = 0; while (i < b.length - 1 && b[i + 1] <= ms) i++; return i < b.length - 1 && ms - b[i] > b[i + 1] - ms ? i + 1 : i; };
+  drag(e, (dx) => { const d = dx / w * song.beat.durMs, end = (i) => (i < b.length ? b[i] : song.beat.durMs); if (which === 'to') reel.end = Math.max(reel.start + 4, end(z0) + d >= song.beat.durMs - 1 ? b.length : find(end(z0) + d)); else { const s = Math.max(0, find(b[a0] + d)); if (which === 'from') reel.start = Math.min(s, reel.end - 4); else { const n = z0 - a0; reel.start = Math.min(s, b.length - n); reel.end = reel.start + n; } } refresh(); }, () => { mark(was); refresh(); if (L.repeats) say(`The song part is shorter than the reel, so it plays ${L.repeats + 1} times.`); });
+}
+$('pFrom').onpointerdown = (e) => partDrag(e, 'from'); $('pTo').onpointerdown = (e) => partDrag(e, 'to'); $('part').onpointerdown = (e) => partDrag(e, 'both');
+
+// ---- the side panel ----
+function paintClips() {
+  const box = $('clips'); box.textContent = ''; $('clipNote').textContent = clips.length ? `${reel.shots.length} shot${reel.shots.length === 1 ? '' : 's'} in the reel. Click a clip to add it or take it out.` : 'No clips yet. Switch Killclipper on and play: your kills are saved as clips.';
+  for (const c of clips) { const on = reel.shots.some((s) => s.clip === c.id), b = btn('', () => toggle(c), 'clip' + (on ? ' on' : ''), c.title), p = el('span', 'pic'); p.style.backgroundImage = `url("${c.pic}")`; b.setAttribute('aria-pressed', String(on)); b.append(p, el('span', '', c.title), el('small', '', `${mm(c.durMs)} · ${c.kills.length ? c.kills.length + (c.kills.length === 1 ? ' kill' : ' kills') : 'no kill known'}`)); box.append(b); }
+}
+function paintShot() {
+  const box = $('shot'), s = reel.shots[sel]; box.textContent = ''; if (!s) { box.append(el('p', 'note', 'Click a shot on the timeline to change it.')); return; }
+  const line = (name, ...more) => { const d = el('div', 'line'); d.append(el('span', '', name), ...more); box.append(d); return d; }, bm = P.beatMs(beat()), nudge = (name, get, less, more) => line(name, btn('−', () => change(less), '', name + ': less'), el('output', '', get), btn('+', () => change(more), '', name + ': more'));
+  box.append(el('h2', '', s.title), el('p', 'note', `Shot ${sel + 1} of ${reel.shots.length}, ${P.beatsOf(s)} beats long`));
+  if (sel > 0) { const before = reel.shots[sel - 1], o = el('select'); o.id = 'trans'; for (const [k, n] of P.TRANS) { const x = el('option', '', n); x.value = k; o.append(x); } o.value = before.trans; o.disabled = !reel.fx.trans; o.onchange = () => { change(() => { before.trans = o.value; }); go(L.shots[sel].t0 - 400); play(); }; line('Transition into it', o); }
+  const n = (v) => `${v} beat${v === 1 ? '' : 's'}`; nudge('Before the kill', n(s.lead), () => P.trim(s, 'from', -1, bm), () => { if (!P.trim(s, 'from', 1, bm)) say('The clip has no more before this.', true); }); nudge('After the kill', n(s.tail), () => P.trim(s, 'to', -1, bm), () => { if (!P.trim(s, 'to', 1, bm)) say('The clip has no more after this.', true); });
+  s.kills.forEach((_k, i) => line(s.kills.length > 1 ? `Kill ${i + 1} to another beat` : 'Kill to another beat', btn('◀', () => change(() => P.moveKill(s, i, -1)), '', 'One beat earlier'), btn('▶', () => change(() => P.moveKill(s, i, 1)), '', 'One beat later')));
+  const swap = (d) => change(() => { const [x] = reel.shots.splice(sel, 1); sel += d; reel.shots.splice(sel, 0, x); }), a = btn('◀', () => swap(-1), '', 'Earlier in the reel'), b = btn('▶', () => swap(1), '', 'Later in the reel'); a.disabled = sel === 0; b.disabled = sel === reel.shots.length - 1; line('Place in the reel', a, b);
+  box.append(btn('Take out of the reel', () => change(() => { reel.shots.splice(sel, 1); sel = Math.min(sel, reel.shots.length - 1); }), 'wide warn'));
+}
+for (const [k, name] of P.FX) { const l = el('label'), i = el('input'); i.type = 'checkbox'; i.dataset.fx = k; i.onchange = () => change(() => { reel.fx[k] = i.checked; }); l.append(i, name); $('fx').append(l); }
+$('power').onchange = (e) => change(() => { reel.power = Number(e.target.value); });
+$('want').onchange = (e) => { change(() => { reel.want = Number(e.target.value); reel = auto(); sel = -1; T = 0; }); };
+$('again').onclick = () => { stop(); change(() => { reel = auto(); sel = -1; T = 0; }); say(reel.shots.length ? 'Edited again.' : 'There are no clips to use.', !reel.shots.length); };
+$('shuffle').onclick = () => { stop(); change(() => { reel = P.shuffle(reel, beat(), seed()); sel = -1; T = 0; }); play(); };
+$('undo').onclick = () => step(past, future); $('redo').onclick = () => step(future, past); $('play').onclick = play;
+document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => { tab = b.dataset.v; paint(); }; });
+function paint() {
+  document.querySelectorAll('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.v === tab); b.setAttribute('aria-selected', String(b.dataset.v === tab)); }); document.querySelectorAll('section').forEach((s) => s.classList.toggle('on', s.dataset.tab === tab));
+  $('undo').disabled = !past.length; $('redo').disabled = !future.length; $('shuffle').disabled = reel.shots.length < 1; $('play').disabled = !reel.shots.length; $('save').disabled = !song || !reel.shots.length; $('save').title = !reel.shots.length ? 'Add a clip first' : !song ? 'Pick a song first' : 'Make the video';
+  document.querySelectorAll('[data-fx]').forEach((i) => { i.checked = reel.fx[i.dataset.fx]; }); $('power').value = String(reel.power); $('want').value = String(reel.want);
+  $('load').hidden = !!reel.shots.length; if (!reel.shots.length) $('load').textContent = clips.length ? 'The reel is empty. Add clips on the right.' : noHint;
+  if (tab === 'song') paintSongs(); if (tab === 'clips') paintClips(); if (tab === 'shot') paintShot(); paintTrack(); paintWave();
+}
+function fit() { const r = $('room'), v = $('view'), used = reel ? reel.shots.map((s) => clipOf(s.clip)).filter(Boolean) : [], c = used.sort((a, b) => b.w * b.h - a.w * a.h)[0] || { w: 16, h: 9 }, k = Math.min((r.clientWidth - 24) / c.w, (r.clientHeight - 24) / c.h), w = Math.max(80, Math.round(c.w * k)), h = Math.max(45, Math.round(c.h * k)), q = Math.min(devicePixelRatio || 1, 1920 / w); v.style.cssText = `width:${w}px;height:${h}px;left:${(r.clientWidth - w) / 2}px;top:${(r.clientHeight - h) / 2}px`; v.width = Math.round(w * q); v.height = Math.round(h * q); }
+addEventListener('resize', () => { if (!ready) return; fit(); paint(); still(); });
+
+// ---- saving ----
+const over = (text, note, x = {}) => { $('over').hidden = false; $('oText').textContent = text; $('oNote').textContent = note || ''; $('oBar').hidden = !x.bar; for (const k of ['oCredit', 'oShow', 'oStop']) $(k).hidden = !x[k]; $('oClose').textContent = x.close || 'Close'; };
+let asking = false; const progress = (p) => { const n = Math.round(p.p * 100); $('oBar').firstElementChild.style.width = n + '%'; if (!asking) $('oText').textContent = p.hold ? 'Waiting until your match is over…' : `Making the video… ${n}%`; };
+async function save() {
+  if (saving) return; stop(); quiet(); saving = true; asking = false; over('Making the video…', 'You can keep this window in the background. If you join a match, saving waits for it to end.', { bar: true, close: 'Cancel' }); $('oBar').firstElementChild.style.width = '0';
+  const r = await app.call('save', { reel, song }); saving = asking = false;
+  if (r && r.ok) over('Your reel is saved.', `It is on the Clips page under Saved, ${(r.bytes / 1e6).toFixed(0)} MB.${r.credit ? ' Name the artist when you post it: ' + r.credit : ''}`, { oShow: true, oCredit: !!r.credit }); else if (r && r.cancelled) $('over').hidden = true; else over('The reel was not saved.', (r && r.error) || 'That didn\'t work.');
+}
+$('save').onclick = save; $('oShow').onclick = () => app.call('show'); $('oCredit').onclick = async () => { await app.call('credit', song); $('oCredit').textContent = 'Copied'; setTimeout(() => { $('oCredit').textContent = 'Copy song credit'; }, 1500); };
+$('oStop').onclick = () => app.call('close'); $('oClose').onclick = () => { if (asking) { asking = false; over('Making the video…', '', { bar: true, close: 'Cancel' }); } else if (saving) app.call('cancel'); else $('over').hidden = true; };
+app.on((what, x) => {
+  if (what === 'progress') progress(x); else if (what === 'closing') { asking = true; over('The reel is still being saved.', 'Closing the window now stops it, and nothing is kept of the video.', { bar: true, oStop: true, close: 'Keep saving' }); }
+  else if (what === 'download' && picking) songSay(`Downloading… ${x.p ? Math.round(x.p * 100) + '%' : (x.n / 1e6).toFixed(1) + ' MB'}`); else if (what === 'match' && playing) { stop(); say('Paused, because your match started.'); }
+});
+addEventListener('keydown', (e) => {
+  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$('over').hidden || !ready) return; const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (k === ' ') { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); play(); } else if (c && k === 'z' && !e.shiftKey) { e.preventDefault(); step(past, future); } else if (c && (k === 'y' || k === 'z')) { e.preventDefault(); step(future, past); }
+  else if (k === 'arrowleft' || k === 'arrowright') { e.preventDefault(); go(T + (k === 'arrowleft' ? -1 : 1) * 1000 / 30); } else if ((k === 'delete' || k === 'backspace') && reel.shots[sel]) change(() => { reel.shots.splice(sel, 1); sel = Math.min(sel, reel.shots.length - 1); });
+});
+
+let info = null;
+(async () => {
+  info = await app.call('load'); if (!info || info.error) { $('load').textContent = (info && info.error) || 'This can\'t be opened.'; return; }
+  if (info.theme && info.theme.on && /^#[0-9a-f]{6}$/i.test(info.theme.accent || '')) document.documentElement.style.setProperty('--accent', info.theme.accent);
+  info.base = info.base || ''; clips = info.clips; song = info.song; if (song) { songs.set(song.file, song); loadBuffer(song); }
+  noHint = 'No clips yet. Switch Killclipper on and play: your kills are saved as clips, and this makes a video of them.';
+  try { fx = new ReelFx($('view')); } catch (e) { $('load').textContent = 'The preview needs a graphics card that can draw it (' + e.message + ').'; return; }
+  reel = info.reel; if (!reel || (!reel.shots.length && !info.lost)) { reel = null; reel = auto(); }
+  ready = true; fit(); refresh(); remember();
+  const gone = [info.lost > 0 ? `${info.lost} shot${info.lost === 1 ? ' was' : 's were'} taken out because the clip is gone.` : '', info.songGone ? 'The song is gone. Pick another one.' : '', info.bad.length ? `${info.bad.length} clip${info.bad.length === 1 ? '' : 's'} can't be read and ${info.bad.length === 1 ? 'is' : 'are'} left out.` : ''].filter(Boolean).join(' '); if (gone) say(gone, true);
+})();

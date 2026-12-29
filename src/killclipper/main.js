@@ -12,6 +12,7 @@ const { createLibrary, LIBS } = require('./library');
 const { recover } = require('./recover');
 const createShare = require('./share');
 const createEditor = require('../clipedit/main');
+const createReel = require('../reel/main');
 const { clipSize, gameSize, clipFps, evenFps } = require('./plan');
 
 const SCHEME = 'mmcclip';
@@ -326,6 +327,8 @@ module.exports.setup = function setup(d) {
   const editor = createEditor({ ipcMain, BrowserWindow, session, cfg, log, lib, enforce, launcherWin, textures: () => (d.replay && d.replay() ? d.replay().textures() : null), changedClips: () => changedClips(),
     urlOf: (l, id) => `${SCHEME}://${token}/${l}/${id}.mp4`, inMatch: () => match, reveal: (f) => shell.showItemInFolder(f) });
 
+  const reel = createReel({ app, ipcMain, BrowserWindow, session, dialog: d.dialog, shell, clipboard, cfg, log, lib, base: `${SCHEME}://${token}/`, urlOf: (l, id) => `${SCHEME}://${token}/${l}/${id}.mp4`, inMatch: () => match, changedClips: () => changedClips() });
+
   // ---- launcher tab / settings card ----
   const isUi = (e) => [gameWin(), launcherWin()].some((w) => alive(w) && e.sender === w.webContents);
   ipcMain.on('kc:state', (e) => { e.returnValue = isUi(e) ? publicState() : null; });
@@ -336,6 +339,7 @@ module.exports.setup = function setup(d) {
     try {
       if (action === 'list') return { clips: lib.list(), canShare: share.on, base: `${SCHEME}://${token}/`, limitBytes: limitBytes(), bytes: Object.fromEntries(LIBS.map((n) => [n, lib.bytes(n)])) };
       if (action === 'folder') { fs.mkdirSync(lib.dir(LIBS.includes(l) ? l : 'killclipper'), { recursive: true }); await shell.openPath(lib.dir(LIBS.includes(l) ? l : 'killclipper')); return { ok: true }; }
+      if (action === 'reel') return reel.open();
       if (!lib.get(l, id)) return { error: 'That clip is gone.' };
       if (action === 'show') { shell.showItemInFolder(lib.fileOf(l, id)); return { ok: true }; }
       if (action === 'edit') return editor.open(l, id);
@@ -370,10 +374,11 @@ module.exports.setup = function setup(d) {
   });
   protocol.handle(SCHEME, async (req) => {
     const u = new URL(req.url), m = /^\/(killclipper|saved)\/([a-z0-9]{8,32})\.(mp4|jpg|clean\.mp4)$/.exec(u.pathname);
-    const file = u.hostname === token && m ? (m[3] === 'mp4' ? lib.fileOf(m[1], m[2]) : m[3] === 'jpg' ? lib.thumbOf(m[1], m[2]) : lib.cleanOf(m[1], m[2])) : null;
+    const own = u.hostname === token && !m ? await reel.serve(u.pathname, req) : null; if (own && own.response) return own.response;
+    const file = own ? own.file : u.hostname === token && m ? (m[3] === 'mp4' ? lib.fileOf(m[1], m[2]) : m[3] === 'jpg' ? lib.thumbOf(m[1], m[2]) : lib.cleanOf(m[1], m[2])) : null;
     let size; try { size = file && (await fs.promises.stat(file)).size; } catch { /* gone */ }
     if (!size) return new Response('', { status: 404 });
-    const head = { 'content-type': m[3] === 'jpg' ? 'image/jpeg' : 'video/mp4', 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
+    const head = { 'content-type': own ? own.type : m[3] === 'jpg' ? 'image/jpeg' : 'video/mp4', 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
     const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get('range') || '');
     const from = r ? Number(r[1]) : 0, to = r && r[2] ? Math.min(Number(r[2]), size - 1) : size - 1;
     if (from > to) return new Response('', { status: 416, headers: { 'content-range': `bytes */${size}` } });
@@ -405,7 +410,7 @@ module.exports.setup = function setup(d) {
   // one, and closing it after the encoder check would quit the app.
   app.once('browser-window-created', () => setTimeout(sync, 0));
   return {
-    state: publicState, lib, editor, finish: () => close(),
+    state: publicState, lib, editor, reel, finish: () => close(),
     // the game window opened, closed, or was resized
     game() {
       const w = gameWin();
@@ -418,7 +423,7 @@ module.exports.setup = function setup(d) {
     },
     inMatch(v) {
       if (v === match) return;
-      match = v; share.hold(v); clearTimeout(lobbyTimer); lobbyTimer = 0;
+      match = v; reel.inMatch(v); share.hold(v); clearTimeout(lobbyTimer); lobbyTimer = 0;
       if (v) { spawnAt = Date.now(); if (S.state === 'full' && cfg().kcMode !== 'live') S.state = 'ready'; }
       // Live mode keeps one recording for the whole session; the rolling buffer rests in the menu.
       else if (cfg().kcMode === 'live') lobbyTimer = 1;
@@ -426,6 +431,7 @@ module.exports.setup = function setup(d) {
       sync();
     },
     changed(key) {
+      if (key === 'reelOn') return reel.changed();
       if (key === 'killclipper' || key === 'plainMode') { if (cfg().killclipper) { tries = 0; checkN = 0; S = { state: 'off', text: '' }; } sync(); }
       else if (RESTART.includes(key)) { if (S.state === 'full') S.state = 'ready'; clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { if (recording || starting) restart(); else sync(); }, 600); }
       else if (key === 'fpsCap' && !(cfg().kcFps > 0)) { clearTimeout(sizeTimer); sizeTimer = setTimeout(restart, 600); }

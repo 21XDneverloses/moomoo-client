@@ -8,8 +8,8 @@
   const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); const p = (n) => String(n).padStart(2, '0'); return s >= 3600 ? `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}` : `${Math.floor(s / 60)}:${p(s % 60)}`; };
   const size = (b) => (b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : Math.max(b > 0 ? 0.1 : 0, b / 1e6).toFixed(b >= 1e7 ? 0 : 1) + ' MB');
   const when = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  const TYPES = [['kill', 'Kills'], ['death', 'Deaths'], ['manual', 'Hotkey'], ['session', 'Sessions']];
-  const TYPE_TAG = { kill: 'KILL', death: 'DEATH', manual: 'HOTKEY', session: 'SESSION' };
+  const TYPES = [['kill', 'Kills'], ['death', 'Deaths'], ['manual', 'Hotkey'], ['session', 'Sessions'], ['reel', 'Reels']];
+  const TYPE_TAG = { kill: 'KILL', death: 'DEATH', manual: 'HOTKEY', session: 'SESSION', reel: 'REEL' };
   const LIBS = { killclipper: 'Killclipper', saved: 'Saved' };
   // Everything a clip can be filtered by: how it happened and with what
   const tagsOf = (c) => {
@@ -39,6 +39,7 @@
     function paintStatus() {
       const on = !!o.cfg().killclipper;
       $('#kcOn').classList.toggle('on', on);
+      $('#kcReelOn').classList.toggle('on', !!o.cfg().reelOn); $('#kcReel').disabled = !o.cfg().reelOn;
       const rec = st.state === 'recording';
       const text = rec ? `Recording ${st.w}x${st.h}, ${st.fps} FPS, ${st.codec} (${st.encoder})` + (st.note ? '. ' + st.note : '')
         : st.text || (on ? 'Ready. Recording starts when you join a match.' : 'Off. Switch it on to record clips of your kills and deaths while you play.');
@@ -54,6 +55,8 @@
     $('#kcOn').onclick = () => { st = { state: 'off', text: '' }; o.set('killclipper', !o.cfg().killclipper); paintStatus(); };
     o.node.querySelectorAll('select[data-kc]').forEach((s) => { s.onchange = () => { o.set(s.dataset.kc, s.dataset.num ? Number(s.value) : s.value); if (s.dataset.kc === 'kcDiskGB') setTimeout(load, 400); }; });
     $('#kcMore').onclick = () => { const p = $('#kcSettings'); p.hidden = !p.hidden; $('#kcMore').textContent = p.hidden ? 'Settings' : 'Hide settings'; };
+    $('#kcReelOn').onclick = () => { o.set('reelOn', !o.cfg().reelOn); paintStatus(); };
+    $('#kcReel').onclick = () => act('reel');
     $('#kcFolder').onclick = () => o.call('folder', lib);
     $('#kcSort').onchange = (e) => { sort = e.target.value; paint(); };
     o.node.querySelectorAll('#kcLib button').forEach((b) => { b.onclick = () => { lib = b.dataset.v; type = tag = ''; paint(); }; });
@@ -74,7 +77,7 @@
         const on = (ev) => new Promise((r, j) => { const t = setTimeout(() => j(new Error('timeout')), 8000); v.addEventListener(ev, () => { clearTimeout(t); r(); }, { once: true }); v.addEventListener('error', () => { clearTimeout(t); j(new Error('video')); }, { once: true }); });
         await on('loadeddata');
         const seeked = on('seeked');
-        v.currentTime = Math.min(Math.max(0, (job.c.type === 'manual' || job.c.type === 'session' ? job.c.durMs / 2 : job.c.atMs - 100) / 1000), Math.max(0, v.duration - 0.1));
+        v.currentTime = Math.min(Math.max(0, (['manual', 'session', 'reel'].includes(job.c.type) ? job.c.durMs / 2 : job.c.atMs - 100) / 1000), Math.max(0, v.duration - 0.1));
         await seeked;
         const k = document.createElement('canvas'); k.width = 480; k.height = Math.max(2, Math.round(480 * v.videoHeight / v.videoWidth));
         k.getContext('2d').drawImage(v, 0, 0, k.width, k.height);
@@ -98,14 +101,14 @@
       pic.onclick = () => play(c); pic.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(c); } };
       const title = el('div', 'kc-title', c.title); title.title = c.title;
       const how = [c.method && c.type !== 'manual' ? c.method : '', c.weapon && c.weapon !== c.method ? c.weapon : ''].filter(Boolean).join(' · ');
-      const sub = el('div', 'kc-sub', how || (c.type === 'session' ? `${c.kills || 0} kills` : 'Saved with the hotkey'));
+      const sub = el('div', 'kc-sub', how || (c.type === 'session' ? `${c.kills || 0} kills` : c.type === 'reel' ? (c.song ? `Song: ${c.song.title}${c.song.by ? ' by ' + c.song.by : ''}` : 'Highlight reel') : 'Saved with the hotkey'));
       const info = el('div', 'kc-sub dim', [when(c.at), c.map, c.matchMs ? mmss(c.matchMs) + ' into the match' : '', size(c.bytes)].filter(Boolean).join(' · ')); info.title = info.textContent;
       const acts = el('div', 'kc-acts');
       const del = btn('', 'Delete', async (b) => {
         if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Delete it?'; b.classList.add('sure'); setTimeout(() => { delete b.dataset.sure; b.textContent = 'Delete'; b.classList.remove('sure'); }, 3000); return; }
         if (await act('delete', c.id)) load();
       });
-      if (c.type !== 'session') acts.append(btn('go', 'Edit', () => act('edit', c.id), c.match ? 'Trim, cut, speed, zoom, text, and which overlay mods are on' : 'Trim, cut, speed, zoom and text'));
+      if (c.type !== 'session' && c.type !== 'reel') acts.append(btn('go', 'Edit', () => act('edit', c.id), c.match ? 'Trim, cut, speed, zoom, text, and which overlay mods are on' : 'Trim, cut, speed, zoom and text'));
       acts.append(btn('', 'Rename', () => rename(c, title)), btn('', lib === 'saved' ? 'To Killclipper' : 'Keep in Saved', async () => { if (await act('move', c.id)) { say(`Moved to ${LIBS[lib === 'saved' ? 'killclipper' : 'saved']}.`); load(); } }, lib === 'saved' ? 'Move back to the Killclipper library (its disk limit applies again)' : 'Move to the Saved library: the disk limit never deletes it there'),
         btn('', 'Show file', () => act('show', c.id)), del);
       if (data.canShare && c.type !== 'session') {
