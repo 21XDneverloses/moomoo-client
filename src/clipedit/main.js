@@ -39,7 +39,7 @@ module.exports = function setup(d) {
     if (!c.match) return null;
     try { return Buffer.from((await work({ read: lib.dataOf(l, c.id) })).data); } catch (e) { log('clip editor match data: ' + e.message); return null; }
   }
-  const wasOf = (c) => c.match.mods || ED.modsOf(cfg());      // the mods in the recording (clips from before 1.0.69 don't say)
+  const wasOf = (c) => c.match.mods || ED.modsOf(cfg());      // the mods in the recording (clips from before 1.0.70 don't say)
   const stageLoad = (data, plan, c) => ({ was: ED.settingsOf(wasOf(c), cfg()), over: plan.over, from: c.match.fromMs, to: c.match.toMs, data, sets: textures() || {}, cfg: { ...cfg(), ...plan.set } });
 
   // ---- the finished video ----

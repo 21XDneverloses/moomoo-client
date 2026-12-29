@@ -208,7 +208,7 @@
   }
   function hudPlaces() {
     if (hudAt) return hudAt.map(([x, y, w, h]) => [x / view.w * innerWidth, y / view.h * innerHeight, w / view.w * innerWidth, h / view.h * innerHeight]);
-    const W = view.w, H = view.h, u = innerWidth / W, v = innerHeight / H;      // (clips from before 1.0.69 don't say: where the game has them)
+    const W = view.w, H = view.h, u = innerWidth / W, v = innerHeight / H;      // (clips from before 1.0.70 don't say: where the game has them)
     return [[18, 18, 194, 32], [W - 444, 18, 426, 54], [W - 262, 18, 244, 332], [W - 90, 354, 72, 52], [18, H - 208, 130, 50], [18, H - 152, 134, 134], [W - 142, H - 178, 124, 162], [W / 2 - 40, H - 126, 80, 30], [W / 2 - 165, H - 98, 330, 25], [W / 2 - 302, H - 73, 604, 71]].map(([x, y, w, h]) => [x * u, y * v, w * u, h * v]);
   }
   // Drawing the world again is right where it is known exactly. Trees and rocks are
