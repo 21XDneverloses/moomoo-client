@@ -76,6 +76,7 @@ module.exports = function killclipperClean(ipcRenderer, contextBridge) {
 
   function take() {
     const r = run, cv = r && document.getElementById('gameCanvas');
+    if (r) r.asked = true;
     if (!cv || cv.width < 320 || cv.height < 200 || r.opening) return;
     const s = sizeFor(r, cv);
     if (!r.enc || !r.size || r.size.w !== s.w || r.size.h !== s.h) { openEncoder(r, s).catch((e) => { log(r, 'off: ' + e.message); if (run === r) stop(r); }); return; }
@@ -115,6 +116,8 @@ module.exports = function killclipperClean(ipcRenderer, contextBridge) {
     port.onmessage = (m) => { if (m.data === 'stop' && run && run.port === port) stop(run); };
     port.start();
     setFps(FPS);
+    // The game was updated and its frame isn't where we look for it: clips come without a clean video.
+    const r = run; setTimeout(() => { if (run === r && !r.asked) { log(r, 'off: the game never asked for a copy (hook not found?)'); stop(r); } }, 10000);
   });
   ipcRenderer.send('mmc:kc-clean-ready');       // a page loaded while recording asks for its channel
 };

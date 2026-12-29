@@ -279,7 +279,7 @@ module.exports.setup = function setup(d) {
       lastStats = x; tries = 0;
       if (sum && ++statN > 2) { sum.n++; sum.fps += x.fps; sum.drop += x.drop; sum.gap = Math.max(sum.gap, x.gapMaxMs); sum.mbps += x.mbps; }
       if (statN % 2 === 0) tellGame();
-      if (statN % 10 === 0) log(`killclipper fps=${x.fps.toFixed(1)} encoded=${x.enc.toFixed(1)} dropped=${x.drop} queueMax=${x.qMax} gapMaxMs=${x.gapMaxMs.toFixed(1)} mbps=${x.mbps.toFixed(1)} bufferMB=${x.ringMB.toFixed(0)} bufferS=${x.ringS.toFixed(0)}`);
+      if (statN % 10 === 0) log(`killclipper fps=${x.fps.toFixed(1)} encoded=${x.enc.toFixed(1)} dropped=${x.drop} queueMax=${x.qMax} gapMaxMs=${x.gapMaxMs.toFixed(1)} mbps=${x.mbps.toFixed(1)} bufferMB=${x.ringMB.toFixed(0)} bufferS=${x.ringS.toFixed(0)} cleanMB=${x.cleanMB.toFixed(0)}`);
     } else if (what === 'clip') onClip(x).catch((err) => log('killclipper clip not listed: ' + err.message));
     else if (what === 'missed') toast('Nothing recorded yet', true);
     else if (what === 'liveBytes') { liveBytes = x; if (Date.now() - liveCheck > 10000) { liveCheck = Date.now(); enforce(null); } }

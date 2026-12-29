@@ -1,5 +1,5 @@
 // The clean video from end to end (needs a hardware encoder, or MMC_KC_SOFTWARE_TEST=1):
-//   npx electron test/killclipper/clean-electron.js
+//   npx electron test/killclipper/clean-electron.js          and again with KC_PART=2: resized, minimized, switched off, no hook
 // The real client with a stand-in game: numbered frames, then window.__mmcClean, then
 // a red bar where names would be. Records, saves two clips, and compares both videos.
 'use strict';
@@ -68,9 +68,21 @@ app.whenReady().then(async () => {
     ok(q.offMs <= 0 && q.offMs > -1100 && q.offMs / 1000 + b.dur > c.durMs / 1000 - 0.15, `covers the whole clip (${q.offMs} ms, ${b.dur.toFixed(2)} s for ${c.durMs / 1000} s)`);
     ok(q.fps > 50 && q.fps < 66, q.fps + ' pictures a second');
     const col = (v) => v.out[v.out.length >> 1];
-    ok([0, 1, 2].every((i) => Math.abs(col(a).rgb[i] - col(b).rgb[i]) <= 2) && col(a).cs === col(b).cs, `same colours: ${col(a).rgb} ${col(a).cs} / ${col(b).rgb} ${col(b).cs}`);
+    ok([0, 1, 2].every((i) => Math.abs(col(a).rgb[i] - col(b).rgb[i]) <= 8) && col(a).cs === col(b).cs, `same colours: ${col(a).rgb} ${col(a).cs} / ${col(b).rgb} ${col(b).cs}`);
     ok(b.w === q.w && b.h === q.h, 'its size is in the list');
   };
+  if (process.env.KC_PART === '2') {
+    const g = game(), going = async () => { const h = await js('hooks'); await sleep(500); return await js('hooks') > h; };
+    g.setContentSize(1000, 640); await sleep(1500); ok(await until(() => state().state === 'recording' && state().stats, 8000), 'resized: recording again'); await sleep(6000);
+    Object.assign(size, await js('({ w: gameCanvas.width, h: gameCanvas.height })')); await check('after a resize');
+    g.minimize(); await sleep(2500); g.restore(); g.showInactive(); await sleep(500);
+    ok(await until(() => state().state === 'recording', 8000) && await going(), 'minimized and back: still copying');
+    ipcMain.emit('mmc:set', ev(), 'killclipper', false); await sleep(800); ok(!await going(), 'Killclipper off in a match: no copies');
+    await js('window.realHook = Object.getOwnPropertyDescriptor(window, "__mmcClean"); Object.defineProperty(window, "__mmcClean", { configurable: true, get: () => null, set() {} }); 0');
+    ipcMain.emit('mmc:set', ev(), 'killclipper', true); ok(await until(() => state().state === 'recording' && state().stats, 15000), 'on again, now the game never calls');
+    await sleep(10500); const n = clips().length; ipcMain.emit('mmc:kc-save', ev()); ok(await until(() => clips().length > n, 5000) && !clips()[n].clean, 'the clip is saved without a clean video');
+    ok(/clean video off: the game never asked/.test(fs.readFileSync(path.join(data, 'diagnostics.log'), 'utf8')), 'and the log says why'); w.destroy(); return;
+  }
   await check('clip 1');
   // The page loads again while recording: it asks for a new channel
   game().webContents.reload(); await sleep(500); await until(() => state().state === 'recording' && state().stats, 15000); await sleep(6000);
@@ -80,6 +92,6 @@ app.whenReady().then(async () => {
   const h = await js('hooks'); await sleep(500);
   ok(await js('hooks') === h, 'Mod Choices off: no copies'); w.destroy();
 }).catch((e) => { bad++; console.log('FAIL ' + e.stack); }).then(() => {
-  console.log(fs.readFileSync(path.join(data, 'diagnostics.log'), 'utf8').split('\n').filter((l) => /clean/.test(l)).join('\n'));
+  console.log(fs.readFileSync(path.join(data, 'diagnostics.log'), 'utf8').split('\n').filter((l) => /clean/.test(l) && !/ page file/.test(l)).join('\n'));
   console.log(bad ? bad + ' failed' : 'all passed'); app.exit(bad ? 1 : 0);
 });

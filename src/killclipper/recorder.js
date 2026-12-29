@@ -409,7 +409,8 @@ setInterval(() => {
   if (!j || !j.enc) return;
   const s = j.stat, now = performance.now(), dt = (now - s.at) / 1000;
   const ringBytes = j.ring.reduce((a, x) => a + x.size, 0);
-  send('stats', { fps: s.cap / dt, enc: s.enc / dt, drop: s.drop, qMax: s.qMax, gapMaxMs: s.gapMax / 1000, mbps: s.bytes * 8 / 1e6 / dt, ringMB: ringBytes / 1048576, ringS: j.ring.length ? (j.newest - j.ring[0].ts) / 1e6 : 0 });
+  send('stats', { fps: s.cap / dt, enc: s.enc / dt, drop: s.drop, qMax: s.qMax, gapMaxMs: s.gapMax / 1000, mbps: s.bytes * 8 / 1e6 / dt, ringMB: ringBytes / 1048576, ringS: j.ring.length ? (j.newest - j.ring[0].ts) / 1e6 : 0,
+    cleanMB: clean ? clean.ring.reduce((a, x) => a + x.size, 0) / 1048576 : 0 });
   if (j.enc.state === 'configured' && s.enc) { const r = j.rate; r.bytes += s.bytes; r.secs += dt; if (r.secs >= 4 && !j.rateDone) { fitRate(j, r.bytes, r.secs); r.bytes = r.secs = 0; } }
   // The encoder can't keep this rate: fewer, evenly spaced frames look better than holes.
   j.dropBad = s.drop > s.cap * 0.02 || s.qMax >= 8 ? j.dropBad + 1 : 0;

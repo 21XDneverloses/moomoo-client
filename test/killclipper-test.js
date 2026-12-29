@@ -104,6 +104,19 @@ async function library() {
   ok(createLibrary(root).list().killclipper.length === 2 && fs.readdirSync(L.dir('killclipper')).some((f) => /^index\.broken/.test(f)), 'broken index: clips are listed again, the old index is kept');
   ok(await L.remove('killclipper', c.id) && !fs.existsSync(path.join(L.dir('killclipper'), r.file)), 'delete');
   ok(!L.get('../x', a.id) && !L.fileOf('killclipper', '../../a'), 'odd library names / ids find nothing');
+  // The clean video belongs to its clip: counted, moved, deleted with it, and never a clip of its own
+  const q = await add(7, 1000), cf = () => L.cleanOf(L.get('saved', q.id) ? 'saved' : 'killclipper', q.id); fs.writeFileSync(cf(), Buffer.alloc(700));
+  const before = L.bytes('killclipper'); await L.setClean('killclipper', q.id, { offMs: -940.5, w: 1732, h: 1032, fps: 60, bytes: 700 });
+  ok(L.bytes('killclipper') === before + 700 && L.get('killclipper', q.id).clean.offMs === -940.5, 'clean video: counted in the size');
+  await sleep(50); ok(createLibrary(root).list().killclipper.filter((x) => /clean/.test(x.file)).length === 0, 'clean video: not listed as a clip');
+  await L.move('killclipper', q.id); ok(fs.existsSync(cf()) && cf().includes('saved') && L.get('saved', q.id).clean, 'clean video: moves along');
+  const was = cf(); await L.remove('saved', q.id); ok(!fs.existsSync(was), 'clean video: deleted along');
+  // The hook in the game's frame: after the night tint, before the loop over everybody
+  const { patchBundle } = require(src('bundle-patch.js'));
+  const frame = 'function f(){A.globalAlpha=1,A.fillStyle="rgba(0, 0, 70, 0.35)",A.fillRect(0,0,w,h);let r=null,m=null;for(var t=0;t<ps.length+as.length;++t)if(p=ps[t]||as[t-ps.length],p.visible&&p.isBoss)r=p}';
+  const hook = patchBundle(frame, { clean: true }), at = hook.text.indexOf('window.__mmcClean&&window.__mmcClean(A);for(var t=0;');
+  ok(hook.applied.clean && at > hook.text.indexOf('let r=null'), 'clean video: the game asks right before names and bars');
+  ok(!patchBundle(frame.replace('0.35', '0.4'), { clean: true }).applied.clean, 'clean video: a changed game is left alone');
   fs.rmSync(root, { recursive: true });
 }
 
