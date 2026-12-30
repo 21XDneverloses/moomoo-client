@@ -6,22 +6,22 @@
 const P = ReelPlan, $ = (id) => document.getElementById(id), el = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; };
 const btn = (text, fn, cls, title) => { const b = el('button', cls, text); b.type = 'button'; if (title) b.title = title; b.onclick = fn; return b; };
 let clips = [], song = null, buffer = null, reel = null, L = null, T = 0, sel = -1, tab = 'song', past = [], future = [], playing = false, fx = null, ready = false;
-let ctx = null, node = null, sound = null, soundKey = '', startedAt = 0, startedT = 0, loop = 0, picking = false, turn = 0, saving = false, noHint = '';
+let ctx = null, node = null, sound = null, soundKey = '', startedAt = 0, startedT = 0, loop = 0, picking = false, turn = 0, saving = false, noHint = '', aims = {}, hearing = false, heard = null, named = false;
 const mm = (ms) => { const s = Math.max(0, ms) / 1000; return `${Math.floor(s / 60)}:${(Math.floor(s * 10 % 600) / 10).toFixed(1).padStart(4, '0')}`; }, clipOf = (id) => clips.find((c) => c.id === id);
-const beat = () => (song ? song.beat : P.NO_SONG), seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+const beat = () => (song ? (song.lyrics ? { ...song.beat, lyrics: song.lyrics } : song.beat) : P.NO_SONG), seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 function say(text, bad) { $('msg').textContent = text || ''; $('msg').classList.toggle('bad', !!bad); clearTimeout(say.t); if (text) say.t = setTimeout(() => { $('msg').textContent = ''; }, bad ? 9000 : 5000); }
 const songSay = (text, bad) => { $('songMsg').textContent = text || ''; $('songMsg').classList.toggle('bad', !!bad); };
 
 // ---- changes, undo and remembering ----
-const copy = () => JSON.stringify({ reel, song: song && song.file }), songs = new Map(), buffers = new Map();       // songs used while the window is open: for undo
+const copy = () => JSON.stringify({ reel, song: song && song.file, lyrics: song && song.lyrics }), songs = new Map(), buffers = new Map();       // songs used while the window is open: for undo
 function mark(was) { if (was === copy()) return; past.push(was); if (past.length > 100) past.shift(); future = []; remember(); }
 function change(fn) { const was = copy(); fn(); mark(was); refresh(); }
 function step(from, to) {
-  if (!from.length) return; stop(); to.push(copy()); const x = JSON.parse(from.pop()); reel = x.reel; song = x.song ? songs.get(x.song) : null; buffer = x.song ? buffers.get(x.song) || null : null;
+  if (!from.length) return; stop(); to.push(copy()); const x = JSON.parse(from.pop()); reel = x.reel; song = x.song ? { ...songs.get(x.song), lyrics: x.lyrics } : null; buffer = x.song ? buffers.get(x.song) || null : null;
   sel = Math.min(sel, reel.shots.length - 1); if (song && !buffer) loadBuffer(song); remember(); refresh();
 }
 let remT = 0; function remember() { clearTimeout(remT); remT = setTimeout(() => app.call('keep', { reel, song }), 250); }
-function refresh() { L = P.layout(reel, beat()); T = Math.min(T, Math.max(0, L.total - 1)); if (playing) resound(); paint(); if (!playing) still(); }
+function refresh() { L = P.layout(reel, beat(), aims); T = Math.min(T, Math.max(0, L.total - 1)); if (playing) resound(); paint(); if (!playing) still(); }
 
 // ---- the song ----
 async function bufferOf(s) {
@@ -39,9 +39,10 @@ async function use(s) {
     if (b.duration < 3) throw Object.assign(new Error('That song is shorter than 3 seconds. Your reel is unchanged.'), { plain: true });
     const m = await ReelSound.mono(b), a = await ReelBeat.analyse(m.samples, m.rate, () => new Promise((r) => setTimeout(r)));
     const was = copy(), had = !!song; stop(); song = { ...s, beat: a }; buffer = b; songs.set(s.file, song); buffers.set(s.file, b); for (const k of buffers.keys()) if (buffers.size > 3 && k !== s.file) buffers.delete(k);
-    reel = reel.shots.length ? P.refit(reel, a) : auto(); T = 0; sel = -1; mark(was); refresh();
+    reel = reel.shots.length ? P.refit(reel, a, aims) : auto(); T = 0; sel = -1; mark(was); refresh();
     songSay(a.silent ? 'This song is silent. The cuts use an even pace.' : a.sure ? '' : 'This song has no clear beat, so the cuts use an even pace.');
     say(had ? 'The reel was edited again for this song.' : 'The kills are on the beat of this song.');
+    if (reel.fx.lyrics && info.lyrics.have && !a.silent) hear();
   } catch (e) { app.call('badSong', s.file); songSay(e.plain ? e.message : 'That song can\'t be used. Your reel is unchanged.', true); }
 }
 async function addSong() {
@@ -60,26 +61,27 @@ function paintSongs() {
 
 // ---- the automatic edit ----
 const moments = () => clips.flatMap((c) => P.momentsOf(c, false));
-function auto() { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); return P.make(m, beat(), { seed: seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1 }); }
+function auto() { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); return P.make(m, beat(), { seed: seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, name: reel ? reel.name : myName(), aims }); }
+const myName = () => { const n = {}; for (const c of clips) { const a = aims[c.id]; if (a && a.name && a.name !== 'unknown') n[a.name] = (n[a.name] || 0) + 1; } return (Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [''])[0].slice(0, 24); };
 function toggle(c) {
   change(() => {
     if (reel.shots.some((s) => s.clip === c.id)) { reel.shots = reel.shots.filter((s) => s.clip !== c.id); sel = -1; return; }
-    let pos = P.length(reel) % 4; for (const m of P.momentsOf(c, true).sort((a, b) => b.score - a.score).slice(0, 4)) { if (reel.shots.length >= P.MAX_SHOTS) { say(`A reel has at most ${P.MAX_SHOTS} shots.`, true); break; } const s = P.shotOf(m, P.beatMs(beat()), pos, false); s.trans = P.TRANS[seed() % 9][0]; reel.shots.push(s); pos = (pos + P.beatsOf(s)) % 4; }
+    let pos = P.length(reel) % 4; for (const m of P.momentsOf(c, true).sort((a, b) => b.score - a.score).slice(0, 4)) { if (reel.shots.length >= P.MAX_SHOTS) { say(`A reel has at most ${P.MAX_SHOTS} shots.`, true); break; } const s = P.shotOf(m, P.beatMs(beat()), pos, 'mid', aims[c.id]); reel.shots.push(s); pos = (pos + P.beatsOf(s)) % 4; }
   });
 }
 
 // ---- preview: a few hidden players, one for each shot near the playhead ----
-const pool = new Map();
+const pool = new Map(), slotClip = ['', ''];
 function player(i) {
-  let p = pool.get(i); const s = reel.shots[i], url = clipOf(s.clip).url;
+  let p = pool.get(i); const s = reel.shots[i], c = clipOf(s.clip), pure = reel.fx.clean && c.clean, url = pure ? pure.url : c.url;
   if (p && p.url !== url) { drop(i); p = null; }
-  if (!p) { const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.crossOrigin = 'anonymous'; v.src = url; p = { v, url, bad: false }; v.onerror = () => { p.bad = true; say(`"${s.title}" can't be shown. Take it out of the reel.`, true); }; v.onseeked = v.onloadeddata = () => { if (!playing) still(); }; pool.set(i, p); }
+  if (!p) { const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.crossOrigin = 'anonymous'; v.src = url; p = { v, url, bad: false, late: pure ? P.SHOWS_LATE + pure.offMs : 0 }; v.onerror = () => { p.bad = true; say(`"${s.title}" can't be shown. Take it out of the reel.`, true); }; v.onseeked = v.onloadeddata = () => { if (!playing) still(); }; pool.set(i, p); const kick = (n) => setTimeout(() => { if (p.v.src && pool.get(i) === p && !p.bad && !v.readyState) { if (v.networkState !== 2) v.load(); if (n) kick(n - 1); } }, 1200); kick(5); }        // (a video asked for while the window is still opening is sometimes left waiting)
   return p;
 }
 function drop(i) { const p = pool.get(i); if (!p) return; pool.delete(i); p.v.onerror = p.v.onseeked = p.v.onloadeddata = null; p.v.pause(); p.v.removeAttribute('src'); p.v.load(); }
 function near(a, b) { const keep = new Set([a, b, a + 1].filter((i) => i >= 0 && i < reel.shots.length)); for (const i of [...pool.keys()]) if (!keep.has(i)) drop(i); }
 function aim(i, src, rate) {
-  const { v, bad } = player(i); if (bad) return null; const want = src / 1000, off = want - v.currentTime;
+  const { v, bad, late } = player(i); if (bad) return null; const want = Math.max(0, src - late) / 1000, off = want - v.currentTime;
   if (rate <= 0 || !playing) { if (!v.paused) v.pause(); if (Math.abs(off) > 0.004 && !v.seeking && v.readyState >= 1) v.currentTime = want; return v; }
   if (Math.abs(off) > 0.25) { if (!v.seeking && v.readyState >= 1) v.currentTime = want + 0.03 * rate; } else v.playbackRate = Math.max(0.0625, Math.min(8, rate * (1 + Math.max(-0.5, Math.min(0.5, off * 5)))));
   if (v.paused) v.play().catch(() => {}); return v;
@@ -87,10 +89,11 @@ function aim(i, src, rate) {
 function render() {
   const k = L && P.look(L, reel, T); if (!k) { fx.gl.clearColor(0, 0, 0, 1); fx.gl.clear(fx.gl.COLOR_BUFFER_BIT); near(-9, -9); return; }
   near(k.a, k.b); const rate = (i) => (P.srcAt(L.shots[i], T + 8, reel.fx) - P.srcAt(L.shots[i], T - 8, reel.fx)) / 16;
-  const a = aim(k.a, k.srcA, playing ? rate(k.a) : 0); if (a && a.readyState >= 2) fx.put(0, a);
-  if (k.b >= 0) { const b = aim(k.b, k.srcB, playing ? rate(k.b) : 0); if (b && b.readyState >= 2) fx.put(1, b); }
-  else if (playing && k.a + 1 < L.shots.length) { const x = L.shots[k.a + 1], p = player(k.a + 1), at = P.srcAt(x, x.t0 - (L.shots[k.a].over || 0), reel.fx) / 1000; if (!p.v.seeking && p.v.readyState >= 1 && Math.abs(p.v.currentTime - at) > 0.02) p.v.currentTime = at; }        // the next one waits at its start
-  fx.draw(playing ? k : { ...k, fade: 1 });          // (standing still at the start is not a black picture)
+  const a = aim(k.a, k.srcA, playing ? rate(k.a) : 0); const show = (slot, i, v) => { if (slotClip[slot] !== v.src) { slotClip[slot] = v.src; fx.forget(slot); } fx.put(slot, v, reel.fx.layer || reel.fx.layerKill); };
+  if (a && a.readyState >= 2) show(0, k.a, a);
+  if (k.b >= 0) { const b = aim(k.b, k.srcB, playing ? rate(k.b) : 0); if (b && b.readyState >= 2) show(1, k.b, b); }
+  else if (playing && k.a + 1 < L.shots.length) { const x = L.shots[k.a + 1], p = player(k.a + 1), at = Math.max(0, P.srcAt(x, x.t0 - (L.shots[k.a].over || 0), reel.fx) - p.late) / 1000; if (!p.v.seeking && p.v.readyState >= 1 && Math.abs(p.v.currentTime - at) > 0.02) p.v.currentTime = at; }        // the next one waits at its start
+  fx.draw(playing ? k : { ...k, fade: 1 }, reel);          // (standing still at the start is not a black picture)
 }
 function still() { if (ready && !playing) { render(); head(); } }
 function tick() {
@@ -99,8 +102,8 @@ function tick() {
 }
 async function resound() {
   const mine = ++turn; if (node) { try { node.stop(); } catch { /* not started */ } node = null; }
-  const key = JSON.stringify([song && song.file, L.total, L.from, L.loop, !!buffer]);
-  if (key !== soundKey) { sound = null; if (buffer && L.total > 0) sound = await ReelSound.render(buffer, L); if (mine !== turn) return; soundKey = key; }
+  const key = JSON.stringify([song && song.file, L.total, L.from, L.loop, L.drop, !!buffer, reel.fx.hits && [reel.fx, L.shots.map((x) => [x.t0, x.shot.from, x.shot.to, x.kills, x.big, !!x.aim])]]);
+  if (key !== soundKey) { sound = null; if (L.total > 0) sound = await ReelSound.render(buffer, L, reel); if (mine !== turn) return; soundKey = key; }
   await ctx.resume(); if (mine !== turn || !playing) return;
   startedAt = ctx.currentTime + 0.03; startedT = T; if (sound) { node = ctx.createBufferSource(); node.buffer = sound; node.connect(ctx.destination); node.start(startedAt, Math.min(T, L.total) / 1000); }
 }
@@ -120,7 +123,7 @@ function paintTrack() {
   const box = $('shots'); box.textContent = '';
   L.shots.forEach((x, i) => {
     const c = clipOf(x.shot.clip), d = el('div', 'shot' + (i === sel ? ' on' : '')); d.style.left = X(x.t0) + '%'; d.style.width = X(x.t1 - x.t0) + '%'; if (c) d.style.backgroundImage = `url("${c.pic}")`; d.title = x.shot.title;
-    const a = el('i', 'l'), b = el('i', 'r'); a.onpointerdown = (e) => trimDrag(e, i, 'from'); b.onpointerdown = (e) => trimDrag(e, i, 'to'); d.append(el('span', '', x.shot.title), a, b); d.onpointerdown = (e) => shotDrag(e, i, d); box.append(d);
+    const a = el('i', 'l'), b = el('i', 'r'); a.onpointerdown = (e) => trimDrag(e, i, 'from'); b.onpointerdown = (e) => trimDrag(e, i, 'to'); d.append(el('span', '', x.shot.role ? (x.shot.role === 'intro' ? 'Intro' : 'Replay') : x.shot.title), a, b); d.onpointerdown = (e) => shotDrag(e, i, d); box.append(d);
     x.kills.forEach((q, k) => { const m = btn('', null, 'kill', 'Drag this kill to another beat'); m.setAttribute('aria-label', `Kill ${k + 1} of ${x.shot.title}`); m.style.left = X(q.t) + '%'; m.onpointerdown = (e) => killDrag(e, i, k); m.onkeydown = (e) => { const s = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0; if (s) { e.preventDefault(); e.stopPropagation(); change(() => P.moveKill(reel.shots[i], k, s)); } }; box.append(m); });
   });
   head();
@@ -145,7 +148,7 @@ function paintWave() {
 }
 function partDrag(e, which) {
   if (!song) return; stop(); const was = copy(), b = song.beat.beats, a0 = reel.start, z0 = reel.end, w = $('wave').clientWidth, find = (ms) => { let i = 0; while (i < b.length - 1 && b[i + 1] <= ms) i++; return i < b.length - 1 && ms - b[i] > b[i + 1] - ms ? i + 1 : i; };
-  drag(e, (dx) => { const d = dx / w * song.beat.durMs, end = (i) => (i < b.length ? b[i] : song.beat.durMs); if (which === 'to') reel.end = Math.max(reel.start + 4, end(z0) + d >= song.beat.durMs - 1 ? b.length : find(end(z0) + d)); else { const s = Math.max(0, find(b[a0] + d)); if (which === 'from') reel.start = Math.min(s, reel.end - 4); else { const n = z0 - a0; reel.start = Math.min(s, b.length - n); reel.end = reel.start + n; } } refresh(); }, () => { mark(was); refresh(); if (L.repeats) say(`The song part is shorter than the reel, so it plays ${L.repeats + 1} times.`); });
+  drag(e, (dx) => { const d = dx / w * song.beat.durMs, end = (i) => (i < b.length ? b[i] : song.beat.durMs); if (which === 'to') reel.end = Math.max(reel.start + 4, end(z0) + d >= song.beat.durMs - 1 ? b.length : find(end(z0) + d)); else { const s = Math.max(0, find(b[a0] + d)); if (which === 'from') reel.start = Math.min(s, reel.end - 4); else { const n = z0 - a0; reel.start = Math.min(s, b.length - n); reel.end = reel.start + n; } } reel.hand = true; refresh(); }, () => { mark(was); refresh(); if (L.repeats) say(`The song part is shorter than the reel, so it plays ${L.repeats + 1} times.`); });
 }
 $('pFrom').onpointerdown = (e) => partDrag(e, 'from'); $('pTo').onpointerdown = (e) => partDrag(e, 'to'); $('part').onpointerdown = (e) => partDrag(e, 'both');
 
@@ -157,28 +160,53 @@ function paintClips() {
 function paintShot() {
   const box = $('shot'), s = reel.shots[sel]; box.textContent = ''; if (!s) { box.append(el('p', 'note', 'Click a shot on the timeline to change it.')); return; }
   const line = (name, ...more) => { const d = el('div', 'line'); d.append(el('span', '', name), ...more); box.append(d); return d; }, bm = P.beatMs(beat()), nudge = (name, get, less, more) => line(name, btn('−', () => change(less), '', name + ': less'), el('output', '', get), btn('+', () => change(more), '', name + ': more'));
-  box.append(el('h2', '', s.title), el('p', 'note', `Shot ${sel + 1} of ${reel.shots.length}, ${P.beatsOf(s)} beats long`));
+  box.append(el('h2', '', (s.role === 'intro' ? 'Intro: ' : s.role === 'replay' ? 'Replay: ' : '') + s.title), el('p', 'note', `Shot ${sel + 1} of ${reel.shots.length}, ${P.beatsOf(s)} beats long`));
   if (sel > 0) { const before = reel.shots[sel - 1], o = el('select'); o.id = 'trans'; for (const [k, n] of P.TRANS) { const x = el('option', '', n); x.value = k; o.append(x); } o.value = before.trans; o.disabled = !reel.fx.trans; o.onchange = () => { change(() => { before.trans = o.value; }); go(L.shots[sel].t0 - 400); play(); }; line('Transition into it', o); }
   const n = (v) => `${v} beat${v === 1 ? '' : 's'}`; nudge('Before the kill', n(s.lead), () => P.trim(s, 'from', -1, bm), () => { if (!P.trim(s, 'from', 1, bm)) say('The clip has no more before this.', true); }); nudge('After the kill', n(s.tail), () => P.trim(s, 'to', -1, bm), () => { if (!P.trim(s, 'to', 1, bm)) say('The clip has no more after this.', true); });
   s.kills.forEach((_k, i) => line(s.kills.length > 1 ? `Kill ${i + 1} to another beat` : 'Kill to another beat', btn('◀', () => change(() => P.moveKill(s, i, -1)), '', 'One beat earlier'), btn('▶', () => change(() => P.moveKill(s, i, 1)), '', 'One beat later')));
+  { const o = el('select'); o.id = 'big'; for (const [k, n] of [[0, 'Small'], [1, 'Medium'], [2, 'Full']]) { const x = el('option', '', n); x.value = k; o.append(x); } o.value = String(s.big); o.disabled = !reel.fx.scale; o.onchange = () => { change(() => { s.big = Number(o.value); }); go(L.shots[sel].kills[0].t - 700); play(); }; line('Effects on this kill', o); }
   const swap = (d) => change(() => { const [x] = reel.shots.splice(sel, 1); sel += d; reel.shots.splice(sel, 0, x); }), a = btn('◀', () => swap(-1), '', 'Earlier in the reel'), b = btn('▶', () => swap(1), '', 'Later in the reel'); a.disabled = sel === 0; b.disabled = sel === reel.shots.length - 1; line('Place in the reel', a, b);
   box.append(btn('Take out of the reel', () => change(() => { reel.shots.splice(sel, 1); sel = Math.min(sel, reel.shots.length - 1); }), 'wide warn'));
 }
-for (const [k, name] of P.FX) { const l = el('label'), i = el('input'); i.type = 'checkbox'; i.dataset.fx = k; i.onchange = () => change(() => { reel.fx[k] = i.checked; }); l.append(i, name); $('fx').append(l); }
+// Every switch, in its group. Intro, replay and ending are shots, so they come and go with their switch.
+{
+  let group = ''; const put = (to, [k, name, , , note]) => { const l = el('label'), i = el('input'), t = el('span', '', name); i.type = 'checkbox'; i.dataset.fx = k; i.onchange = () => { stop(); change(() => { P.setStory(reel, { ...reel.fx, [k]: i.checked }); sel = Math.min(sel, reel.shots.length - 1); }); }; if (note) t.append(el('small', '', note)); l.append(i, t); to.append(l); };
+  for (const f of P.FX) { if (f[2] === 'Lyrics' || f[0] === 'layer') { put($('lyFx'), f); continue; } if (f[2] !== group) { group = f[2]; $('fx').append(el('h3', '', group)); } put($('fx'), f); }
+  for (const [id, list] of [['look', P.LOOKS], ['shape', P.SHAPES], ['lyric', P.LYRICS]]) { for (const [k, n] of list) { const x = el('option', '', n); x.value = k; $(id).append(x); } $(id).onchange = (e) => { change(() => { reel[id] = e.target.value; }); if (id === 'shape') { fit(); still(); } }; }
+  for (const [k, name] of P.STYLES) { const b = btn(name, () => { stop(); change(() => { P.styled(reel, k); sel = Math.min(sel, reel.shots.length - 1); }); say(name + ' is on. Every switch below can still be changed.'); }); b.dataset.style = k; $('styles').append(b); }
+  $('name').onchange = (e) => change(() => { named = true; reel.name = e.target.value.trim(); }); $('name').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
+}
+// ---- lyrics: written from the song on this computer ----
+const lySay = (p) => { heard = p; const n = Math.round((p.p || 0) * 100); $('lyBar').hidden = false; $('lyBar').firstElementChild.style.width = n + '%'; $('lyNote').textContent = p.step === 'download' ? `Downloading the speech model… ${n}%` : `Listening to the song… ${n}%`; };
+async function hear() {
+  if (hearing) { app.call('hearStop'); return; } if (!song || !buffer) return; const s = song; hearing = true; lySay({ step: info.lyrics.have ? 'listen' : 'download', p: 0 }); paintLyrics();
+  let r = null; try { r = await app.call('hear', { samples: await ReelSound.voice(buffer) }); } catch { /* below */ } hearing = false; if (r && (r.lines || r.cancelled)) info.lyrics.have = info.lyrics.have || !!r.lines;
+  if (r && r.lines && song && song.file === s.file) { change(() => { song = { ...song, lyrics: r.lines }; reel.fx.lyrics = true; }); songs.set(s.file, song); say(r.lines.length ? 'The lyrics are in. Click a line to fix a word.' : 'No singing was found in this song.'); } else if (r && r.lines) { const o = songs.get(s.file); if (o) songs.set(s.file, { ...o, lyrics: r.lines }); } else if (!r || !r.cancelled) say((r && r.error) || 'The lyrics couldn\'t be written.', true);
+  paintLyrics();
+}
+$('lyMake').onclick = hear;
+function paintLyrics() {
+  const l = (song && song.lyrics) || null, b = $('lyMake'); $('lyBar').hidden = !hearing; b.disabled = !hearing && (!song || !buffer); b.classList.toggle('save', !l && !hearing); b.textContent = hearing ? 'Stop' : l ? 'Write them again' : info.lyrics.have ? 'Write the lyrics' : `Download (${info.lyrics.mb} MB) and write the lyrics`;
+  if (hearing && heard) lySay(heard); else $('lyNote').textContent = !song ? 'Add a song first. Its lyrics are then written by themselves.' : l ? (l.length ? 'Some words may be misheard. Click a line to fix it, empty it to take it out.' : 'No singing was found in this song.') : info.lyrics.have ? 'The words are written from the song, in time with it.' : 'The words are written from the song on this computer. The song isn\'t sent anywhere. The speech model is downloaded once.';
+  const box = $('lines'); if (box.contains(document.activeElement)) return; box.textContent = ''; if (!l || hearing) return; const from = L.from, to = L.from + Math.min(L.loop, L.total);
+  l.forEach((x, i) => { const d = el('div', 'lyl'), inp = el('input'), here = x.to > from && x.t < to; inp.value = x.text; inp.setAttribute('aria-label', 'Lyrics at ' + mm(x.t)); inp.onkeydown = (e) => { if (e.key === 'Enter') inp.blur(); }; inp.onchange = () => { inp.blur(); change(() => { const y = P.reword(x, inp.value), n = song.lyrics.slice(); if (y.text) n[i] = y; else n.splice(i, 1); song = { ...song, lyrics: n }; }); songs.set(song.file, song); }; const g = btn(mm(x.t), () => { go(x.t - L.from + 10); if (!playing) play(); }, '', here ? 'Play from here' : 'Not in the part of the song that is used'); g.disabled = !here; d.append(g, inp); box.append(d); });
+}
 $('power').onchange = (e) => change(() => { reel.power = Number(e.target.value); });
 $('want').onchange = (e) => { change(() => { reel.want = Number(e.target.value); reel = auto(); sel = -1; T = 0; }); };
 $('again').onclick = () => { stop(); change(() => { reel = auto(); sel = -1; T = 0; }); say(reel.shots.length ? 'Edited again.' : 'There are no clips to use.', !reel.shots.length); };
-$('shuffle').onclick = () => { stop(); change(() => { reel = P.shuffle(reel, beat(), seed()); sel = -1; T = 0; }); play(); };
+$('shuffle').onclick = () => { stop(); change(() => { reel = P.shuffle(reel, beat(), seed(), aims); sel = -1; T = 0; }); play(); };
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.tagName === 'INPUT') e.target.blur(); });
 $('undo').onclick = () => step(past, future); $('redo').onclick = () => step(future, past); $('play').onclick = play;
 document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => { tab = b.dataset.v; paint(); }; });
 function paint() {
   document.querySelectorAll('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.v === tab); b.setAttribute('aria-selected', String(b.dataset.v === tab)); }); document.querySelectorAll('section').forEach((s) => s.classList.toggle('on', s.dataset.tab === tab));
   $('undo').disabled = !past.length; $('redo').disabled = !future.length; $('shuffle').disabled = reel.shots.length < 1; $('play').disabled = !reel.shots.length; $('save').disabled = !song || !reel.shots.length; $('save').title = !reel.shots.length ? 'Add a clip first' : !song ? 'Add a song first' : 'Make the video';
-  document.querySelectorAll('[data-fx]').forEach((i) => { i.checked = reel.fx[i.dataset.fx]; }); $('power').value = String(reel.power); $('want').value = String(reel.want);
+  document.querySelectorAll('[data-fx]').forEach((i) => { i.checked = reel.fx[i.dataset.fx]; }); $('power').value = String(reel.power); $('want').value = String(reel.want); for (const id of ['look', 'shape', 'lyric']) $(id).value = reel[id]; if (document.activeElement !== $('name')) $('name').value = reel.name;
+  document.querySelectorAll('[data-style]').forEach((b) => { const s = P.STYLES.find((x) => x[0] === b.dataset.style), f = P.fxOf({ ...s[2], lyrics: reel.fx.lyrics }); b.classList.toggle('on', P.FX.every(([k]) => reel.fx[k] === f[k]) && reel.look === s[3].look && reel.power === s[3].power); });
   $('load').hidden = !!reel.shots.length; if (!reel.shots.length) $('load').textContent = clips.length ? 'The reel is empty. Add clips on the right.' : noHint;
-  if (tab === 'song') paintSongs(); if (tab === 'clips') paintClips(); if (tab === 'shot') paintShot(); paintTrack(); paintWave();
+  if (tab === 'song') paintSongs(); if (tab === 'lyrics') paintLyrics(); if (tab === 'clips') paintClips(); if (tab === 'shot') paintShot(); paintTrack(); paintWave();
 }
-function fit() { const r = $('room'), v = $('view'), used = reel ? reel.shots.map((s) => clipOf(s.clip)).filter(Boolean) : [], c = used.sort((a, b) => b.w * b.h - a.w * a.h)[0] || { w: 16, h: 9 }, k = Math.min((r.clientWidth - 24) / c.w, (r.clientHeight - 24) / c.h), w = Math.max(80, Math.round(c.w * k)), h = Math.max(45, Math.round(c.h * k)), q = Math.min(devicePixelRatio || 1, 1920 / w); v.style.cssText = `width:${w}px;height:${h}px;left:${(r.clientWidth - w) / 2}px;top:${(r.clientHeight - h) / 2}px`; v.width = Math.round(w * q); v.height = Math.round(h * q); }
+function fit() { const r = $('room'), v = $('view'); let c; const used = reel ? reel.shots.map((s) => clipOf(s.clip)).filter(Boolean) : []; c = used.sort((a, b) => b.w * b.h - a.w * a.h)[0] || { w: 16, h: 9 }; if (reel && reel.shape !== 'wide') c = reel.shape === 'tall' ? { w: 9, h: 16 } : { w: 1, h: 1 }; const k = Math.min((r.clientWidth - 24) / c.w, (r.clientHeight - 24) / c.h), w = Math.max(80, Math.round(c.w * k)), h = Math.max(45, Math.round(c.h * k)), q = Math.min(devicePixelRatio || 1, 1920 / w); v.style.cssText = `width:${w}px;height:${h}px;left:${(r.clientWidth - w) / 2}px;top:${(r.clientHeight - h) / 2}px`; v.width = Math.round(w * q); v.height = Math.round(h * q); }
 addEventListener('resize', () => { if (!ready) return; fit(); paint(); still(); });
 
 // ---- saving ----
@@ -192,7 +220,7 @@ async function save() {
 $('save').onclick = save; $('oShow').onclick = () => app.call('show'); $('oCredit').onclick = async () => { await app.call('credit', song); $('oCredit').textContent = 'Copied'; setTimeout(() => { $('oCredit').textContent = 'Copy song credit'; }, 1500); };
 $('oStop').onclick = () => app.call('close'); $('oClose').onclick = () => { if (asking) { asking = false; over('Making the video…', '', { bar: true, close: 'Cancel' }); } else if (saving) app.call('cancel'); else $('over').hidden = true; };
 app.on((what, x) => {
-  if (what === 'progress') progress(x); else if (what === 'closing') { asking = true; over('The reel is still being saved.', 'Closing the window now stops it, and nothing is kept of the video.', { bar: true, oStop: true, close: 'Keep saving' }); }
+  if (what === 'progress') progress(x); else if (what === 'aim') { if (x.aim) aims[x.id] = x.aim; } else if (what === 'hear') { if (hearing) lySay(x); } else if (what === 'closing') { asking = true; over('The reel is still being saved.', 'Closing the window now stops it, and nothing is kept of the video.', { bar: true, oStop: true, close: 'Keep saving' }); }
   else if (what === 'match' && playing) { stop(); say('Paused, because your match started.'); }
 });
 addEventListener('keydown', (e) => {
@@ -208,7 +236,9 @@ let info = null;
   info.base = info.base || ''; clips = info.clips; song = info.song; if (song) { songs.set(song.file, song); loadBuffer(song); }
   noHint = 'No clips yet. Switch Killclipper on and play: your kills are saved as clips, and this makes a video of them.';
   try { fx = new ReelFx($('view')); } catch (e) { $('load').textContent = 'The preview needs a graphics card that can draw it (' + e.message + ').'; return; }
+  info.lyrics = info.lyrics || { have: false, mb: 0 }; const seen = app.call('aims', info.reel ? info.reel.shots.map((x) => x.clip) : []), fresh = !info.reel || (!info.reel.shots.length && !info.lost);
+  if (fresh) await Promise.race([seen, new Promise((r) => setTimeout(r, 4000))]);        // the edit is better when it knows where the fights are
   reel = info.reel; if (!reel || (!reel.shots.length && !info.lost)) { reel = null; reel = auto(); }
-  ready = true; fit(); refresh(); remember();
+  ready = true; fit(); refresh(); remember(); seen.then(() => { if (!reel.name && !named) reel.name = myName(); refresh(); });
   const gone = [info.lost > 0 ? `${info.lost} shot${info.lost === 1 ? ' was' : 's were'} taken out because the clip is gone.` : '', info.songGone ? 'The song is gone. Add another one.' : '', info.bad.length ? `${info.bad.length} clip${info.bad.length === 1 ? '' : 's'} can't be read and ${info.bad.length === 1 ? 'is' : 'are'} left out.` : ''].filter(Boolean).join(' '); if (gone) say(gone, true);
 })();

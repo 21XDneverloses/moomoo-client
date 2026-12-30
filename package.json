@@ -134,5 +134,11 @@
     "@ghostery/adblocker-electron": "^2.20.3",
     "electron-updater": "^6.8.11",
     "koffi": "^3.5.1"
+  },
+  "optionalDependencies": {
+    "@fugood/node-whisper-darwin-arm64": "1.2.0-rc.3",
+    "@fugood/node-whisper-darwin-x64": "1.2.0-rc.3",
+    "@fugood/node-whisper-win32-x64": "1.2.0-rc.3",
+    "@fugood/node-whisper-win32-x64-vulkan": "1.2.0-rc.3"
   }
 }

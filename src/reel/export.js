@@ -7,7 +7,7 @@ const fs = require('fs');
 const P = require('./plan'), mux = require('./mux'), Clip = require('../clipedit/clipread');
 const { read } = require('../killclipper/mp4read');
 const { codecs, lowerFps, autoMbps } = require('../killclipper/plan');
-const { ReelFx, ReelSound } = window;
+window.ReelPlan = P; const { ReelFx, ReelSound } = window;
 let cancelled = false, hold = false;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const plain = (m) => Object.assign(new Error(m), { plain: true });
@@ -64,14 +64,16 @@ async function attempt(job, sound, L, hw) {
     const data = Buffer.allocUnsafeSlow(c.byteLength); c.copyTo(data); if (out.length % 30 === 0) soundTo(c.timestamp / 1e6 + 0.5);
     out.push({ ts: c.timestamp, size: data.length, key: c.type === 'key' }); order.push('v'); write(data);
   } });
-  const shown = [null, null];
+  const shown = [null, null, null], ground = reel.fx.layer || reel.fx.layerKill; let mixed = 0;
   // the picture of shot i at its moment, into texture `slot`
-  async function show(slot, i, src) {
-    const s = L.shots[i].shot;
+  async function show(slot, i, src, rate) {
+    const s = L.shots[i].shot, pure = reel.fx.clean && job.clean[s.clip], file = pure ? pure.file : job.files[s.clip]; if (pure) src = Math.max(0, src - P.SHOWS_LATE - pure.offMs);
     try {
       let o = open.get(i);
-      if (!o) { const fh = await fs.promises.open(job.files[s.clip], 'r'); o = { fh, clip: null }; open.set(i, o); const r = await read(job.files[s.clip]); if (!r.samples.length) throw new Error('empty'); o.clip = new Clip(r, fh); }
-      const f = await o.clip.at(src); const id = i + ':' + f.timestamp; if (shown[slot] !== id) { fx.put(slot, f); shown[slot] = id; }
+      if (!o) { const fh = await fs.promises.open(file, 'r'); o = { fh, clip: null }; open.set(i, o); const r = await read(file); if (!r.samples.length) throw new Error('empty'); o.clip = new Clip(r, fh); }
+      const f = await o.clip.at(src); const id = i + ':' + f.timestamp; if (shown[slot] !== id) { if (!shown[slot] || shown[slot].split(':')[0] !== String(i)) fx.forget(slot); fx.put(slot, f, ground); shown[slot] = id; }
+      // Smooth motion: in slow motion one picture melts into the next, in fast motion two are one.
+      if (slot === 0) { mixed = 0; const nx = o.clip.ready[0], gap = nx && (nx.timestamp - f.timestamp) / 1000; if (reel.fx.smooth && gap > 0 && gap < 60) { const u = (src - (f.timestamp - o.clip.t0) / 1000) / gap; mixed = rate < 0.75 ? Math.max(0, Math.min(1, u)) : rate > 1.25 ? 0.5 : 0; if (mixed > 0) { const nid = i + ':' + nx.timestamp; if (shown[2] !== nid) { fx.put(2, nx); shown[2] = nid; } } } }
     } catch (e) { if (cancelled) throw e; throw plain(e.code === 'ENOENT' ? `The clip "${s.title}" is gone. Take it out of the reel and save again.` : `The clip "${s.title}" can't be read. Take it out of the reel and save again.`); }
   }
   const shut = async (i) => { const o = open.get(i); if (!o) return; open.delete(i); if (o.clip) o.clip.stop(); await o.fh.close().catch(() => {}); };
@@ -82,8 +84,8 @@ async function attempt(job, sound, L, hw) {
       while (hold && !cancelled) { ipcRenderer.send('reel:export', 'progress', n / frames); await wait(1000); }
       const T = n * 1000 / fps, k = P.look(L, reel, T);
       for (const i of [...open.keys()]) if (i < k.a) await shut(i);
-      await show(0, k.a, k.srcA); if (k.b >= 0) await show(1, k.b, k.srcB);
-      fx.draw(k);
+      await show(0, k.a, k.srcA, (P.srcAt(L.shots[k.a], T + 8, reel.fx) - P.srcAt(L.shots[k.a], T - 8, reel.fx)) / 16); if (k.b >= 0) await show(1, k.b, k.srcB, 1);
+      fx.draw(k, reel, mixed);
       const f = new VideoFrame(canvas, { timestamp: Math.round(n * 1e6 / fps), duration: Math.round(1e6 / fps) }); try { enc.encode(f, { keyFrame: n % (fps * 2) === 0 }); } finally { f.close(); }
       while (!err && !cancelled && (enc.encodeQueueSize > 6 || queued > 64e6)) await wait(1);
       if (n % 10 === 0) ipcRenderer.send('reel:export', 'progress', n / frames * 0.98);
@@ -100,10 +102,10 @@ async function attempt(job, sound, L, hw) {
   }
 }
 async function make(job) {
-  const t = performance.now(), L = P.layout(job.reel, job.song), why = []; let song;
+  const t = performance.now(), L = P.layout(job.reel, job.song, job.aims), why = []; let song;
   const b = await fs.promises.readFile(job.songFile);
   try { song = await ReelSound.decode(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); } catch { throw plain('The song can\'t be read. Pick another one.'); }
-  const sound = await encodeSound(await ReelSound.render(song, L)); song = null;
+  const sound = await encodeSound(await ReelSound.render(song, L, job.reel)); song = null;
   for (const hw of job.ways || ['prefer-hardware', 'prefer-software']) {
     try { return { ...(await attempt(job, sound, L, hw)), by: hw.slice(7), took: Math.round(performance.now() - t), why }; }
     catch (e) { if (cancelled || e.plain || e.code === 'ENOSPC') throw e; why.push(hw.slice(7) + ': ' + (e && e.message || e)); }

@@ -10,16 +10,30 @@
 <body>
 <main id="room"><canvas id="view"></canvas><div class="load" id="load">Looking through your clips…</div></main>
 <aside>
-  <nav class="seg" id="tabs" role="tablist"><button data-v="song" role="tab">Song</button><button data-v="clips" role="tab">Clips</button><button data-v="look" role="tab">Effects</button><button data-v="shot" role="tab">Shot</button></nav>
+  <nav class="seg" id="tabs" role="tablist"><button data-v="song" role="tab">Song</button><button data-v="lyrics" role="tab">Lyrics</button><button data-v="clips" role="tab">Clips</button><button data-v="look" role="tab">Effects</button><button data-v="shot" role="tab">Shot</button></nav>
   <section data-tab="song">
     <div id="songNow"></div>
     <button id="own" class="wide">Add my own song file</button>
     <p class="note" id="songMsg" role="status"></p>
   </section>
+  <section data-tab="lyrics">
+    <p class="note" id="lyNote"></p>
+    <div class="bar" id="lyBar" hidden><i></i></div>
+    <button id="lyMake" class="wide save">Write the lyrics</button>
+    <label class="line">Style <select id="lyric"></select></label>
+    <div id="lyFx"></div>
+    <div id="lines"></div>
+  </section>
   <section data-tab="clips"><p class="note" id="clipNote"></p><div id="clips"></div></section>
   <section data-tab="look">
-    <div id="fx"></div>
+    <h3>Style</h3>
+    <div id="styles"></div>
+    <label class="line">Colours <select id="look"></select></label>
+    <label class="line">Shape <select id="shape"></select></label>
     <label class="line">Strength <select id="power"><option value="0.6">Soft</option><option value="1">Normal</option><option value="1.45">Strong</option></select></label>
+    <label class="line">Name <input id="name" maxlength="24" placeholder="In the intro" spellcheck="false"></label>
+    <div id="fx"></div>
+    <h3>Start over</h3>
     <label class="line">Length <select id="want"><option value="15">About 15 s</option><option value="30">About 30 s</option><option value="45">About 45 s</option><option value="60">About 1 min</option><option value="90">About 1½ min</option></select></label>
     <button id="again" class="wide">Edit it for me again</button>
     <p class="note">Picks your best clips again and starts over. Undo brings your version back.</p>
@@ -39,6 +53,6 @@
   <div class="songrow"><span>Song</span><div id="wave"><canvas id="waveC"></canvas><div id="part"><i id="pFrom" title="Drag: where the song starts"></i><i id="pTo" title="Drag: where the song ends"></i></div></div></div>
 </footer>
 <div class="over" id="over" hidden><div class="box" role="dialog" aria-live="polite"><b id="oText"></b><p class="note" id="oNote"></p><div class="bar" id="oBar"><i></i></div><div class="btns"><button id="oCredit" hidden>Copy song credit</button><button id="oShow" hidden>Show file</button><button id="oStop" class="warn" hidden>Stop and close</button><button id="oClose">Cancel</button></div></div></div>
-<script src="beat.js"></script><script src="plan.js"></script><script src="sound.js"></script><script src="fx.js"></script><script src="reel.js"></script>
+<script src="beat.js"></script><script src="plan.js"></script><script src="sound.js"></script><script src="text.js"></script><script src="fx.js"></script><script src="reel.js"></script>
 </body>
 </html>

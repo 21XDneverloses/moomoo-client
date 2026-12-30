@@ -3,7 +3,9 @@
 // remembering the reel, and saving it as a video. Nothing is loaded and nothing
 // runs until the window is opened.
 const path = require('path'), fs = require('fs');
+const { Worker } = require('worker_threads');
 const createSongs = require('./songs');
+const createLyrics = require('./lyrics');
 const P = require('./plan');
 const { read } = require('../killclipper/mp4read');
 const LIBS = ['killclipper', 'saved'];
@@ -12,6 +14,8 @@ module.exports = function setup(d) {
   const { app, ipcMain, BrowserWindow, session, dialog, shell, clipboard, cfg, log, lib, urlOf, base, inMatch, changedClips } = d;
   const root = path.join(app.getPath('userData'), 'reels'), file = path.join(root, 'reel.json'), songDir = path.join(root, 'songs');
   let win = null, job = null, made = null, songs = null, quitting = false, song = null, known = new Map(), checked = new Map(), writing = Promise.resolve();
+  const aims = new Map(); let aiming = null;
+  const lyrics = createLyrics({ dir: path.join(app.getPath('userData'), 'speech'), log, fetch: (u, o) => require('electron').net.fetch(u, o), fork: (f) => require('electron').utilityProcess.fork(f, [], { serviceName: 'MooMoo Client lyrics' }), ...(d.lyrics || {}) });
   const alive = (w) => !!(w && !w.isDestroyed()), tell = (what, x) => { if (alive(win)) win.webContents.send('reel', what, x); };
   const songUrl = (f) => `${base}reel/song/${f}`;
   const where = (id) => { for (const l of LIBS) { const c = lib.get(l, id); if (c) return { l, c }; } return null; };
@@ -28,12 +32,12 @@ module.exports = function setup(d) {
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     w.webContents.on('page-title-updated', (e) => e.preventDefault());
     w.on('close', (e) => { if (job && !job.cancelled && !quitting) { e.preventDefault(); w.show(); tell('closing'); } });       // asks first
-    w.on('closed', () => { if (win !== w) return; win = null; if (job) job.cancel(); const s = songs, keep = song && song.file; writing.then(() => { if (!alive(win) && !job) s.sweep(keep); }); known = new Map(); });
+    w.on('closed', () => { if (win !== w) return; win = null; if (job) job.cancel(); lyrics.cancel(); if (aiming) aiming.stop(); const s = songs, keep = song && song.file; writing.then(() => { if (!alive(win) && !job) s.sweep(keep); }); known = new Map(); });
     w.once('ready-to-show', () => { if (!process.env.MMC_HIDDEN) w.show(); });
     w.loadFile(path.join(__dirname, 'reel.html')).catch((e) => log('reel: ' + e.message));
     return { ok: true };
   }
-  app.on('before-quit', () => { quitting = true; if (job) job.cancel(); });
+  app.on('before-quit', () => { quitting = true; if (job) job.cancel(); lyrics.cancel(); });
 
   // The clips that can be in a reel. What a file says about itself wins over the list; unreadable ones are left out.
   async function clips() {
@@ -48,9 +52,19 @@ module.exports = function setup(d) {
       }
       if (x.bad || !(x.durMs > 0)) { bad.push(c.title); continue; }
       const kills = c.events && c.events.length ? c.events.filter((e) => e.type === 'kill').map((e) => e.atMs + P.SHOWS_LATE) : c.type === 'kill' && !/\(edited\)$/.test(c.title) ? [c.atMs + P.SHOWS_LATE] : [];
-      out.push({ id: c.id, lib: l, title: c.title, type: c.type, at: c.at, method: c.method, streak: c.streak, atMs: c.type === 'manual' ? Math.max(0, x.durMs - 2500) : c.atMs, kills, ...x, url: urlOf(l, c.id), pic: urlOf(l, c.id).replace(/\.mp4$/, '.jpg') });
+      const ev = (c.events || []).filter((e) => e.type === 'kill'), pure = c.clean && Number.isFinite(c.clean.offMs) && fs.existsSync(lib.cleanOf(l, c.id));
+      out.push({ victim: c.victim || '', who: ev.map((e) => ({ at: e.atMs + P.SHOWS_LATE, victim: e.victim || '' })), clean: pure ? { offMs: c.clean.offMs, url: urlOf(l, c.id).replace(/\.mp4$/, '.clean.mp4') } : null, id: c.id, lib: l, title: c.title, type: c.type, at: c.at, method: c.method, streak: c.streak, atMs: c.type === 'manual' ? Math.max(0, x.durMs - 2500) : c.atMs, kills, ...x, url: urlOf(l, c.id), pic: urlOf(l, c.id).replace(/\.mp4$/, '.jpg') });
     }
     known = new Map(out.map((c) => [c.id, c])); return { clips: out, bad };
+  }
+  // Where the enemies were, from the clips' match data (aim.js), one clip after the other in a thread of its own; the page hears of each.
+  function aim(first) {
+    if (aiming) return aiming.all; const jobs = [];
+    for (const c of known.values()) { const at = where(c.id); if (!at || !at.c.match || !c.kills.length) continue; const key = c.kills.join(); const old = aims.get(c.id); if (old && old.key === key) { tell('aim', { id: c.id, aim: old.aim }); continue; } jobs.push({ id: c.id, key, file: lib.dataOf(at.l, c.id), fromMs: Number(at.c.match.fromMs) || 0, kills: c.kills, w: c.w, h: c.h }); }
+    if (!jobs.length) return Promise.resolve(); const rank = new Map((Array.isArray(first) ? first : []).map((id, i) => [id, i])); jobs.sort((a, b) => (rank.has(a.id) ? rank.get(a.id) : 1e9) - (rank.has(b.id) ? rank.get(b.id) : 1e9) || (known.get(b.id).at || 0) - (known.get(a.id).at || 0));
+    const w = new Worker(path.join(__dirname, 'aim.js'), { workerData: { mmcReel: true, jobs } }), t0 = Date.now(); let n = 0;
+    const all = new Promise((res) => { w.on('message', (m) => { const j = jobs.find((x) => x.id === m.id); if (m.aim) n++; aims.set(m.id, { key: j.key, aim: m.aim }); tell('aim', m); }); w.on('error', (e) => log('reel match data: ' + e.message)); w.on('exit', () => { aiming = null; log(`reel match data: ${n} of ${jobs.length} clips in ${Date.now() - t0} ms`); res(); }); });
+    aiming = { all, stop: () => w.terminate() }; return all;
   }
   const saved = async () => { try { return JSON.parse(await fs.promises.readFile(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') log('reel.json unreadable: ' + e.message); return {}; } };
   // The song with its beats, as the page worked them out: only numbers get through.
@@ -58,7 +72,8 @@ module.exports = function setup(d) {
     if (!s || typeof s.file !== 'string' || !/^[\w-]{1,60}\.song$/.test(s.file) || !s.beat || !Array.isArray(s.beat.beats)) return null;
     const t = (v, n = 160) => String(v == null ? '' : v).slice(0, n), b = s.beat, nums = (a, max) => (Array.isArray(a) ? a : []).slice(0, max).map(Number).filter(Number.isFinite), beats = nums(b.beats, 20000);
     if (beats.length < 4 || beats.some((v, i) => i && v <= beats[i - 1])) return null;
-    return { file: s.file, title: t(s.title), by: t(s.by), licence: t(s.licence, 40), note: t(s.note), page: /^https:\/\//.test(s.page) ? t(s.page, 500) : '', from: t(s.from, 40), beat: { durMs: Number(b.durMs) || beats[beats.length - 1], bpm: Number(b.bpm) || 120, sure: !!b.sure, silent: !!b.silent, strong: Math.min(3, Math.max(0, Math.round(Number(b.strong) || 0))), beats, energy: nums(b.energy, 20000), peaks: nums(b.peaks, 2000) } };
+    const words = P.cleanLyrics(s.lyrics);
+    return { ...(words ? { lyrics: words } : {}), file: s.file, title: t(s.title), by: t(s.by), licence: t(s.licence, 40), note: t(s.note), page: /^https:\/\//.test(s.page) ? t(s.page, 500) : '', from: t(s.from, 40), beat: { durMs: Number(b.durMs) || beats[beats.length - 1], bpm: Number(b.bpm) || 120, sure: !!b.sure, silent: !!b.silent, strong: Math.min(3, Math.max(0, Math.round(Number(b.strong) || 0))), beats, energy: nums(b.energy, 20000), peaks: nums(b.peaks, 2000) } };
   }
   function keep(x) {
     const s = x && x.song ? cleanSong(x.song) : null; if (x && x.song && !s) return { error: 'That song can\'t be used.' };
@@ -75,9 +90,10 @@ module.exports = function setup(d) {
     const s = cleanSong(x && x.song), reel = P.clean(x && x.reel, known, s && s.beat);
     if (!s || !fs.existsSync(path.join(songDir, s.file))) return { error: 'Add a song first.' };
     if (!reel || !reel.shots.length) return { error: 'There are no clips in the reel.' };
-    const files = {}; let w = null, listen = null, size = null;
-    for (const q of reel.shots) { const at = where(q.clip); if (!at || !fs.existsSync(lib.fileOf(at.l, q.clip))) return { error: `The clip "${q.title}" is gone. Take it out of the reel and save again.` }; files[q.clip] = lib.fileOf(at.l, q.clip); const c = known.get(q.clip); if (!size || c.w * c.h > size.w * size.h) size = c; }
-    const k = Math.min(1, 1440 / size.h, 3840 / size.w), W = Math.max(2, Math.round(size.w * k / 2) * 2), H = Math.max(2, Math.round(size.h * k / 2) * 2), part = path.join(root, `part-${Date.now()}.mp4`);
+    const files = {}, clean = {}, where3 = {}; let w = null, listen = null, size = null;
+    for (const q of reel.shots) { const at = where(q.clip); if (!at || !fs.existsSync(lib.fileOf(at.l, q.clip))) return { error: `The clip "${q.title}" is gone. Take it out of the reel and save again.` }; files[q.clip] = lib.fileOf(at.l, q.clip); const c = known.get(q.clip); if (!size || c.w * c.h > size.w * size.h) size = c; if (c.clean && fs.existsSync(lib.cleanOf(at.l, q.clip))) clean[q.clip] = { file: lib.cleanOf(at.l, q.clip), offMs: c.clean.offMs }; const x = aims.get(q.clip); if (x && x.aim) where3[q.clip] = x.aim; }
+    if (reel.shape !== 'wide') { const long = Math.min(reel.shape === 'tall' ? 1920 : 1080, Math.round(size.h * (reel.shape === 'tall' ? 16 / 9 : 1))); size = { w: reel.shape === 'tall' ? Math.round(long * 9 / 16) : long, h: long }; }
+    const k = reel.shape === 'wide' ? Math.min(1, 1440 / size.h, 3840 / size.w) : 1, W = Math.max(2, Math.round(size.w * k / 2) * 2), H = Math.max(2, Math.round(size.h * k / 2) * 2), part = path.join(root, `part-${Date.now()}.mp4`);
     job = { cancelled: false, cancel() { this.cancelled = true; if (alive(w)) w.webContents.send('reel:cancel'); } }; const mine = job;
     try {
       await fs.promises.mkdir(root, { recursive: true });
@@ -87,7 +103,7 @@ module.exports = function setup(d) {
         let timer = 0; const tick = () => { clearTimeout(timer); timer = setTimeout(() => reject(new Error('saving got stuck')), 90000); };
         listen = (e, what, v) => {
           if (!alive(w) || e.sender !== w.webContents) return; tick();
-          if (what === 'ready') w.webContents.send('reel:export', { reel, song: s.beat, songFile: path.join(songDir, s.file), files, to: part, width: W, height: H, fps: 60, ways: process.env.MMC_KC_WAYS ? process.env.MMC_KC_WAYS.split(',') : undefined });
+          if (what === 'ready') w.webContents.send('reel:export', { reel, song: { ...s.beat, lyrics: s.lyrics }, aims: where3, clean, songFile: path.join(songDir, s.file), files, to: part, width: W, height: H, fps: 60, ways: process.env.MMC_KC_WAYS ? process.env.MMC_KC_WAYS.split(',') : undefined });
           else if (what === 'progress') { const hold = !!inMatch(); w.webContents.send('reel:hold', hold); tell('progress', { p: v, hold }); }
           else { clearTimeout(timer); if (what === 'done') resolve(v); else reject(Object.assign(new Error(v.text), { plain: v.plain })); }
         };
@@ -99,7 +115,7 @@ module.exports = function setup(d) {
       });
       if (mine.cancelled) throw new Error('cancelled');
       lib.list(); const to = path.join(lib.dir('killclipper'), `reel-${Date.now()}.mp4`); await fs.promises.rename(part, to);
-      const n = await lib.add({ type: 'reel', title: 'Highlight reel', at: Date.now(), durMs: r.durMs, atMs: r.durMs / 2, w: r.width, h: r.height, fps: r.fps, codec: 'H.264', kills: reel.shots.reduce((a, q) => a + q.kills.length, 0), events: [] }, to, r.bytes);
+      const n = await lib.add({ type: 'reel', title: 'Highlight reel', at: Date.now(), durMs: r.durMs, atMs: r.durMs / 2, w: r.width, h: r.height, fps: r.fps, codec: 'H.264', kills: P.layout(reel, s.beat).kills.length, events: [] }, to, r.bytes);
       await lib.rename('killclipper', n.id, 'Highlight reel ' + new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })).catch(() => null);
       await lib.setSong('killclipper', n.id, { title: s.title, by: s.by, licence: s.licence, page: s.page, note: s.note });
       await lib.move('killclipper', n.id);              // Saved: the disk limit never deletes it
@@ -122,7 +138,7 @@ module.exports = function setup(d) {
       if (action === 'load') {
         const list = await clips(), old = await saved(); let s = cleanSong(old.song), lost = 0; const songGone = !!s && !fs.existsSync(path.join(songDir, s.file)); if (songGone) s = null; song = s;
         const reel = P.clean(old.reel, known, s && s.beat); if (reel) lost = old.reel.shots.length - reel.shots.length;
-        return { ...list, base, song: s && { ...s, url: songUrl(s.file) }, reel, lost, songGone, theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent }, inMatch: !!inMatch() };
+        return { ...list, lyrics: { have: lyrics.have(), mb: lyrics.mb }, base, song: s && { ...s, url: songUrl(s.file) }, reel, lost, songGone, theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent }, inMatch: !!inMatch() };
       }
       if (action === 'clips') return await clips();
       if (action === 'keep') return keep(x);
@@ -132,6 +148,12 @@ module.exports = function setup(d) {
       }
       if (action === 'badSong') { const f = path.basename(String(x)); if (!song || song.file !== f) await songs.drop(f); return { ok: true }; }
       if (action === 'save') return await save(x);
+      if (action === 'aims') { await aim(x); return { ok: true }; }
+      if (action === 'hear') {
+        if (inMatch()) return { error: 'Leave your match first. This needs the graphics card.' }; if (!x || !(x.samples instanceof Float32Array) || x.samples.length > 16000 * 60 * 21) return { error: 'That song can\'t be used.' };
+        return { lines: P.cleanLyrics(await lyrics.make(x.samples, x.samples.length / 16, (p) => tell('hear', p))) };
+      }
+      if (action === 'hearStop') { lyrics.cancel(); return { ok: true }; }
       if (action === 'cancel') { if (job) job.cancel(); return { ok: true }; }
       if (action === 'show') { const at = made && where(made); if (at) shell.showItemInFolder(lib.fileOf(at.l, made)); return { ok: !!at }; }
       if (action === 'credit') { const t = credit(cleanSong(x)); if (t) await clipboard.writeText(t); return { ok: !!t }; }
@@ -143,7 +165,7 @@ module.exports = function setup(d) {
 
   return {
     open, win: () => win, busy: () => !!job,
-    inMatch(v) { if (v) tell('match'); },               // the preview stops, the game needs the graphics card
+    inMatch(v) { if (v) { tell('match'); lyrics.cancel(); } },               // the preview and the speech engine stop, the game needs the graphics card
     changed() { if (!cfg().reelOn && alive(win) && !job) win.close(); },
     // mmcclip://<token>/reel/song/<file> (the reel's song)
     async serve(pathname) { const m = /^\/reel\/song\/([\w-]+\.song)$/.exec(pathname); return m && songs ? { file: path.join(songDir, m[1]), type: 'application/octet-stream' } : null; },
