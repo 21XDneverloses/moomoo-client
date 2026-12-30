@@ -24,7 +24,7 @@
     if (fill === 'outline') { line(0.035); if (full) g.fillText(t, 0, 0); }
     else if (fill === 'glass') { const a = g.globalAlpha; g.globalAlpha = a * (full ? 0.62 : 0.3); g.fillText(t, 0, 0); g.globalAlpha = a * 0.8; line(0.014); }
     else if (fill === 'fade') { const s = g.createLinearGradient(0, -size * 0.42, 0, size * 0.42); s.addColorStop(0, color); s.addColorStop(1, color + (full ? '66' : '14')); g.fillStyle = s; g.fillText(t, 0, 0); }
-    else if (fill === 'neon') { g.shadowColor = color; g.shadowBlur = size * 0.45; line(0.05); g.shadowBlur = size * 0.16; g.strokeStyle = mixed(color, '#ffffff', 0.7); line(0.022); if (full) { g.fillStyle = mixed(color, '#ffffff', 0.55); g.fillText(t, 0, 0); } }
+    else if (fill === 'neon') { g.shadowColor = color; g.shadowBlur = size * 0.38; line(0.06); g.shadowBlur = 0; g.shadowColor = 'transparent'; g.strokeStyle = mixed(color, '#ffffff', 0.7); line(0.022); if (full) { g.fillStyle = mixed(color, '#ffffff', 0.55); g.fillText(t, 0, 0); } }
     else g.fillText(t, 0, 0);
     g.restore();
   }

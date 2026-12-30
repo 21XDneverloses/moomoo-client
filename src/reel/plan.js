@@ -21,7 +21,7 @@
     ['intro', 'Intro with your name', 'Story', true, 'A short look at your best kill, then the title'], ['build', 'Build up to the drop', 'Story', true, 'A moment of black and quiet before your best kill'], ['replay', 'Replay the best kill', 'Story', true, 'Again, slower and closer'], ['end', 'Kill count at the end', 'Story', true, 'Holds the last kill, then writes 7 KILLS and your name'],
     ['lyrics', 'Lyrics', 'Lyrics', true, 'Written from the song by itself'],
     ['layer', 'Lyrics behind the players', 'Layers', true, 'Players, trees and buildings pass in front of the words'], ['layerKill', 'Kill text behind the players', 'Layers', false, ''], ['frame', 'Clip on a blurred copy', 'Layers', false, 'The clip a little smaller, over itself'],
-    ['backBoth', 'Readable line in front too', 'Back', false, 'The big words behind, a small line in front'], ['backEcho', 'Stacked copies', 'Back', false, 'The line again above and below, fading out'], ['backWall', 'Wall of words', 'Back', false, 'The line all over the ground'],
+    ['backAuto', 'Automatic', 'Back', true, 'Changes with the song'], ['backBoth', 'Readable line in front too', 'Back', false, 'The big words behind, a small line in front'], ['backEcho', 'Stacked copies', 'Back', false, 'The line again above and below, fading out'], ['backWall', 'Wall of words', 'Back', false, 'The line all over the ground'],
     ['backDeep', '3D letters', 'Back', false, ''], ['backShade', 'Shadow on the ground', 'Back', false, ''], ['backTilt', 'Lie on the ground', 'Back', false, 'Leans away from you'],
     ['backPin', 'Move with the camera', 'Back', false, 'Zooms and moves like the ground does'], ['backDrift', 'Drift slowly', 'Back', false, ''], ['backBeat', 'Pulse on the beat', 'Back', false, ''],
   ];
@@ -34,6 +34,18 @@
   const isBack = (k) => k.startsWith('back');
   const cleanBack = (b) => ({ fill: pick(FILLS, b && b.fill), alpha: clamp(num(b && b.alpha, 1), 0.2, 1), size: clamp(num(b && b.size, 1), 0.5, 1.8), y: clamp(num(b && b.y, 0), -0.25, 0.4) });
   function backed(reel, name) { const s = BACKS.find((x) => x[0] === name); if (s) { for (const [k] of FX) if (isBack(k)) reel.fx[k] = s[2].includes(k); reel.fx.layer = true; const b = reel.back || {}; reel.back = cleanBack({ ...b, size: 1, ...s[3], fill: s[1] }); } return reel; }
+  // Automatic: each part of the song gets a look that fits how loud it is there, never the same one twice in a row. The line on the drop is cut out of the dark, the next one big and word by word.
+  const MOODS = [['Simple', 'On the ground', 'Outline', 'Two layers'], ['3D', 'Stacked', 'On the ground', 'Two layers', 'Outline'], ['Neon', 'Wall', '3D', 'Stacked']];
+  function autoLooks(lines, seed, drop, loudAt) {
+    const rnd = random(seed ^ 0x51ab), loud = lines.map((l) => loudAt(l.t)), lo = Math.min(...loud), span = Math.max(...loud) - lo, hit = drop < 0 ? -1 : lines.findIndex((l) => l.to > drop + 300); let was = '', mood = -1, hold = 0;
+    lines.forEach((l, i) => {
+      const m = span < 0.08 ? 1 : Math.min(2, Math.floor((loud[i] - lo) / span * 3)); if (hit >= 0 && (i === hit || i === hit + 1)) { was = l.look = i === hit ? 'Cut out' : 'Neon'; l.word = i > hit; hold = 0; return; }
+      if (hold > 0 && m === mood) { hold--; l.look = was; return; } const bag = MOODS[m].filter((n) => n !== was); was = l.look = bag[Math.floor(rnd() * bag.length)]; mood = m; hold = m === 2 ? 0 : 1; l.word = m === 2 && rnd() < 0.3;
+    });
+    return lines;
+  }
+  // The reel as it is during a line: with the look the line got, at the size, height and strength you chose
+  function during(reel, line) { if (!reel.fx.backAuto || !reel.fx.layer || !line || !line.look) return reel; const b = cleanBack(reel.back), r = backed({ ...reel, fx: { ...reel.fx }, back: b }, line.look); r.back = cleanBack({ ...r.back, size: r.back.size * b.size }); if (line.word && reel.lyric === 'karaoke') r.lyric = 'word'; return r; }
   // What a ready-made style leaves as it is: the lyrics and how they are layered
   const kept = (fx) => Object.fromEntries(Object.entries(fx).filter(([k]) => k === 'lyrics' || k === 'layer' || isBack(k)));
   // Ready-made styles: what differs from what is on at first
@@ -204,8 +216,8 @@
     // the best kill is on the drop: just before it, black and quiet
     let drop = -1; const beat = beatMs(song); if (reel.fx.build && reel.drop >= 0) { const x = out.find((q) => !q.shot.role && q.i > 0 && q.kills[0].beat + reel.start === reel.drop); if (x) { drop = x.kills[0].t; x.drop = true; out[x.i - 1].over = 0; } }
     const total = out.length ? out[out.length - 1].t1 : 0, strong = [], ticks = []; for (let k = 0; k < pos; k++) ticks.push(c.at(k)); for (let k = 0; k < pos; k++) if (heavy(song, reel.start + k % c.n)) strong.push(c.at(k));
-    const all = []; for (const x of out) if (!x.shot.role && !x.shot.none) for (const q of x.kills) all.push(q.t);
-    return { shots: out, total, beats: pos, from: c.from, loop: c.loop, repeats: out.length ? Math.max(0, Math.ceil(total / c.loop - 1e-6) - 1) : 0, at: c.at, beat, drop, strong, ticks, kills: all, lyrics: lyricsAt(song, c, total, num(reel.late, 0)) };
+    const loud = loudness(song), all = []; for (const x of out) if (!x.shot.role && !x.shot.none) for (const q of x.kills) all.push(q.t);
+    return { shots: out, total, beats: pos, from: c.from, loop: c.loop, repeats: out.length ? Math.max(0, Math.ceil(total / c.loop - 1e-6) - 1) : 0, at: c.at, beat, drop, strong, ticks, kills: all, lyrics: autoLooks(lyricsAt(song, c, total, num(reel.late, 0)), reel.seed, drop, (t) => { let k = 0; while (k + 1 < ticks.length && ticks[k + 1] <= t) k++; return loud[Math.min(loud.length - 1, reel.start + k % c.n)] || 0; }) };
   }
   // ---- lyrics: [{ t, to, text, at }] in the reel's time, again when the song's part plays again ----
   function lyricsAt(song, c, total, late = 0) {
@@ -284,8 +296,9 @@
     o.fade = Math.min(1, T / 150, Math.max(0, (L.total - T) / (fx.end ? 900 : 500)));
     if (L.drop >= 0) { const x = L.shots.find((q) => q.drop); if (x && T >= x.t0 - Math.min(320, L.beat * 0.5) && T < x.t0) o.fade = 0; }
     // where the words behind the players are moved to: x, y (parts of the picture), z (size)
-    o.back = { x: fx.backDrift ? 0.03 * Math.sin(T / 1500) : 0, y: fx.backDrift ? 0.012 * Math.sin(T / 1100 + 1) : 0, z: fx.backBeat ? 1 + 0.07 * Math.exp(-since(L.ticks, T) / 140) : 1 };
-    o.words = words(L, reel, T, S); for (const w of o.words) if (w.dim) o.dim = Math.max(o.dim, w.dim);
+    const now = L.lyrics.find((x) => x.t <= T && x.to > T); o.as = during(reel, now); const by = o.as.fx;
+    o.back = { x: by.backDrift ? 0.03 * Math.sin(T / 1500) : 0, y: by.backDrift ? 0.012 * Math.sin(T / 1100 + 1) : 0, z: by.backBeat ? 1 + 0.07 * Math.exp(-since(L.ticks, T) / 140) : 1 };
+    o.words = words(L, o.as, T, S); for (const w of o.words) if (w.dim) o.dim = Math.max(o.dim, w.dim);
     return o;
   }
   // ---- what is written at T: [{ kind, text, sub, age, left, big }] ----
@@ -341,6 +354,6 @@
     if (!shots.some((s) => s.role === 'intro')) fx.intro = false; if (!shots.some((s) => s.role === 'replay')) fx.replay = false;
     return { v: 2, seed: whole(r.seed, 0, 4294967295, 1), shots, start, end: whole(r.end, Math.min(nb, start + 4), nb, nb), drop: whole(r.drop, -1, nb, -1), hand: r.hand === true, late: Math.round(clamp(num(r.late, 0), -1500, 1500)), text: cleanText(r.text), back: cleanBack(r.back), fx, power: clamp(num(r.power, 1), 0.4, 1.6), want: whole(r.want, 10, 120, 30), look: pick(LOOKS, old ? 'none' : r.look), shape: pick(SHAPES, r.shape), lyric: pick(LYRICS, r.lyric), name: String(r.name || '').replace(/[\u0000-\u001f]/g, '').slice(0, 24) };
   }
-  const api = { FILLS, BACKS, backed, isBack, cleanBack, kept, TEXTS, INKS, SETS, FONTS, inkSet, sayOf, killText, cleanText, TRANS, FX, LOOKS, SHAPES, LYRICS, STYLES, fxOf, styled, setStory, rank, own, best, dropsOf, loudness, reword, cleanLyrics, whenAt, foeAt, camera, freezeOf, NO_SONG, SHOWS_LATE, MAX_SHOTS, momentsOf, shotOf, make, shuffle, refit, mix, moveKill, trim, beatMs, heavy, beatsOf, length, clock, layout, srcAt, shotAt, look, clean, clamp };
+  const api = { FILLS, BACKS, backed, during, isBack, cleanBack, kept, TEXTS, INKS, SETS, FONTS, inkSet, sayOf, killText, cleanText, TRANS, FX, LOOKS, SHAPES, LYRICS, STYLES, fxOf, styled, setStory, rank, own, best, dropsOf, loudness, reword, cleanLyrics, whenAt, foeAt, camera, freezeOf, NO_SONG, SHOWS_LATE, MAX_SHOTS, momentsOf, shotOf, make, shuffle, refit, mix, moveKill, trim, beatMs, heavy, beatsOf, length, clock, layout, srcAt, shotAt, look, clean, clamp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ReelPlan = api;
 })(typeof window !== 'undefined' ? window : globalThis);

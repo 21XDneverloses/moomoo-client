@@ -172,15 +172,16 @@ function paintShot() {
 }
 // Every switch, in its group. Intro, replay and ending are shots, so they come and go with their switch.
 {
-  let group = ''; const put = (to, [k, name, , , note]) => { const l = el('label'), i = el('input'), t = el('span', '', name); i.type = 'checkbox'; i.dataset.fx = k; i.onchange = () => { stop(); change(() => { P.setStory(reel, { ...reel.fx, [k]: i.checked, ...(P.isBack(k) && i.checked ? { layer: true } : {}) }); sel = Math.min(sel, reel.shots.length - 1); }); }; if (note) t.append(el('small', '', note)); l.append(i, t); to.append(l); };
-  for (const f of P.FX) { if (f[2] === 'Lyrics' || f[0] === 'layer') { put($('lyFx'), f); continue; } if (P.isBack(f[0])) { put($('backFx'), f); continue; } if (f[2] !== group) { group = f[2]; $('fx').append(el('h3', '', group)); } put($('fx'), f); }
+  let group = ''; const put = (to, [k, name, , , note]) => { const l = el('label'), i = el('input'), t = el('span', '', name); i.type = 'checkbox'; i.dataset.fx = k; i.onchange = () => { stop(); change(() => { P.setStory(reel, { ...reel.fx, [k]: i.checked, ...(P.isBack(k) ? { backAuto: false, ...(i.checked ? { layer: true } : {}) } : {}) }); sel = Math.min(sel, reel.shots.length - 1); }); }; if (note) t.append(el('small', '', note)); l.append(i, t); to.append(l); };
+  for (const f of P.FX) { if (f[2] === 'Lyrics' || f[0] === 'layer') { put($('lyFx'), f); continue; } if (f[0] === 'backAuto') continue; if (P.isBack(f[0])) { put($('backFx'), f); continue; } if (f[2] !== group) { group = f[2]; $('fx').append(el('h3', '', group)); } put($('fx'), f); }
   for (const [id, list] of [['look', P.LOOKS], ['shape', P.SHAPES], ['lyric', P.LYRICS]]) { for (const [k, n] of list) { const x = el('option', '', n); x.value = k; $(id).append(x); } $(id).onchange = (e) => { change(() => { reel[id] = e.target.value; }); if (id === 'shape') { fit(); still(); } }; }
   for (const [k, name] of P.STYLES) { const b = btn(name, () => { stop(); change(() => { P.styled(reel, k); sel = Math.min(sel, reel.shots.length - 1); }); say(name + ' is on. Every switch below can still be changed.'); }); b.dataset.style = k; $('styles').append(b); }
   for (const k of ['end', 'intro', 'text', 'count', 'replay']) put($('textFx'), [k, P.FX.find((f) => f[0] === k)[1]]);
   // how the words behind the players look
   for (const [k, n] of P.FILLS) { const x = el('option', '', n); x.value = k; $('fill').append(x); } const setBack = (fn) => { change(() => { fn(); reel.back = P.cleanBack(reel.back); reel.fx.layer = true; }); showText('lyric'); };
+  { const b = btn('Automatic', () => setBack(() => { reel.fx.backAuto = true; }), '', 'The look changes with the song: calm parts simple, loud parts big'); b.id = 'backAuto'; $('backs').append(b); }
   for (const [k] of P.BACKS) { const b = btn(k, () => setBack(() => P.backed(reel, k))); b.dataset.back = k; $('backs').append(b); }
-  $('fill').onchange = (e) => setBack(() => { reel.back = { ...reel.back, fill: e.target.value }; });
+  $('fill').onchange = (e) => setBack(() => { reel.fx.backAuto = false; reel.back = { ...reel.back, fill: e.target.value }; });
   for (const [id, k] of [['backSize', 'size'], ['backY', 'y'], ['backAlpha', 'alpha']]) { $(id).oninput = (e) => { e.target.nextElementSibling.textContent = backText(k, Number(e.target.value)); }; $(id).onchange = (e) => setBack(() => { reel.back = { ...reel.back, [k]: Number(e.target.value) }; }); }
   $('name').onchange = (e) => change(() => { named = true; reel.name = e.target.value.trim(); }); $('name').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 }
@@ -198,6 +199,7 @@ const textOf = () => (reel.text = reel.text || P.cleanText(null)), setText = (fn
 const backText = (k, v) => (k === 'y' ? (Math.abs(v) < 0.005 ? 'Normal' : Math.round(Math.abs(v) * 100) + '% ' + (v < 0 ? 'higher' : 'lower')) : Math.round(v * 100) + '%');
 function paintBack() {
   const b = P.cleanBack(reel.back); $('fill').value = b.fill; for (const [id, k] of [['backSize', 'size'], ['backY', 'y'], ['backAlpha', 'alpha']]) { $(id).value = String(b[k]); $(id).nextElementSibling.textContent = backText(k, b[k]); }
+  $('backAuto').classList.toggle('on', reel.fx.backAuto && reel.fx.layer);
   document.querySelectorAll('[data-back]').forEach((x) => { const want = P.backed({ fx: { ...reel.fx }, back: b }, x.dataset.back); x.classList.toggle('on', P.FX.every(([k]) => want.fx[k] === reel.fx[k]) && JSON.stringify(want.back) === JSON.stringify(b)); });
 }
 function paintText() {
