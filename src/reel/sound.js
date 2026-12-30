@@ -16,7 +16,7 @@
       e.gain.setValueAtTime(1, Math.max(t + 0.004, t + len - 0.004)); e.gain.linearRampToValueAtTime(0, t + len);
       s.start(t, from, len);
     }
-    const all = soundsOf(L, reel), much = reel && Number.isFinite(reel.sfx) ? reel.sfx : 1, loud = all.length && much ? 0.86 : 1; duck.gain.setValueAtTime(loud, 0);
+    const all = soundsOf(L, reel), much = reel && Number.isFinite(reel.sfx) ? reel.sfx : 1, loud = all.length && much ? 0.8 : 1; duck.gain.setValueAtTime(loud, 0);
     if (L.drop > 0) { const d = L.drop / 1000, q = Math.max(0, d - L.beat / 1000); duck.gain.setValueAtTime(loud, q); duck.gain.linearRampToValueAtTime(0.12, q + 0.05); duck.gain.setValueAtTime(0.12, d - 0.006); duck.gain.linearRampToValueAtTime(loud, d); }
     if (all.length && much) {
       const fx = ctx.createGain(), air = noise(ctx); fx.gain.value = much; fx.connect(g); let was = -1;

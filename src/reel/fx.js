@@ -53,8 +53,11 @@ vec3 a(vec2 q){return textureLod(S,q,0.).rgb;}
 float unlike(vec3 c,vec3 y){float l=dot(c,vec3(.3,.59,.11))+.02,g=dot(y,vec3(.3,.59,.11))+.02;return length(c/l-y/g)*.42+abs(log(l/g))*.3;}
 float off(vec3 c){return min(unlike(c,ground),unlike(c,ground2));}
 // The middle of a tree has the very colour of the grass: it is a tree if the darker leaves come next on most sides. Seen from the grass, a tree's black edge comes first.
-float bare(vec2 q,vec3 c){float n=1.-smoothstep(.028*loose,.038*loose,off(c));if(n<=0.||loose>1.)return n;
-  int done=0,sum=0,odd=0;for(int i=0;i<112;i++){int k=1<<(i&7);float a=float(i&7)*.7854+.2,d=(float(i>>3)+1.)*.012/max(r.w,.3),e;vec2 w=vec2(cos(a)*res.y/res.x,sin(a));if((done&k)!=0)continue;e=off(textureLod(S,q+w*d,0.).rgb);if(e>.034){done|=k;if(e<.075&&off(textureLod(S,q+w*(d+.004/max(r.w,.3)),0.).rgb)<.075)sum++;else odd++;}}
+float bare(vec2 q,vec3 c){float me=off(c),n=1.-smoothstep(.028*loose,.038*loose,me);
+  // a speck left by the video's compression: nearly the ground's colour, with ground around it
+  if(n<1.&&me<.12){float g=0.;for(int i=0;i<12;i++){float a=float(i)*.5236,d=(i%2==0?.0035:.007)/max(r.w,.3);g+=step(off(textureLod(S,q+vec2(cos(a)*res.y/res.x,sin(a))*d,0.).rgb),.034*loose);}n=max(n,smoothstep(5.5,8.,g));}
+  if(n<=0.||loose>1.)return n;
+  int done=0,sum=0,odd=0;for(int i=0;i<112;i++){int k=1<<(i&7);float a=float(i&7)*.7854+.2,d=(float(i>>3)+1.)*.012/max(r.w,.3),e;vec2 w=vec2(cos(a)*res.y/res.x,sin(a));if((done&k)!=0)continue;e=off(textureLod(S,q+w*d,0.).rgb);if(e>.034){done|=k;float e2=off(textureLod(S,q+w*(d+.004/max(r.w,.3)),0.).rgb),e3=off(textureLod(S,q+w*(d+.009/max(r.w,.3)),0.).rgb);if(e<.075&&e2<.075&&e3<.075){if(min(e2,e3)>.034)sum++;else done&=~k;}else odd++;}}
   return n*(1.-smoothstep(3.,6.,float(sum)*8./float(max(8-odd,4))));}
 // What is written behind: moved and sized (back: x, y, size; w: it shakes with the ground), leaning back (lie: how much, around which height). Nothing at the edges.
 vec4 written(vec2 q){vec2 p=mix(v,q,back.w)-.5;if(lie.x>0.){float d=max(.25,1.+lie.x*(p.y-lie.y));p=vec2(p.x/d,lie.y+(p.y-lie.y)*lie.z/d);}p=p*back.z+back.xy;vec2 e=smoothstep(.5,.485,abs(p));return textureLod(V,p+.5,0.)*e.x*e.y;}
