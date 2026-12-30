@@ -64,7 +64,7 @@ async function attempt(job, sound, L, hw) {
     const data = Buffer.allocUnsafeSlow(c.byteLength); c.copyTo(data); if (out.length % 30 === 0) soundTo(c.timestamp / 1e6 + 0.5);
     out.push({ ts: c.timestamp, size: data.length, key: c.type === 'key' }); order.push('v'); write(data);
   } });
-  const shown = [null, null, null], ground = reel.fx.layer || reel.fx.layerKill; let mixed = 0;
+  const shown = [null, null, null], ground = reel.fx.layer || reel.fx.layerKill; let mixed = 0, flow = reel.fx.flow, pair = '', made = 0;
   // the picture of shot i at its moment, into texture `slot`
   async function show(slot, i, src, rate) {
     const s = L.shots[i].shot, pure = reel.fx.clean && job.clean[s.clip], file = pure ? pure.file : job.files[s.clip]; if (pure) src = Math.max(0, src - P.SHOWS_LATE - pure.offMs);
@@ -73,7 +73,7 @@ async function attempt(job, sound, L, hw) {
       if (!o) { const fh = await fs.promises.open(file, 'r'); o = { fh, clip: null }; open.set(i, o); const r = await read(file); if (!r.samples.length) throw new Error('empty'); o.clip = new Clip(r, fh); }
       const f = await o.clip.at(src); const id = i + ':' + f.timestamp; if (shown[slot] !== id) { if (!shown[slot] || shown[slot].split(':')[0] !== String(i)) fx.forget(slot); fx.put(slot, f, ground); shown[slot] = id; }
       // Smooth motion: in slow motion one picture melts into the next, in fast motion two are one.
-      if (slot === 0) { mixed = 0; const nx = o.clip.ready[0], gap = nx && (nx.timestamp - f.timestamp) / 1000; if (reel.fx.smooth && gap > 0 && gap < 60) { const u = (src - (f.timestamp - o.clip.t0) / 1000) / gap; mixed = rate < 0.75 ? Math.max(0, Math.min(1, u)) : rate > 1.25 ? 0.5 : 0; if (mixed > 0) { const nid = i + ':' + nx.timestamp; if (shown[2] !== nid) { fx.put(2, nx); shown[2] = nid; } } } }
+      if (slot === 0) { mixed = 0; const nx = o.clip.ready[0], gap = nx && (nx.timestamp - f.timestamp) / 1000; if ((reel.fx.smooth || flow) && gap > 0 && gap < 60) { const u = (src - (f.timestamp - o.clip.t0) / 1000) / gap, whole = flow && rate < 1.25; mixed = whole ? (u > 0.04 && u < 0.96 ? u : 0) : !reel.fx.smooth ? 0 : rate < 0.75 ? Math.max(0, Math.min(1, u)) : rate > 1.25 ? 0.5 : 0; if (mixed > 0) { const nid = i + ':' + nx.timestamp; if (shown[2] !== nid) { fx.put(2, nx); shown[2] = nid; } if (whole) { if (fx.between(mixed, pair !== id + nid)) { pair = id + nid; mixed = 0; made++; } else { flow = false; ipcRenderer.send('reel:export', 'note', 'no pictures in between: ' + fx.noFlow); } } } } }
     } catch (e) { if (cancelled) throw e; throw plain(e.code === 'ENOENT' ? `The clip "${s.title}" is gone. Take it out of the reel and save again.` : `The clip "${s.title}" can't be read. Take it out of the reel and save again.`); }
   }
   const shut = async (i) => { const o = open.get(i); if (!o) return; open.delete(i); if (o.clip) o.clip.stop(); await o.fh.close().catch(() => {}); };
@@ -95,7 +95,7 @@ async function attempt(job, sound, L, hw) {
     await fs.promises.writeFile(job.to, mux.header({ width: W, height: H, description, samples: out }, sound, order, Math.round(L.total)));
     await new Promise((r, j) => fs.createReadStream(part).on('error', j).pipe(fs.createWriteStream(job.to, { flags: 'a' })).on('error', j).on('finish', r));
     if (cancelled) throw new Error('cancelled');
-    return { bytes: (await fs.promises.stat(job.to)).size, durMs: Math.round(L.total), fps, width: W, height: H, sound: sound.codec, late: sound.late };
+    return { bytes: (await fs.promises.stat(job.to)).size, durMs: Math.round(L.total), fps, width: W, height: H, sound: sound.codec, late: sound.late, made };
   } finally {
     if (enc.state !== 'closed') enc.close(); for (const i of [...open.keys()]) await shut(i); fx.end(); await chain.catch(() => {});
     await w.close().catch(() => {}); await fs.promises.rm(part, { force: true }).catch(() => {});

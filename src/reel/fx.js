@@ -54,8 +54,8 @@ float unlike(vec3 c,vec3 y){float l=dot(c,vec3(.3,.59,.11))+.02,g=dot(y,vec3(.3,
 float off(vec3 c){return min(unlike(c,ground),unlike(c,ground2));}
 // The middle of a tree has the very colour of the grass: it is a tree if the darker leaves come next on most sides. Seen from the grass, a tree's black edge comes first.
 float bare(vec2 q,vec3 c){float n=1.-smoothstep(.028*loose,.038*loose,off(c));if(n<=0.||loose>1.)return n;
-  int done=0,sum=0;for(int i=0;i<112;i++){int k=1<<(i&7);float a=float(i&7)*.7854+.2,d=(float(i>>3)+1.)*.012/max(r.w,.3),e;vec2 w=vec2(cos(a)*res.y/res.x,sin(a));if((done&k)!=0)continue;e=off(textureLod(S,q+w*d,0.).rgb);if(e>.034){done|=k;if(e<.075&&off(textureLod(S,q+w*(d+.004/max(r.w,.3)),0.).rgb)<.075)sum++;}}
-  return n*(1.-smoothstep(3.,6.,float(sum)));}
+  int done=0,sum=0,odd=0;for(int i=0;i<112;i++){int k=1<<(i&7);float a=float(i&7)*.7854+.2,d=(float(i>>3)+1.)*.012/max(r.w,.3),e;vec2 w=vec2(cos(a)*res.y/res.x,sin(a));if((done&k)!=0)continue;e=off(textureLod(S,q+w*d,0.).rgb);if(e>.034){done|=k;if(e<.075&&off(textureLod(S,q+w*(d+.004/max(r.w,.3)),0.).rgb)<.075)sum++;else odd++;}}
+  return n*(1.-smoothstep(3.,6.,float(sum)*8./float(max(8-odd,4))));}
 // What is written behind: moved and sized (back: x, y, size; w: it shakes with the ground), leaning back (lie: how much, around which height). Nothing at the edges.
 vec4 written(vec2 q){vec2 p=mix(v,q,back.w)-.5;if(lie.x>0.){float d=max(.25,1.+lie.x*(p.y-lie.y));p=vec2(p.x/d,lie.y+(p.y-lie.y)*lie.z/d);}p=p*back.z+back.xy;vec2 e=smoothstep(.5,.485,abs(p));return textureLod(V,p+.5,0.)*e.x*e.y;}
 vec3 graded(vec3 c){
@@ -72,7 +72,7 @@ void main(){
   vec2 q=rot(v,turn)+shake,m=(blur.xy/max(r.zw,.05)+(v-.5)*blur.z)*1.4; vec3 g=a(q),c=g;
   if(length(m)>.0012){c=vec3(0);float j=h2(v*res)-.5;for(int i=0;i<8;i++)c+=a(q+m*((float(i)+j)/8.-.5));c/=8.;}
   if(split>.0004){vec2 d=(v-.5)*split*2.+vec2(split,0);c.r=a(q+d).r;c.b=a(q-d).b;}
-  if(behind||dark>0.){vec2 cover,box;vec3 w=place(s,r,q,cover,box);bool on=w.z>.5;
+  if(behind||dark>0.){vec2 cover,box;vec3 w=place(s,r,q,cover,box);bool on=w.z>.5||min(box.x,box.y)>.99;
     if(behind){vec4 t=written(q);float n=on&&(cut>0.||t.a>0.)?bare(q,g):0.;if(cut>0.)c*=1.-cut*n*(1.-t.a);else if(t.a>0.)c=mix(c,t.rgb/max(t.a,.001),t.a*n);}
     if(dark>0.){vec2 z=vec2(s.x/s.y,1.);float d=min(length((w.xy-spotA)*z),length((w.xy-spotB)*z));c*=1.-dark*(on?smoothstep(.1,.36,d):1.);}}
   if(glow>0.){vec3 h=vec3(0);for(int i=0;i<12;i++){float e=float(i)*2.4,d=.035*sqrt((float(i)+.5)/12.);vec3 x=textureLod(S,q+vec2(cos(e),sin(e)*res.x/res.y)*d,4.).rgb;h+=x*smoothstep(.62,.95,max(x.r,max(x.g,x.b)));}c+=h/12.*glow*(1.-c*.6);}
@@ -98,7 +98,7 @@ void main(){
       this.done = (x, block) => { if (x.ok) return true; if (!block && soon && !gl.getProgramParameter(x.p, soon.COMPLETION_STATUS_KHR)) return false; if (!gl.getProgramParameter(x.p, gl.LINK_STATUS)) throw new Error('WebGL: ' + (gl.getShaderInfoLog(x.f) || gl.getProgramInfoLog(x.p))); x.u = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (t[k] = gl.getUniformLocation(x.p, k))) }); return x.ok = true; };
       this.clip = this.start(CLIP); this.post = this.start(POST); this.mixes = null;
       const tex = (mips, wrap) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255])); return t; };
-      this.tex = [0, 1, 2, 3, 4].map((i) => tex(i < 2, gl.CLAMP_TO_EDGE)); this.steps = [0, 1, 2].map(() => ({ t: tex(true, gl.MIRRORED_REPEAT), f: gl.createFramebuffer(), w: 0, h: 0 }));      // clip A, clip B, the transition
+      this.tex = [0, 1, 2, 3, 4].map((i) => tex(i < 3, gl.CLAMP_TO_EDGE)); this.steps = [0, 1, 2].map(() => ({ t: tex(true, gl.MIRRORED_REPEAT), f: gl.createFramebuffer(), w: 0, h: 0 }));      // clip A, clip B, the transition
       this.size = [[16, 9], [16, 9], [16, 9]]; this.ground = [null, null]; this.seen = [0, 0]; this.keys = ['', '']; this.pens = [null, null];
       this.small = new OffscreenCanvas(48, 27).getContext('2d', { willReadFrequently: true });
     }
@@ -108,7 +108,7 @@ void main(){
     trans(kind) { const x = this.mixes && this.mixes[kind]; return x && this.done(x, this.waits) ? x : null; }
     prepare() { if (!this.mixes) this.mixes = Object.fromEntries(Object.values(KIND).filter((k) => k).map((k) => [k, this.start(MIX(k))])); }
     // the picture of the first (0) or second (1) clip, or the first one's next picture (2): a <video> or a VideoFrame. n: its number, to look at the ground now and then
-    put(i, img, wantGround) { const gl = this.gl, w = img.videoWidth || img.displayWidth, h = img.videoHeight || img.displayHeight; if (!w || !h) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); if (i < 2) gl.generateMipmap(gl.TEXTURE_2D); this.size[i] = [w, h]; if (i < 2 && wantGround && (this.seen[i]++ % 12 === 0 || wantGround === 'now')) this.look(i, img); }
+    put(i, img, wantGround) { const gl = this.gl, w = img.videoWidth || img.displayWidth, h = img.videoHeight || img.displayHeight; if (!w || !h) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); if (i < 3) gl.generateMipmap(gl.TEXTURE_2D); this.size[i] = [w, h]; if (i < 2 && wantGround && (this.seen[i]++ % 12 === 0 || wantGround === 'now')) this.look(i, img); }
     // The ground's colour is the one that is there most.
     look(i, img) {
       const g = this.small; g.drawImage(img, 0, 0, 48, 27); const d = g.getImageData(0, 0, 48, 27).data, n = new Map(); let top = null;
@@ -118,6 +118,8 @@ void main(){
       if (two) { const t = rgb(two); let sum = 0; for (const c of rest) if (far(rgb(c), t) < 0.1) sum += c[0]; two = sum > 48 * 27 / 4 ? t : null; } let near = 0, all = 0; for (let k = 0; k < d.length; k += 4) { const u = far([d[k] / 255, d[k + 1] / 255, d[k + 2] / 255], one); if (u < 0.06) all++; if (u < 0.02) near++; }
       this.ground[i] = [one, two || one, near > all * 0.45 ? 1 : 2.4];        // (the last: how far a colour may be off. Lights and weather on the ground: further)
     }
+    // The picture between the first one and the next (slot 2), instead of the first (flow.js). -> false: it can't be made here
+    between(u, next) { try { this.flow = this.flow || new root.ReelFlow(this.gl); this.made = this.flow.between(this.tex[0], this.tex[2], this.size[0][0], this.size[0][1], u, next); return true; } catch (e) { this.made = null; this.noFlow = e.message; return false; } }
     forget(i) { this.seen[i] = 0; this.ground[i] = null; }
     // what is written: list = ReelPlan.look().words. -> is there any
     write(slot, list, behind) {
@@ -139,8 +141,8 @@ void main(){
       const { gl, canvas: c, steps } = this, fx = reel.fx, words = k.words || [], back = words.filter((w) => ReelText.BEHIND(w, reel)), front = words.filter((w) => !ReelText.BEHIND(w, reel) || (w.kind === 'lyric' && fx.backBoth)), want = k.b < 0 ? 0 : KIND[k.kind] || 0, mixer = want && (this.waits && this.prepare(), this.trans(want)), kind = mixer ? want : 0, two = want > 0 && k.p > 0.5, inset = fx.frame ? 0.14 : 0;
       const known = this.ground[two ? 1 : 0] || this.ground[0], behind = back.length && known && this.write(1, back, true), over = this.write(0, front, false), rects = [this.rect(k.camA, this.size[0]), this.rect(k.camB, this.size[1])], cur = two ? 1 : 0;
       if (this.deep) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.deep); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 0); this.deep = null; }
-      for (const i of kind ? [0, 1] : [cur]) this.pass(this.clip, steps[i], { T: this.tex[i], N: this.tex[2] }, (u) => { gl.uniform2f(u.s, ...this.size[i]); gl.uniform4f(u.r, ...rects[i]); gl.uniform1f(u.mixN, i ? 0 : mix); gl.uniform1f(u.inset, inset); });
-      if (kind) this.pass(mixer, steps[2], { T: steps[0].t, N: steps[1].t }, (u) => { gl.uniform2f(u.dir, ...k.dir); gl.uniform1f(u.p, k.p); gl.uniform1f(u.seed, k.seed); });
+      for (const i of kind ? [0, 1] : [cur]) this.pass(this.clip, steps[i], { T: !i && this.made || this.tex[i], N: this.tex[2] }, (u) => { gl.uniform2f(u.s, ...this.size[i]); gl.uniform4f(u.r, ...rects[i]); gl.uniform1f(u.mixN, i ? 0 : mix); gl.uniform1f(u.inset, inset); });
+      this.made = null; if (kind) this.pass(mixer, steps[2], { T: steps[0].t, N: steps[1].t }, (u) => { gl.uniform2f(u.dir, ...k.dir); gl.uniform1f(u.p, k.p); gl.uniform1f(u.seed, k.seed); });
       const S = steps[kind ? 2 : cur].t; { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, fx.glow ? 5 : 0); if (fx.glow) { gl.generateMipmap(gl.TEXTURE_2D); this.deep = S; } }
       this.pass(this.post, null, { S, U: this.tex[3], V: this.tex[4] }, (u) => {
         gl.uniform1i(u.behind, behind ? 1 : 0); gl.uniform1i(u.front, over ? 1 : 0); gl.uniform3f(u.ground, ...(known ? known[0] : [0, 0, 0])); gl.uniform3f(u.ground2, ...(known ? known[1] : [0, 0, 0]));

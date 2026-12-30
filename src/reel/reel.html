@@ -41,12 +41,14 @@
     <label class="line">Colours <select id="look"></select></label>
     <label class="line">Shape <select id="shape"></select></label>
     <label class="line">Strength <select id="power"><option value="0.6">Soft</option><option value="1">Normal</option><option value="1.45">Strong</option></select></label>
+    <label class="line">Sounds <input id="sfx" type="range" min="0" max="1.5" step="0.05"><output id="sfxIs"></output></label>
     <label class="line">Name <input id="name" maxlength="24" placeholder="In the intro" spellcheck="false"></label>
     <div id="fx"></div>
     <h3>Start over</h3>
     <label class="line">Length <select id="want"><option value="15">About 15 s</option><option value="30">About 30 s</option><option value="45">About 45 s</option><option value="60">About 1 min</option><option value="90">About 1½ min</option></select></label>
     <button id="again" class="wide">Edit it for me again</button>
     <p class="note">Picks your best clips again and starts over. Undo brings your version back.</p>
+    <button id="forget" class="wide">Forget what I liked</button>
   </section>
   <section data-tab="text">
     <h3>Show</h3>
@@ -74,10 +76,14 @@
     <span class="msg" id="msg" role="status"></span><span class="grow"></span>
     <button class="save" id="save">Save video</button>
   </div>
+  <form class="tell" id="tell">
+    <button type="button" id="like" title="More like what you see now (L)" aria-label="I like this">👍</button><button type="button" id="dislike" title="Less of what you see now (K)" aria-label="I don't like this">👎</button>
+    <input id="tellText" maxlength="200" spellcheck="false" autocomplete="off" placeholder="Tell it what to improve: less shake, faster, other kills, bigger lyrics…" aria-label="Tell it what to improve"><button id="tellGo">Improve</button>
+  </form>
   <div id="track" aria-label="The reel"><canvas id="beats"></canvas><div id="shots"></div><div id="head"></div></div>
   <div class="songrow"><span>Song</span><div id="wave"><canvas id="waveC"></canvas><div id="part"><i id="pFrom" title="Drag: where the song starts"></i><i id="pTo" title="Drag: where the song ends"></i></div></div></div>
 </footer>
 <div class="over" id="over" hidden><div class="box" role="dialog" aria-live="polite"><b id="oText"></b><p class="note" id="oNote"></p><div class="bar" id="oBar"><i></i></div><div class="btns"><button id="oCredit" hidden>Copy song credit</button><button id="oShow" hidden>Show file</button><button id="oStop" class="warn" hidden>Stop and close</button><button id="oClose">Cancel</button></div></div></div>
-<script src="beat.js"></script><script src="plan.js"></script><script src="sound.js"></script><script src="text.js"></script><script src="fx.js"></script><script src="reel.js"></script>
+<script src="beat.js"></script><script src="plan.js"></script><script src="tell.js"></script><script src="sound.js"></script><script src="text.js"></script><script src="fx.js"></script><script src="reel.js"></script>
 </body>
 </html>

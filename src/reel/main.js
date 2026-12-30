@@ -63,7 +63,7 @@ module.exports = function setup(d) {
   // Where the enemies were, from the clips' match data (aim.js), one clip after the other in a thread of its own; the page hears of each.
   function aim(first) {
     if (aiming) return aiming.all; const jobs = [];
-    for (const c of known.values()) { const at = where(c.id); if (!at || !at.c.match || !c.kills.length) continue; const key = c.kills.join(); const old = aims.get(c.id); if (old && old.key === key) { tell('aim', { id: c.id, aim: old.aim }); continue; } jobs.push({ id: c.id, key, file: lib.dataOf(at.l, c.id), fromMs: Number(at.c.match.fromMs) || 0, kills: c.kills, w: c.w, h: c.h }); }
+    for (const c of known.values()) { const at = where(c.id); if (!at || !at.c.match || !c.kills.length) continue; const key = 'b' + c.kills.join(); const old = aims.get(c.id); if (old && old.key === key) { tell('aim', { id: c.id, aim: old.aim }); continue; } jobs.push({ id: c.id, key, file: lib.dataOf(at.l, c.id), fromMs: Number(at.c.match.fromMs) || 0, kills: c.kills, w: c.w, h: c.h }); }
     if (!jobs.length) { remind(); return Promise.resolve(); } const rank = new Map((Array.isArray(first) ? first : []).map((id, i) => [id, i])); jobs.sort((a, b) => (rank.has(a.id) ? rank.get(a.id) : 1e9) - (rank.has(b.id) ? rank.get(b.id) : 1e9) || (known.get(b.id).at || 0) - (known.get(a.id).at || 0));
     const w = new Worker(path.join(__dirname, 'aim.js'), { workerData: { mmcReel: true, jobs } }), t0 = Date.now(); let n = 0;
     const all = new Promise((res) => { w.on('message', (m) => { const j = jobs.find((x) => x.id === m.id); if (m.aim) n++; aims.set(m.id, { key: j.key, aim: m.aim }); tell('aim', m); }); w.on('error', (e) => log('reel match data: ' + e.message)); w.on('exit', () => { aiming = null; if (jobs.every((j) => aims.has(j.id))) remind(); log(`reel match data: ${n} of ${jobs.length} clips in ${Date.now() - t0} ms`); res(); }); });
@@ -107,7 +107,7 @@ module.exports = function setup(d) {
         listen = (e, what, v) => {
           if (!alive(w) || e.sender !== w.webContents) return; tick();
           if (what === 'ready') w.webContents.send('reel:export', { reel, song: { ...s.beat, lyrics: s.lyrics }, aims: where3, clean, songFile: path.join(songDir, s.file), files, to: part, width: W, height: H, fps: 60, ways: process.env.MMC_KC_WAYS ? process.env.MMC_KC_WAYS.split(',') : undefined });
-          else if (what === 'progress') { const hold = !!inMatch(); w.webContents.send('reel:hold', hold); tell('progress', { p: v, hold }); }
+          else if (what === 'note') log('reel export: ' + String(v).slice(0, 300)); else if (what === 'progress') { const hold = !!inMatch(); w.webContents.send('reel:hold', hold); tell('progress', { p: v, hold }); }
           else { clearTimeout(timer); if (what === 'done') resolve(v); else reject(Object.assign(new Error(v.text), { plain: v.plain })); }
         };
         ipcMain.on('reel:export', listen); tick();
@@ -123,7 +123,7 @@ module.exports = function setup(d) {
       await lib.setSong('killclipper', n.id, { title: s.title, by: s.by, licence: s.licence, page: s.page, note: s.note });
       await lib.move('killclipper', n.id);              // Saved: the disk limit never deletes it
       made = n.id; changedClips();
-      log(`reel saved ${r.width}x${r.height} ${(r.durMs / 1000).toFixed(1)}s ${reel.shots.length} shots in ${(r.took / 1000).toFixed(1)}s by ${r.by}, sound ${r.sound} late=${r.late}${r.why.length ? ' (' + r.why.join('; ') + ')' : ''}`);
+      log(`reel saved ${r.width}x${r.height} ${(r.durMs / 1000).toFixed(1)}s ${reel.shots.length} shots in ${(r.took / 1000).toFixed(1)}s by ${r.by}, sound ${r.sound} late=${r.late}${r.made ? `, ${r.made} pictures made in between` : ''}${r.why.length ? ' (' + r.why.join('; ') + ')' : ''}`);
       return { ok: true, bytes: r.bytes, credit: credit(s) };
     } catch (e) {
       if (mine.cancelled) return { cancelled: true };
