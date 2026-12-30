@@ -15,11 +15,11 @@
   const FX = [
     ['scale', 'Bigger effects on better kills', 'Kills', true, 'Normal kills stay calm, multi-kills and your best kill get everything'], ['slow', 'Slow motion', 'Kills', true, ''], ['freeze', 'Freeze on the hit', 'Kills', true, 'Stops for a split second'],
     ['zoom', 'Zoom in', 'Kills', true, ''], ['shake', 'Shake', 'Kills', true, ''], ['flash', 'Flashes', 'Kills', true, ''], ['spot', 'Spotlight', 'Kills', true, 'Darkens everything but the fight on big kills'],
-    ['text', 'Kill text', 'Kills', true, 'DOUBLE KILL, INSTA, the enemy\'s name'], ['count', 'Kill counter', 'Kills', true, ''], ['hits', 'Hit sounds', 'Kills', true, 'A low thump on each kill, a soft tick on each hit'],
-    ['follow', 'Follow the fight', 'Camera', true, 'Aims at the enemy. Needs clips with match data'], ['push', 'Slow push-in', 'Camera', true, 'Creeps closer before a kill'], ['pulse', 'Pulse on the beat', 'Camera', true, ''], ['ramps', 'Speed ramps', 'Camera', true, 'Fast between kills'],
-    ['trans', 'Transitions', 'Look', true, ''], ['smooth', 'Smooth motion', 'Look', true, 'Motion blur, and softer slow motion in the saved video'], ['glow', 'Glow', 'Look', true, ''], ['bars', 'Black bars', 'Look', false, 'A wide cinema picture'], ['clean', 'Hide names, bars and chat', 'Look', true, 'Only for clips that saved a clean copy'],
-    ['intro', 'Intro with your name', 'Story', true, 'A short look at your best kill, then the title'], ['build', 'Build up to the drop', 'Story', true, 'A moment of black and quiet before your best kill'], ['replay', 'Replay the best kill', 'Story', true, 'Again, slower and closer'], ['end', 'Kill count at the end', 'Story', true, 'Holds the last kill, then writes 7 KILLS and your name'],
-    ['lyrics', 'Lyrics', 'Lyrics', true, 'Written from the song by itself'],
+    ['text', 'Kill text', 'Kills', true, 'DOUBLE KILL, INSTA, the enemy\'s name'], ['count', 'Kill counter', 'Kills', true, ''], ['vary', 'A different effect on each kill', 'Kills', true, 'Never the same effect or transition twice in a row. The drops get everything'], ['hits', 'Hit sounds', 'Kills', true, 'A low thump on each kill, a soft tick on each hit'],
+    ['follow', 'Follow the fight', 'Camera', true, 'Aims at the enemy. Needs clips with match data'], ['duel', 'Keep you and the enemy in the picture', 'Camera', true, 'The camera moves with the fight. Needs clips with match data'], ['rush', 'Rush through the running', 'Camera', true, 'Fast where nothing happens, slower on each hit. Needs clips with match data'], ['push', 'Slow push-in', 'Camera', true, 'Creeps closer before a kill'], ['pulse', 'Pulse on the beat', 'Camera', true, ''], ['ramps', 'Speed ramps', 'Camera', true, 'Fast between kills'],
+    ['trans', 'Transitions', 'Look', true, ''], ['smooth', 'Smooth motion', 'Look', true, 'Motion blur, and softer slow motion in the saved video'], ['glow', 'Glow', 'Look', true, ''], ['lookAuto', 'Picture colours change by themselves', 'Look', false, 'Other colours for each shot'], ['bars', 'Black bars', 'Look', false, 'A wide cinema picture'], ['clean', 'Hide names, bars and chat', 'Look', true, 'Only for clips that saved a clean copy'],
+    ['intro', 'Intro with your name', 'Story', true, 'A short look at your best kill, then the title'], ['song', 'Follow the song', 'Story', true, 'Calm parts build up, loud parts hit harder, strong kills on every drop'], ['build', 'Build up to the drop', 'Story', true, 'A moment of black and quiet before your best kill'], ['replay', 'Replay the best kill', 'Story', true, 'Again, slower and closer'], ['end', 'Kill count at the end', 'Story', true, 'Holds the last kill, then writes 7 KILLS and your name'],
+    ['lyrics', 'Lyrics', 'Lyrics', true, 'Written from the song by itself'], ['inkAuto', 'Colours change by themselves', 'Ink', true, 'Another colour with each line. Picking a colour below switches it off'],
     ['layer', 'Lyrics behind the players', 'Layers', true, 'Players, trees and buildings pass in front of the words'], ['layerKill', 'Kill text behind the players', 'Layers', false, ''], ['frame', 'Clip on a blurred copy', 'Layers', false, 'The clip a little smaller, over itself'],
     ['backAuto', 'Automatic', 'Back', true, 'Changes with the song'], ['backBoth', 'Readable line in front too', 'Back', false, 'The big words behind, a small line in front'], ['backEcho', 'Stacked copies', 'Back', false, 'The line again above and below, fading out'], ['backWall', 'Wall of words', 'Back', false, 'The line all over the ground'],
     ['backDeep', '3D letters', 'Back', false, ''], ['backShade', 'Shadow on the ground', 'Back', false, ''], ['backTilt', 'Lie on the ground', 'Back', false, 'Leans away from you'],
@@ -36,18 +36,21 @@
   function backed(reel, name) { const s = BACKS.find((x) => x[0] === name); if (s) { for (const [k] of FX) if (isBack(k)) reel.fx[k] = s[2].includes(k); reel.fx.layer = true; const b = reel.back || {}; reel.back = cleanBack({ ...b, size: 1, ...s[3], fill: s[1] }); } return reel; }
   // Automatic: each part of the song gets a look that fits how loud it is there, never the same one twice in a row. The line on the drop is cut out of the dark, the next one big and word by word.
   const MOODS = [['Simple', 'On the ground', 'Outline', 'Two layers'], ['3D', 'Stacked', 'On the ground', 'Two layers', 'Outline'], ['Neon', 'Wall', '3D', 'Stacked']];
-  function autoLooks(lines, seed, drop, loudAt) {
+  const TINTS = ['Gold', 'Ice', 'Fire', 'Pink', 'Violet'];        // (not Lime: hard to read on grass)
+  // One of the list for each of n things, never the same twice in a row
+  function mixed(list, n, rnd) { const out = []; let was = null; for (let i = 0; i < n; i++) { const bag = list.filter((x) => x !== was); out.push(was = bag[Math.floor(rnd() * bag.length)]); } return out; }
+  function autoLooks(lines, seed, drop, loudAt, vary) {
     const rnd = random(seed ^ 0x51ab), loud = lines.map((l) => loudAt(l.t)), lo = Math.min(...loud), span = Math.max(...loud) - lo, hit = drop < 0 ? -1 : lines.findIndex((l) => l.to > drop + 300); let was = '', mood = -1, hold = 0;
     lines.forEach((l, i) => {
       const m = span < 0.08 ? 1 : Math.min(2, Math.floor((loud[i] - lo) / span * 3)); if (hit >= 0 && (i === hit || i === hit + 1)) { was = l.look = i === hit ? 'Cut out' : 'Neon'; l.word = i > hit; hold = 0; return; }
-      if (hold > 0 && m === mood) { hold--; l.look = was; return; } const bag = MOODS[m].filter((n) => n !== was); was = l.look = bag[Math.floor(rnd() * bag.length)]; mood = m; hold = m === 2 ? 0 : 1; l.word = m === 2 && rnd() < 0.3;
+      if (hold > 0 && m === mood) { hold--; l.look = was; return; } const bag = MOODS[m].filter((n) => n !== was); was = l.look = bag[Math.floor(rnd() * bag.length)]; mood = m; hold = m === 2 || vary ? 0 : 1; l.word = m === 2 && rnd() < 0.3;
     });
     return lines;
   }
   // The reel as it is during a line: with the look the line got, at the size, height and strength you chose
   function during(reel, line) { if (!reel.fx.backAuto || !reel.fx.layer || !line || !line.look) return reel; const b = cleanBack(reel.back), r = backed({ ...reel, fx: { ...reel.fx }, back: b }, line.look); r.back = cleanBack({ ...r.back, size: r.back.size * b.size }); if (line.word && reel.lyric === 'karaoke') r.lyric = 'word'; return r; }
   // What a ready-made style leaves as it is: the lyrics and how they are layered
-  const kept = (fx) => Object.fromEntries(Object.entries(fx).filter(([k]) => k === 'lyrics' || k === 'layer' || isBack(k)));
+  const kept = (fx) => Object.fromEntries(Object.entries(fx).filter(([k]) => k === 'lyrics' || k === 'inkAuto' || k === 'layer' || isBack(k)));
   // Ready-made styles: what differs from what is on at first
   const STYLES = [
     ['balanced', 'Balanced', {}, { look: 'punchy', power: 1 }], ['hype', 'Hype', {}, { look: 'neon', power: 1.45 }],
@@ -76,7 +79,7 @@
   const heavy = (song, i) => ((i - song.strong) % 4 + 4) % 4 === 0;
 
   // One moment as a shot that starts `pos` beats after a heavy beat. pace: 'fast' | 'mid' | 'calm' | 'big' | 'end'; aim: aims of its clip
-  function shotOf(m, beat, pos, pace, aim) {
+  function shotOf(m, beat, pos, pace, aim, rush) {
     const k = m.kills, first = k[0], last = k[k.length - 1], roomy = pace === 'big' || pace === 'end' || pace === true;
     let lead = 4 - (pos % 4); if (lead < 2) lead += 4;
     if (pace === 'fast') { lead = pos % 2 ? 1 : 2; if (lead * beat < 480) lead += 2; }
@@ -86,21 +89,23 @@
     let tail = roomy ? 4 : 2; if (tail * beat < 700) tail += 2; if (pace === 'fast' && k.length === 1) tail = beat < 420 ? 2 : 1;
     while (tail > 1 && m.durMs - last < tail * beat * 0.4) tail--;
     // no running around: it starts where the fight starts, if the match data tells
-    let before = lead * beat * 1.35; const f = aim && aim.fight && aim.fight[first]; if (f != null) before = Math.min(before, Math.max(lead * beat * 0.75, first - f + 350));
+    let before = lead * beat * 1.35; const f = aim && aim.fight && aim.fight[first]; if (f != null) { before = Math.min(before, Math.max(lead * beat * 0.75, first - f + 350)); if (rush) before = Math.max(before, Math.min(first - f + 1600, lead * beat * 3.2)); }        // (rushed through: a bit of the way there, and the whole fight)
     return { clip: m.clip, title: m.title, durMs: m.durMs, kills: k.slice(), lead, gaps, tail, from: Math.max(0, first - before), to: Math.min(m.durMs, last + tail * beat * 0.8), trans: 'cut', big: 1, score: num(m.score, 0), method: m.method || '', streak: m.streak || 0, names: k.map((_k, i) => (m.names || [])[i] || ''), ...(m.says ? { says: m.says.slice() } : {}), none: !!m.none, role: '' };
   }
   const beatsOf = (s) => s.lead + s.gaps.reduce((a, b) => a + b, 0) + s.tail;
   const length = (reel) => reel.shots.reduce((a, s) => a + beatsOf(s), 0);
 
   // Mostly straight cuts on the beat; a transition into the bigger moments and where the song changes.
-  function mix(shots, seed) {
-    const rnd = random(seed), names = TRANS.map((t) => t[0]).filter((t) => t !== 'cut'); let bag = [], was = '', since = 0;
+  function mix(shots, seed, vary) {
+    const rnd = random(seed), names = TRANS.map((t) => t[0]).filter((t) => t !== 'cut'); let bag = [], was = '', was2 = '', since = 0;
     shots.forEach((s, i) => {
       const next = shots[i + 1]; s.trans = 'cut'; since++; if (!next) return;
-      if (!(s.role === 'intro' || next.role === 'replay' || next.big > s.big || since > 4 || rnd() < 0.12)) return;
-      if (!bag.length) bag = names.map((n) => [rnd(), n]).sort((a, b) => a[0] - b[0]).map((x) => x[1]); let k = bag.findIndex((n) => n !== was); if (k < 0) k = 0; [was] = bag.splice(k, 1); s.trans = was; since = 0;
+      if (!(s.role === 'intro' || next.role === 'replay' || next.big > s.big || since > 4 || rnd() < 0.12 || (vary && (was2 === 'cut' || rnd() < 0.12)))) { was2 = 'cut'; return; }
+      if (!bag.length) bag = names.map((n) => [rnd(), n]).sort((a, b) => a[0] - b[0]).map((x) => x[1]); let k = bag.findIndex((n) => n !== was); if (k < 0) k = 0; [was] = bag.splice(k, 1); s.trans = was2 = was; since = 0;
     });
   }
+  // The intro and the replay came in between: still no two alike in a row
+  function apart(shots, seed) { const rnd = random(seed ^ 0x77), names = TRANS.map((t) => t[0]); for (let i = 1; i < shots.length - 1; i++) if (shots[i].trans === shots[i - 1].trans) { const free = names.filter((n) => n !== 'cut' && n !== shots[i - 1].trans && n !== shots[i + 1].trans); shots[i].trans = free[Math.floor(rnd() * free.length)]; } }
   // How loud the song is around beat i, 0..1 of its loudest part
   function loudness(song) { const e = song.energy, out = e.map((_v, i) => { let s = 0, n = 0; for (let k = Math.max(0, i - 2); k < Math.min(e.length, i + 6); k++) { s += e[k]; n++; } return s / (n || 1); }), m = Math.max(...out, 1e-9); return out.map((v) => v / m); }
   // Where the song gets loud: a heavy beat with much more after it than before. -> beat numbers, the best first
@@ -110,6 +115,8 @@
     for (let i = (song.strong % 4) + 4; i <= n - 12; i += 4) { const up = avg(i, i + 8) - avg(i - 8, i), snap = avg(i, i + 2) - avg(i - 2, i); if (up > 0.1) out.push([up + 0.3 * snap + 0.35 * avg(i, i + 16), i]); }
     return out.sort((a, b) => b[0] - a[0]).map((x) => x[1]);
   }
+  // The few that count: well apart from each other
+  function bigDrops(song) { const out = []; for (const d of dropsOf(song)) if (out.length < 3 && out.every((v) => Math.abs(v - d) >= 12)) out.push(d); return out; }
   // The part of the song with the most in it, from a heavy beat on.
   function startOf(song, n) {
     const last = song.beats.length - n; let best = song.strong % 4, top = -1;
@@ -136,16 +143,29 @@
       return e > 0.7 && (i - hero) % 3 !== 0 ? 'fast' : e < 0.5 ? 'calm' : 'mid';
     };
     // The shots one after the other; at = how many beats in the best kill is
-    const lay = (d) => { const shots = []; let pos = 0, at = 0; list.forEach((m, i) => { const s = shotOf(m, beat, pos, paceAt(i, d, pos, at), aims[m.clip]); if (i === hero) at = pos + s.lead; shots.push(s); pos += beatsOf(s); if (i === hero && fx.replay) pos += 4; }); return { shots, at, n: pos }; };
+    const lay = (d) => { const shots = []; let pos = 0, at = 0; list.forEach((m, i) => { const s = shotOf(m, beat, pos, paceAt(i, d, pos, at), aims[m.clip], fx.rush); if (i === hero) at = pos + s.lead; shots.push(s); pos += beatsOf(s); if (i === hero && fx.replay) pos += 4; }); return { shots, at, n: pos }; };
     let best = null;
     for (let turn = 0; turn < 60 && !best && list.length; turn++) {
       for (const d of drops) { const x = lay(d); if ((x.at % 4 + 4) % 4 === 0 && d - x.at - head >= 0 && d - x.at + x.n <= song.beats.length + 4) { best = { ...x, d }; break; } }
       if (best || opt.keep || hero < 1 || !drops.length) break;
       const [m] = list.splice(0, 1); hero--; list.splice(Math.min(list.length, hero + 1), 0, m);        // the song gets loud early: fewer kills before it
     }
-    const x = best || { ...lay(-1), d: -1 }, shots = x.shots; rank(shots); mix(shots, opt.seed);
+    let x = best || { ...lay(-1), d: -1 };
+    // Where else the song gets loud: a strong kill there too. The best kill stays where it is.
+    if (fx.song && x.d >= 0) {
+      const at = (y) => { const l = []; let pos = 0; y.shots.forEach((s, i) => { l.push(pos + s.lead); pos += beatsOf(s) + (i === hero && fx.replay ? 4 : 0); }); return l; }, used = new Set([0, hero, list.length - 1]); let n = 0, moved = false;
+      for (const d of bigDrops(song).filter((v) => Math.abs(v - x.d) > 8)) {
+        const goal = d - x.d + x.at, near = () => { const l = at(x); let b = -1; l.forEach((v, i) => { if (!used.has(i) && (b < 0 || Math.abs(v - goal) < Math.abs(l[b] - goal))) b = i; }); return b; }; let i = near(); if (i < 0 || n >= 2) break;
+        if (!opt.keep && !moved) { let j = i; list.forEach((m, k) => { if (!used.has(k) && k < hero === i < hero && m.score > list[j].score) j = k; }); if (j !== i) { [list[i], list[j]] = [list[j], list[i]]; const y = lay(x.d); if (y.at === x.at && y.n === x.n) { x = { ...y, d: x.d }; i = near(); } else [list[i], list[j]] = [list[j], list[i]]; } }
+        const by = goal - at(x)[i], s = x.shots[i - 1], t = x.shots[i]; if (!by) { used.add(i); n++; continue; } if (Math.abs(by) > 5) continue;
+        // its cut and its kill move together, the cut after it stays
+        const lead = t.lead + by, tail = t.tail - by, front = s.tail + by; if (tail < 1 || tail > MAX_TAIL || (front < 1 && lead < 1) || front > MAX_TAIL) continue;
+        if (front >= 1) { if (by > 0) s.to = Math.min(s.durMs, s.to + by * beat * 0.8); s.tail = front; } else t.lead = lead; if (by < 0) t.to = Math.min(t.durMs, t.to - by * beat * 0.8); t.tail = tail; used.add(i); n++; moved = true;
+      }
+    }
+    const shots = x.shots; rank(shots); mix(shots, opt.seed, fx.vary);
     const reel = { v: 2, seed: opt.seed >>> 0, shots, start: 0, end: song.beats.length, drop: x.d, hand: false, late: Math.round(clamp(num(opt.late, 0), -1500, 1500)), text: cleanText(opt.text), back: cleanBack(opt.back), fx: { ...fx, intro: false, replay: false, end: false }, power: num(opt.power, 1), want: opt.want || 30, look: pick(LOOKS, opt.look), shape: pick(SHAPES, opt.shape), lyric: pick(LYRICS, opt.lyric), name: String(opt.name || '') };
-    reel.start = best ? x.d - x.at : startOf(song, length(reel)); setStory(reel, fx); return reel;
+    reel.start = best ? x.d - x.at : startOf(song, length(reel)); setStory(reel, fx); if (fx.vary) apart(reel.shots, opt.seed); return reel;
   }
   // How big the effects of each shot are: full for the best, medium for the better third, small for the rest.
   function rank(shots) {
@@ -216,8 +236,15 @@
     // the best kill is on the drop: just before it, black and quiet
     let drop = -1; const beat = beatMs(song); if (reel.fx.build && reel.drop >= 0) { const x = out.find((q) => !q.shot.role && q.i > 0 && q.kills[0].beat + reel.start === reel.drop); if (x) { drop = x.kills[0].t; x.drop = true; out[x.i - 1].over = 0; } }
     const total = out.length ? out[out.length - 1].t1 : 0, strong = [], ticks = []; for (let k = 0; k < pos; k++) ticks.push(c.at(k)); for (let k = 0; k < pos; k++) if (heavy(song, reel.start + k % c.n)) strong.push(c.at(k));
-    const loud = loudness(song), all = []; for (const x of out) if (!x.shot.role && !x.shot.none) for (const q of x.kills) all.push(q.t);
-    return { shots: out, total, beats: pos, from: c.from, loop: c.loop, repeats: out.length ? Math.max(0, Math.ceil(total / c.loop - 1e-6) - 1) : 0, at: c.at, beat, drop, strong, ticks, kills: all, lyrics: autoLooks(lyricsAt(song, c, total, num(reel.late, 0)), reel.seed, drop, (t) => { let k = 0; while (k + 1 < ticks.length && ticks[k + 1] <= t) k++; return loud[Math.min(loud.length - 1, reel.start + k % c.n)] || 0; }) };
+    const loud = loudness(song), all = [], here = (t) => { let a = 0, b = ticks.length; while (a < b) { const m = (a + b) >> 1; if (ticks[m] <= t) a = m + 1; else b = m; } return Math.max(0, a - 1); }, level = (k) => loud[Math.min(loud.length - 1, reel.start + k % c.n)] || 0;
+    // how loud each beat of the reel is, 0 (its calmest) .. 1
+    const lv = ticks.map((_t, k) => level(k)), lo = Math.min(...lv), hi = Math.max(...lv); for (let k = 0; k < lv.length; k++) lv[k] = hi - lo < 0.08 ? 0.5 : (lv[k] - lo) / (hi - lo);
+    // kills on a drop of the song get everything; before them it builds up
+    const peaks = []; if (reel.fx.song) { const ds = bigDrops(song); for (const x of out) if (!x.shot.role && !x.shot.none && x.i > 0) { const q = x.kills[0], b = q.beat + reel.start; if ((x.drop || (ds.includes(b) && b !== reel.drop)) && (!peaks.length || q.t - peaks[peaks.length - 1] > 8 * beat)) { peaks.push(q.t); x.peak = true; if (reel.fx.scale) x.big = 2; } } }
+    { const rnd = random(reel.seed ^ 0x2f1), looks = mixed(['punchy', 'film', 'warm', 'cold', 'neon'], out.length, rnd); let was = ''; for (const x of out) { x.look = looks[x.i]; if (reel.fx.rush && x.aim && x.aim.hits && x.aim.hits.length) x.warp = warps(x); for (const q of x.kills) { const full = x.big === 2 || x.shot.role === 'replay', bag = Object.keys(TREATS).filter((n) => n !== was && n !== 'all'), pick1 = bag[Math.floor(rnd() * bag.length)]; q.how = reel.fx.vary && x.shot.role !== 'intro' ? (was = full ? 'all' : pick1) : 'all'; } } }
+ for (const x of out) if (!x.shot.role && !x.shot.none) for (const q of x.kills) all.push(q.t);
+    const lines = autoLooks(lyricsAt(song, c, total, num(reel.late, 0)), reel.seed, drop, (t) => level(here(t)), reel.fx.vary), when = lines.length ? lines.map((l) => l.t) : out.map((x) => x.t0), tints = mixed(TINTS, when.length, random(reel.seed ^ 0x9c3)).map((name, i) => ({ t: when[i], name }));
+    return { tints, peaks, level: (t) => { const k = here(t), a = lv[k] || 0, b = lv[Math.min(lv.length - 1, k + 1)] || a, d = (ticks[k + 1] || total) - ticks[k]; return a + (b - a) * clamp((t - ticks[k]) / (d || 1), 0, 1); }, shots: out, total, beats: pos, from: c.from, loop: c.loop, repeats: out.length ? Math.max(0, Math.ceil(total / c.loop - 1e-6) - 1) : 0, at: c.at, beat, drop, strong, ticks, kills: all, lyrics: lines };
   }
   // ---- lyrics: [{ t, to, text, at }] in the reel's time, again when the song's part plays again ----
   function lyricsAt(song, c, total, late = 0) {
@@ -237,6 +264,18 @@
     return out.sort((a, b) => a.t - b.t);
   }
   const FREEZE_AT = 50, freezeOf = (x) => [55, 95, 170][x.big], POW = [0.45, 0.85, 1.25];
+  // What each kind of effect does more or less of: zoom, shake, flash, colour split, freeze, roll (the picture tips over), dark (spotlight)
+  const TREATS = { all: { zoom: 1, shake: 1, flash: 1, split: 1, freeze: 1, roll: 0, dark: 0 }, punch: { zoom: 1.7, shake: 0.4, flash: 0, split: 0, freeze: 0, roll: 0, dark: 0 }, freeze: { zoom: 0.7, shake: 0, flash: 1.3, split: 0, freeze: 1.9, roll: 0, dark: 0 }, shake: { zoom: 0.5, shake: 1.9, flash: 0, split: 1, freeze: 0.5, roll: 0, dark: 0 }, roll: { zoom: 1.2, shake: 0.2, flash: 0, split: 0, freeze: 0.6, roll: 1, dark: 0 }, split: { zoom: 0.8, shake: 0.6, flash: 0.5, split: 3, freeze: 0.8, roll: 0, dark: 0 }, dark: { zoom: 1.1, shake: 0.2, flash: 0, split: 0, freeze: 0.8, roll: 0, dark: 1 } };
+  const how = (q) => TREATS[q && q.how] || TREATS.all;
+  // Rushing: between two fixed moments of a shot, time goes to where something happens. A table for each such part: how much of the time has gone by at each 25 ms of the clip.
+  const RUSH = 4.5, GRAIN = 25;
+  function warps(x) {
+    const s = x.shot, at = [s.from, ...x.kills.map((q) => q.src), s.to], when = [x.t0, ...x.kills.map((q) => q.t), x.t1], hits = [...x.aim.hits, ...x.kills.map((q) => q.src)]; if (!x.aim.hits.some((h) => h > s.from && h < s.to)) return null;
+    return at.slice(1).map((b, i) => { const a = at[i], n = Math.max(1, Math.ceil((b - a) / GRAIN)), l = [0], close = []; for (let k = 0; k < n; k++) { const p = a + (b - a) * (k + 0.5) / n; let near = 0; for (const h of hits) { const d = p - h; near = Math.max(near, 1 - ease((d < 0 ? -d - 120 : d - 200) / 260)); } close.push(near); }
+      // as fast as RUSH, but never so that the hits crawl: at least half speed
+      const mean = close.reduce((p, v) => p + v, 0) / n, avg = (b - a) / Math.max(1, when[i + 1] - when[i]), low = mean > 0.98 ? 1 : clamp((0.55 / Math.max(0.05, avg) - mean) / (1 - mean), 1 / RUSH, 1); for (const v of close) l.push(l[l.length - 1] + low + (1 - low) * v); return l; });
+  }
+  function warped(l, u) { if (u <= 0) return 0; if (u >= 1) return 1; const n = l.length - 1, w = u * l[n]; let a = 0, b = n; while (b - a > 1) { const m = (a + b) >> 1; if (l[m] <= w) a = m; else b = m; } return (a + (w - l[a]) / (l[a + 1] - l[a])) / n; }
   // The moment of the clip that shot x shows at T: ramps are smooth curves between the cut and each kill.
   function srcAt(x, T, fx) {
     const role = x.shot.role, edge = role ? 1 : fx.ramps ? 1.7 : 1, soft = fx.slow ? [0.8, 0.5, 0.3][x.big] : fx.ramps ? 0.7 : 1, kill = role === 'replay' ? 0.8 : soft, K = [{ t: x.t0, src: x.shot.from, m: edge }, ...x.kills.map((k) => ({ ...k, m: kill, kill: true })), { t: x.t1, src: x.shot.to, m: edge }];
@@ -245,8 +284,8 @@
     else if (T >= last.t) v = last.src + (T - last.t) * Math.min(3, edge * (last.src - K[K.length - 2].src) / (last.t - K[K.length - 2].t));
     else {
       let i = 0; while (T > K[i + 1].t) i++; const a = K[i], b = K[i + 1]; let t = T;
-      if (fx.freeze && a.kill && role !== 'replay') { const f = Math.min(freezeOf(x), (b.t - a.t - FREEZE_AT) * 0.4), s = a.t + FREEZE_AT; if (f > 0 && T > s) t = T < s + f ? s : s + (T - s - f) * (b.t - s) / (b.t - s - f); }        // stands still, then catches up
-      const u = (t - a.t) / (b.t - a.t), u2 = u * u, u3 = u2 * u; v = a.src + (b.src - a.src) * ((u3 - 2 * u2 + u) * a.m + (3 * u2 - 2 * u3) + (u3 - u2) * b.m);
+      if (fx.freeze && a.kill && role !== 'replay') { const f = Math.min(freezeOf(x) * how(a).freeze, (b.t - a.t - FREEZE_AT) * 0.4), s = a.t + FREEZE_AT; if (f > 0 && T > s) t = T < s + f ? s : s + (T - s - f) * (b.t - s) / (b.t - s - f); }        // stands still, then catches up
+      const u = (t - a.t) / (b.t - a.t), u2 = u * u, u3 = u2 * u; const h = (u3 - 2 * u2 + u) * a.m + (3 * u2 - 2 * u3) + (u3 - u2) * b.m; v = a.src + (b.src - a.src) * (fx.rush && x.warp && !role ? warped(x.warp[i], h) : h);
     }
     return clamp(v, 0, x.shot.durMs);
   }
@@ -262,15 +301,26 @@
   const ease = (u) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
   // ms since the last of these moments
   function since(list, T) { let a = 0, b = list.length; while (a < b) { const m = (a + b) >> 1; if (list[m] <= T + 5) a = m + 1; else b = m; } return a ? Math.max(0, T - list[a - 1]) : Infinity; }
+  // How strong the effects are at T: with the song
+  const strength = (L, reel, T) => clamp(num(reel.power, 1), 0.4, 1.6) * (reel.fx.song ? 0.7 + 0.45 * L.level(T) : 1);
+  // 0..1 in the eight beats before a kill that is on a drop
+  function rising(L, reel, T) { if (!reel.fx.song) return 0; const t = L.peaks.find((p) => p > T); return t ? clamp(1 - (t - T) / (8 * L.beat), 0, 1) : 0; }
   function camera(L, reel, x, T) {
-    const fx = reel.fx, k = clamp(num(reel.power, 1), 0.4, 1.6) * POW[x.big], replay = x.shot.role === 'replay'; let hit = null, next = null; for (const q of x.kills) { if (q.t <= T) hit = q; else if (!next) next = q; }
+    const fx = reel.fx, k = strength(L, reel, T) * POW[x.big], replay = x.shot.role === 'replay'; let hit = null, next = null; for (const q of x.kills) { if (q.t <= T) hit = q; else if (!next) next = q; }
     let z = replay ? 1.45 : 1, pull = replay ? 0.85 : 0;
     if (next) { const from = hit ? hit.t : x.t0, u = ease((T - from) / (next.t - from)); if (fx.push) z += 0.2 * k * u; pull = Math.max(pull, 0.75 * u); }
-    if (hit) { const d = T - hit.t, keep = hit.k ? 1 : ease(d / 60 + 0.35); if (fx.zoom) z += (0.34 * k * Math.exp(-d / 260) + 0.16 * k * Math.exp(-d / 1100)) * keep; if (fx.push) z += 0.2 * k * Math.exp(-d / 700); pull = Math.max(pull, next ? 0.5 + 0.5 * Math.exp(-d / 500) : 1 - 0.35 * ease((d - 900) / 1200)); }
+    if (hit) { const d = T - hit.t, keep = hit.k ? 1 : ease(d / 60 + 0.35); if (fx.zoom) z += (0.34 * k * Math.exp(-d / 260) + 0.16 * k * Math.exp(-d / 1100)) * keep * how(hit).zoom; if (fx.push) z += 0.2 * k * Math.exp(-d / 700); pull = Math.max(pull, next ? 0.5 + 0.5 * Math.exp(-d / 500) : 1 - 0.35 * ease((d - 900) / 1200)); }
     if (fx.pulse) z += 0.022 * clamp(num(reel.power, 1), 0.4, 1.6) * Math.exp(-since(L.strong, T) / 130);
+    // before a drop: closer and closer, with a push on every beat
+    const up = rising(L, reel, T); if (up) z += (0.16 * up * up + 0.035 * up * Math.exp(-since(L.ticks, T) / 110)) * clamp(num(reel.power, 1), 0.4, 1.6);
     // after a kill it stays there for a moment, then goes on to the next enemy
-    const src = srcAt(x, T, fx), a = hit && foeAt(x, hit, src), b = next && foeAt(x, next, src); let foe = b || a; if (a && b) { const u = ease((T - hit.t - 250) / Math.max(200, (next.t - hit.t) * 0.6)); foe = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]; }
-    if (foe) foe = [clamp(foe[0], 0, 1), clamp(foe[1], 0, 1)]; let cx = 0.5, cy = 0.5; if (fx.follow && foe) { cx += (foe[0] - 0.5) * pull; cy += (foe[1] - 0.5) * pull; }
+    const whereAt = (t) => { const src = srcAt(x, t, fx), a = hit && foeAt(x, hit, src), b = next && foeAt(x, next, src); let foe = b || a; if (a && b) { const u = ease((T - hit.t - 250) / Math.max(200, (next.t - hit.t) * 0.6)); foe = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]; } return foe; };
+    let foe = whereAt(T); if (foe) foe = [clamp(foe[0], 0, 1), clamp(foe[1], 0, 1)]; let cx = 0.5, cy = 0.5; if (fx.follow && foe) { cx += (foe[0] - 0.5) * pull; cy += (foe[1] - 0.5) * pull; }
+    // You are in the middle of the recording. The picture is as wide as the two of you need, its middle between you, nearer to the enemy at the kill.
+    if (fx.duel && foe) {
+      const l = [T - 200, T - 100, T, T + 100, T + 200].map((t) => whereAt(clamp(t, x.t0, x.t1))).filter(Boolean), f = [0, 1].map((n) => clamp(l.reduce((s, q) => s + clamp(q[n], 0, 1), 0) / l.length, 0.04, 0.96) - 0.5), far = Math.max(Math.abs(f[0]), Math.abs(f[1])), d = hit ? T - hit.t : 1e9, on = next ? 1 : 1 - ease((d - 800) / 1200), lean = replay ? 0.8 : 0.5 + 0.25 * Math.exp(-d / 420), wide = clamp(1 / (far + 0.36), 1.06, 1.7);
+      z = Math.min(1 + (wide - 1) * on + (z - 1) * 0.65, Math.max(1.04, 1 / (2 * lean * far + 0.16))); cx = 0.5 + f[0] * lean * on; cy = 0.5 + f[1] * lean * on;
+    }
     return { x: cx, y: cy, z, foe: foe || null };
   }
   const shotAt = (L, T) => { let i = 0; while (i < L.shots.length - 1 && T >= L.shots[i].t1) i++; return i; };
@@ -279,7 +329,7 @@
   //   and camA, camB (camera()), blur [x, y, zoom] (how much the camera moves), dark (spotlight 0..1), dim (behind the title), words (what text.js writes)
   function look(L, reel, T) {
     const n = L.shots.length; if (!n) return null;
-    const i = shotAt(L, T), fx = reel.fx, k0 = clamp(num(reel.power, 1), 0.4, 1.6); let a = i, b = -1, p = 0;
+    const i = shotAt(L, T), fx = reel.fx, k0 = strength(L, reel, T); let a = i, b = -1, p = 0;
     if (i > 0 && T < L.shots[i - 1].t1 + L.shots[i - 1].over) { a = i - 1; b = i; } else if (i < n - 1 && T >= L.shots[i].t1 - L.shots[i].over && L.shots[i].over) b = i + 1;
     const A = L.shots[a], B = b < 0 ? null : L.shots[b]; if (B) p = clamp((T - A.t1 + A.over) / (2 * A.over), 0, 1);
     const go = A.aim && A.aim.go && A.aim.go[A.kills[A.kills.length - 1].src];        // a whip goes the way you were moving
@@ -287,16 +337,18 @@
     o.camA = camera(L, reel, A, T); o.camB = B ? camera(L, reel, B, T) : o.camA; o.zoom = o.camA.z;
     const S = L.shots[i], k = k0 * POW[S.big]; let hit = null, next = null; for (const q of S.kills) { if (q.t <= T) hit = q; else if (!next) next = q; }
     if (hit) {
-      const d = T - hit.t;
-      if (fx.shake && S.shot.role !== 'replay') { const s = 0.02 * k * Math.exp(-d / 150), w = d / 1000; o.x = s * Math.sin(w * 95 + o.seed); o.y = s * Math.sin(w * 117 + o.seed * 2 + 1); o.turn = s * 0.9 * Math.sin(w * 81 + 2); if (S.big) o.split = 0.007 * k * Math.exp(-d / 120); }
-      if (fx.flash && S.big) { const z = S.kills[S.kills.indexOf(hit) - 1]; if (!z || hit.t - z.t > 350) o.flash = Math.min(0.75, 0.45 * k) * Math.exp(-d / 70); }     // never a flicker
+      const d = T - hit.t, H = how(hit), loud = S.big || (fx.vary && !S.shot.role);
+      if (fx.shake && S.shot.role !== 'replay') { const s = 0.02 * k * H.shake * Math.exp(-d / 150), w = d / 1000; o.x = s * Math.sin(w * 95 + o.seed); o.y = s * Math.sin(w * 117 + o.seed * 2 + 1); o.turn = s * 0.9 * Math.sin(w * 81 + 2); if (loud) o.split = 0.007 * k * H.split * Math.exp(-d / (H.split > 1 ? 220 : 120)); if (H.roll) o.turn += 0.075 * k * H.roll * Math.sin(d / 95) * Math.exp(-d / 210) * ((reel.seed + hit.beat) % 2 ? 1 : -1); }
+      if (fx.flash && loud && H.flash) { const z = S.kills[S.kills.indexOf(hit) - 1]; if (!z || hit.t - z.t > 350) o.flash = Math.min(0.75, 0.45 * k * H.flash) * Math.exp(-d / 70); }     // never a flicker
     }
     if (fx.spot && S.big === 2) { const up = next ? ease(1 - (next.t - T) / 700) : 0, down = hit ? 1 - ease((T - hit.t - 500) / 700) : 0; o.dark = 0.62 * Math.max(up, down); }
-    const c0 = camera(L, reel, A, T - 8), v = fx.smooth && T > 30 ? 1 : 0; o.blur = [(o.camA.x - c0.x) * v, (o.camA.y - c0.y) * v, clamp(o.camA.z / c0.z - 1, -0.04, 0.04) * v];
+    if (fx.spot && hit && how(hit).dark) o.dark = Math.max(o.dark, 0.62 * (1 - ease((T - hit.t - 450) / 600)) * ease((T - hit.t) / 60 + 0.3));
+    { const up = rising(L, reel, T); if (up && fx.shake) { const s = 0.0035 * up * up * k0, w = T / 1000; o.x += s * Math.sin(w * 71); o.y += s * Math.sin(w * 83 + 1); } }
+    const c0 = camera(L, reel, A, T - 8), v = fx.smooth && T > 30 ? 1 : 0; o.blur = [(o.camA.x - c0.x) * v, (o.camA.y - c0.y) * v, clamp(o.camA.z / c0.z - 1, -0.04, 0.04) * v]; if (v && A.warp && fx.rush) o.blur[2] += clamp(((srcAt(A, T + 8, fx) - srcAt(A, T - 8, fx)) / 16 - 2) * 0.008, 0, 0.03);
     o.fade = Math.min(1, T / 150, Math.max(0, (L.total - T) / (fx.end ? 900 : 500)));
     if (L.drop >= 0) { const x = L.shots.find((q) => q.drop); if (x && T >= x.t0 - Math.min(320, L.beat * 0.5) && T < x.t0) o.fade = 0; }
     // where the words behind the players are moved to: x, y (parts of the picture), z (size)
-    const now = L.lyrics.find((x) => x.t <= T && x.to > T); o.as = during(reel, now); const by = o.as.fx;
+    const now = L.lyrics.find((x) => x.t <= T && x.to > T); o.as = during(reel, now); if (fx.lookAuto && reel.look !== 'none') o.as = { ...o.as, look: S.look }; const by = o.as.fx;
     o.back = { x: by.backDrift ? 0.03 * Math.sin(T / 1500) : 0, y: by.backDrift ? 0.012 * Math.sin(T / 1100 + 1) : 0, z: by.backBeat ? 1 + 0.07 * Math.exp(-since(L.ticks, T) / 140) : 1 };
     o.words = words(L, o.as, T, S); for (const w of o.words) if (w.dim) o.dim = Math.max(o.dim, w.dim);
     return o;
@@ -334,7 +386,8 @@
     if (fx.text && !titled && !ending && role !== 'intro') { let q = null; for (const y of S.kills) if (y.t <= T) q = y; if (q && T - q.t < 1300) { const w = role || S.shot.none ? null : killText(S, q.k, reel); if (w) { const nx = S.kills[S.kills.indexOf(q) + 1]; out.push({ kind: 'kill', ...w, low: fx.lyrics && fx.layer && L.lyrics.length > 0 ? (fx.backBoth ? 2 : 1) : 0, big: S.big, age: T - q.t, left: Math.min(q.t + 1300, S.t1, nx ? nx.t : 1e12) - T }); } } }
     if (fx.count && !ending && !titled && role !== 'intro') { let n = 0, was = -1e9; for (const t of L.kills) if (t <= T) { n++; was = t; } if (n) out.push({ kind: 'count', text: String(n), sub: n === 1 && /^kills$/i.test(sayOf(reel, 'count')) ? sayOf(reel, 'count').slice(0, -1) : fill(sayOf(reel, 'count'), { name: reel.name || '' }), age: T - was, left: 1e9 }); }
     if (fx.lyrics && !ending && !titled) { const l = L.lyrics.find((x) => x.t <= T && x.to > T); if (l) { let now = 0; while (now + 1 < l.at.length && l.at[now + 1] <= T) now++; out.push({ kind: 'lyric', style: reel.lyric, text: l.text, now, wordAge: T - l.at[now], age: T - l.t, left: l.to - T }); } }
-    const t = reel.text || {}, st = { ink: { ...BASE_INK, ...t.ink }, font: t.font || 'heavy', size: t.size || 1 }; for (const w of out) { w.st = st; if (w.kind === 'lyric' && fx.layer) w.back = { ...cleanBack(reel.back), echo: fx.backEcho, wall: fx.backWall, deep: fx.backDeep, shade: fx.backShade }; }
+    const t = reel.text || {}, st = { ink: { ...BASE_INK, ...t.ink }, font: t.font || 'heavy', size: t.size || 1 }; const tint = (at) => { if (!fx.inkAuto || !L.tints.length) return st; let x = L.tints[0]; for (const y of L.tints) if (y.t <= at) x = y; const s = SETS.find((y) => y[0] === x.name), ink = { ...st.ink, edge: s[3] }; for (const k of BRIGHT) ink[k] = s[1]; return { ...st, ink }; };
+    for (const w of out) { w.st = tint(w.kind === 'kill' || w.kind === 'end' ? T - w.age : T); if (w.kind === 'lyric' && fx.layer) w.back = { ...cleanBack(reel.back), echo: fx.backEcho, wall: fx.backWall, deep: fx.backDeep, shade: fx.backShade }; }
     return out.filter((w) => w.text || w.sub);
   }
 
@@ -354,6 +407,6 @@
     if (!shots.some((s) => s.role === 'intro')) fx.intro = false; if (!shots.some((s) => s.role === 'replay')) fx.replay = false;
     return { v: 2, seed: whole(r.seed, 0, 4294967295, 1), shots, start, end: whole(r.end, Math.min(nb, start + 4), nb, nb), drop: whole(r.drop, -1, nb, -1), hand: r.hand === true, late: Math.round(clamp(num(r.late, 0), -1500, 1500)), text: cleanText(r.text), back: cleanBack(r.back), fx, power: clamp(num(r.power, 1), 0.4, 1.6), want: whole(r.want, 10, 120, 30), look: pick(LOOKS, old ? 'none' : r.look), shape: pick(SHAPES, r.shape), lyric: pick(LYRICS, r.lyric), name: String(r.name || '').replace(/[\u0000-\u001f]/g, '').slice(0, 24) };
   }
-  const api = { FILLS, BACKS, backed, during, isBack, cleanBack, kept, TEXTS, INKS, SETS, FONTS, inkSet, sayOf, killText, cleanText, TRANS, FX, LOOKS, SHAPES, LYRICS, STYLES, fxOf, styled, setStory, rank, own, best, dropsOf, loudness, reword, cleanLyrics, whenAt, foeAt, camera, freezeOf, NO_SONG, SHOWS_LATE, MAX_SHOTS, momentsOf, shotOf, make, shuffle, refit, mix, moveKill, trim, beatMs, heavy, beatsOf, length, clock, layout, srcAt, shotAt, look, clean, clamp };
+  const api = { TREATS, TINTS, rising, FILLS, BACKS, backed, during, isBack, cleanBack, kept, TEXTS, INKS, SETS, FONTS, inkSet, sayOf, killText, cleanText, TRANS, FX, LOOKS, SHAPES, LYRICS, STYLES, fxOf, styled, setStory, rank, own, best, dropsOf, loudness, reword, cleanLyrics, whenAt, foeAt, camera, freezeOf, NO_SONG, SHOWS_LATE, MAX_SHOTS, momentsOf, shotOf, make, shuffle, refit, mix, moveKill, trim, beatMs, heavy, beatsOf, length, clock, layout, srcAt, shotAt, look, clean, clamp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ReelPlan = api;
 })(typeof window !== 'undefined' ? window : globalThis);

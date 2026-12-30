@@ -66,7 +66,7 @@ const myName = () => { const n = {}; for (const c of clips) { const a = aims[c.i
 function toggle(c) {
   change(() => {
     if (reel.shots.some((s) => s.clip === c.id)) { reel.shots = reel.shots.filter((s) => s.clip !== c.id); sel = -1; return; }
-    let pos = P.length(reel) % 4; for (const m of P.momentsOf(c, true).sort((a, b) => b.score - a.score).slice(0, 4)) { if (reel.shots.length >= P.MAX_SHOTS) { say(`A reel has at most ${P.MAX_SHOTS} shots.`, true); break; } const s = P.shotOf(m, P.beatMs(beat()), pos, 'mid', aims[c.id]); reel.shots.push(s); pos = (pos + P.beatsOf(s)) % 4; }
+    let pos = P.length(reel) % 4; for (const m of P.momentsOf(c, true).sort((a, b) => b.score - a.score).slice(0, 4)) { if (reel.shots.length >= P.MAX_SHOTS) { say(`A reel has at most ${P.MAX_SHOTS} shots.`, true); break; } const s = P.shotOf(m, P.beatMs(beat()), pos, 'mid', aims[c.id], reel.fx.rush); reel.shots.push(s); pos = (pos + P.beatsOf(s)) % 4; }
   });
 }
 
@@ -173,7 +173,7 @@ function paintShot() {
 // Every switch, in its group. Intro, replay and ending are shots, so they come and go with their switch.
 {
   let group = ''; const put = (to, [k, name, , , note]) => { const l = el('label'), i = el('input'), t = el('span', '', name); i.type = 'checkbox'; i.dataset.fx = k; i.onchange = () => { stop(); change(() => { P.setStory(reel, { ...reel.fx, [k]: i.checked, ...(P.isBack(k) ? { backAuto: false, ...(i.checked ? { layer: true } : {}) } : {}) }); sel = Math.min(sel, reel.shots.length - 1); }); }; if (note) t.append(el('small', '', note)); l.append(i, t); to.append(l); };
-  for (const f of P.FX) { if (f[2] === 'Lyrics' || f[0] === 'layer') { put($('lyFx'), f); continue; } if (f[0] === 'backAuto') continue; if (P.isBack(f[0])) { put($('backFx'), f); continue; } if (f[2] !== group) { group = f[2]; $('fx').append(el('h3', '', group)); } put($('fx'), f); }
+  for (const f of P.FX) { if (f[2] === 'Lyrics' || f[0] === 'layer') { put($('lyFx'), f); continue; } if (f[0] === 'backAuto') continue; if (f[2] === 'Ink') { put($('inkFx'), f); continue; } if (P.isBack(f[0])) { put($('backFx'), f); continue; } if (f[2] !== group) { group = f[2]; $('fx').append(el('h3', '', group)); } put($('fx'), f); }
   for (const [id, list] of [['look', P.LOOKS], ['shape', P.SHAPES], ['lyric', P.LYRICS]]) { for (const [k, n] of list) { const x = el('option', '', n); x.value = k; $(id).append(x); } $(id).onchange = (e) => { change(() => { reel[id] = e.target.value; }); if (id === 'shape') { fit(); still(); } }; }
   for (const [k, name] of P.STYLES) { const b = btn(name, () => { stop(); change(() => { P.styled(reel, k); sel = Math.min(sel, reel.shots.length - 1); }); say(name + ' is on. Every switch below can still be changed.'); }); b.dataset.style = k; $('styles').append(b); }
   for (const k of ['end', 'intro', 'text', 'count', 'replay']) put($('textFx'), [k, P.FX.find((f) => f[0] === k)[1]]);
@@ -191,8 +191,8 @@ function showText(kind) { stop(); const has = (t) => { const k = P.look(L, reel,
 const textOf = () => (reel.text = reel.text || P.cleanText(null)), setText = (fn, kind) => { change(() => { fn(textOf()); reel.text = P.cleanText(reel.text); }); showText(kind); };
 {
   for (const [k, name, d, kind] of P.TEXTS) { const l = el('label'), i = el('input'), b = btn('↺', (e) => { e.preventDefault(); setText((t) => { delete t.say[k]; }, kind); }, '', 'Back to: ' + d); i.dataset.say = k; i.maxLength = 60; i.spellcheck = false; i.onchange = () => setText((t) => { t.say[k] = i.value.trim(); }, kind); i.onkeydown = (e) => { if (e.key === 'Enter') i.blur(); }; l.append(el('span', '', name), i, b); $('says').append(l); }
-  for (const [k, name, , kind] of P.INKS) { const l = el('label'), i = el('input'); i.type = 'color'; i.dataset.ink = k; i.onchange = () => setText((t) => { t.ink[k] = i.value; }, kind); l.append(i, el('span', '', name)); $('inks').append(l); }
-  for (const [name, bright, , edge] of P.SETS) { const b = btn(name, () => setText(() => { reel.text = P.inkSet(reel.text, name); }, 'end')); b.style.color = bright; b.style.background = edge; b.dataset.set = name; $('sets').append(b); }
+  for (const [k, name, , kind] of P.INKS) { const l = el('label'), i = el('input'); i.type = 'color'; i.dataset.ink = k; i.onchange = () => setText((t) => { t.ink[k] = i.value; reel.fx.inkAuto = false; }, kind); l.append(i, el('span', '', name)); $('inks').append(l); }
+  for (const [name, bright, , edge] of P.SETS) { const b = btn(name, () => setText(() => { reel.text = P.inkSet(reel.text, name); reel.fx.inkAuto = false; }, 'end')); b.style.color = bright; b.style.background = edge; b.dataset.set = name; $('sets').append(b); }
   for (const [k, n] of P.FONTS) { const x = el('option', '', n); x.value = k; $('font').append(x); } $('font').onchange = (e) => setText((t) => { t.font = e.target.value; }, 'end');
   $('size').oninput = (e) => { $('sizeIs').textContent = Math.round(e.target.value * 100) + '%'; }; $('size').onchange = (e) => setText((t) => { t.size = Number(e.target.value); }, 'end'); $('textBack').onclick = () => setText(() => { reel.text = P.cleanText(null); }, 'end');
 }

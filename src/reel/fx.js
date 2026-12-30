@@ -53,9 +53,9 @@ vec3 a(vec2 q){return textureLod(S,q,0.).rgb;}
 float unlike(vec3 c,vec3 y){float l=dot(c,vec3(.3,.59,.11))+.02,g=dot(y,vec3(.3,.59,.11))+.02;return length(c/l-y/g)*.42+abs(log(l/g))*.3;}
 float off(vec3 c){return min(unlike(c,ground),unlike(c,ground2));}
 // The middle of a tree has the very colour of the grass: it is a tree if the darker leaves come next on most sides. Seen from the grass, a tree's black edge comes first.
-float bare(vec2 q,vec3 c){float n=1.-smoothstep(.032*loose,.047*loose,off(c));if(n<=0.||loose>1.)return n;
-  int leaf=0,done=0,sum=0;for(int i=0;i<112;i++){int k=1<<(i&7);float a=float(i&7)*.7854+.2,d=(float(i>>3)+1.)*.012/max(r.w,.3),e=off(textureLod(S,q+vec2(cos(a)*res.y/res.x,sin(a))*d,0.).rgb);if((done&k)==0&&e>.04){done|=k;if(e<.075)sum++;}}
-  return sum>4?0.:n;}
+float bare(vec2 q,vec3 c){float n=1.-smoothstep(.028*loose,.038*loose,off(c));if(n<=0.||loose>1.)return n;
+  int done=0,sum=0;for(int i=0;i<112;i++){int k=1<<(i&7);float a=float(i&7)*.7854+.2,d=(float(i>>3)+1.)*.012/max(r.w,.3),e;vec2 w=vec2(cos(a)*res.y/res.x,sin(a));if((done&k)!=0)continue;e=off(textureLod(S,q+w*d,0.).rgb);if(e>.034){done|=k;if(e<.075&&off(textureLod(S,q+w*(d+.004/max(r.w,.3)),0.).rgb)<.075)sum++;}}
+  return n*(1.-smoothstep(3.,6.,float(sum)));}
 // What is written behind: moved and sized (back: x, y, size; w: it shakes with the ground), leaning back (lie: how much, around which height). Nothing at the edges.
 vec4 written(vec2 q){vec2 p=mix(v,q,back.w)-.5;if(lie.x>0.){float d=max(.25,1.+lie.x*(p.y-lie.y));p=vec2(p.x/d,lie.y+(p.y-lie.y)*lie.z/d);}p=p*back.z+back.xy;vec2 e=smoothstep(.5,.485,abs(p));return textureLod(V,p+.5,0.)*e.x*e.y;}
 vec3 graded(vec3 c){
@@ -86,6 +86,8 @@ void main(){
   const LOOK = { none: 0, punchy: 1, film: 2, warm: 3, cold: 4, neon: 5, grey: 6 };
   // how different two colours are, as the program below tells bare ground (like())
   const far = (a, b) => { const l = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 + 0.02, x = l(a), y = l(b); return Math.hypot(...a.map((v, i) => v / x - b[i] / y)) * 0.42 + Math.abs(Math.log(x / y)) * 0.3; };
+  // The one colour that is there most, near a rough one: not mixed with the grid lines or the leaves of the trees
+  function pure(d, rough) { const n = new Map(); let top = null; for (let k = 0; k < d.length; k += 4) { const c = [d[k] / 255, d[k + 1] / 255, d[k + 2] / 255]; if (far(c, rough) > 0.06) continue; const key = (d[k] >> 1) << 16 | (d[k + 1] >> 1) << 8 | d[k + 2] >> 1; let x = n.get(key); if (!x) n.set(key, x = [0, 0, 0, 0]); x[0]++; for (let j = 0; j < 3; j++) x[j + 1] += c[j]; if (!top || x[0] > top[0]) top = x; } return top && top[0] > 8 ? [top[1] / top[0], top[2] / top[0], top[3] / top[0]] : rough; }
   class ReelFx {
     constructor(canvas, wait) {
       const gl = this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' }); if (!gl) throw new Error('no WebGL');
@@ -112,7 +114,7 @@ void main(){
       const g = this.small; g.drawImage(img, 0, 0, 48, 27); const d = g.getImageData(0, 0, 48, 27).data, n = new Map(); let top = null;
       for (let k = 0; k < d.length; k += 4) { const key = (d[k] >> 4) << 8 | (d[k + 1] >> 4) << 4 | d[k + 2] >> 4; let c = n.get(key); if (!c) n.set(key, c = [0, 0, 0, 0]); c[0]++; c[1] += d[k]; c[2] += d[k + 1]; c[3] += d[k + 2]; if (!top || c[0] > top[0]) top = c; }
       // Where two lands meet (grass and snow, a river) there are two grounds: another colour on a quarter of the picture
-      const rgb = (c) => [c[1] / c[0] / 255, c[2] / c[0] / 255, c[3] / c[0] / 255], one = rgb(top), rest = [...n.values()].filter((c) => far(rgb(c), one) > 0.15); let two = null; for (const c of rest) if (!two || c[0] > two[0]) two = c;
+      const rgb = (c) => [c[1] / c[0] / 255, c[2] / c[0] / 255, c[3] / c[0] / 255], rough = rgb(top), one = pure(d, rough), rest = [...n.values()].filter((c) => far(rgb(c), one) > 0.15); let two = null; for (const c of rest) if (!two || c[0] > two[0]) two = c;
       if (two) { const t = rgb(two); let sum = 0; for (const c of rest) if (far(rgb(c), t) < 0.1) sum += c[0]; two = sum > 48 * 27 / 4 ? t : null; } let near = 0, all = 0; for (let k = 0; k < d.length; k += 4) { const u = far([d[k] / 255, d[k + 1] / 255, d[k + 2] / 255], one); if (u < 0.06) all++; if (u < 0.02) near++; }
       this.ground[i] = [one, two || one, near > all * 0.45 ? 1 : 2.4];        // (the last: how far a colour may be off. Lights and weather on the ground: further)
     }
