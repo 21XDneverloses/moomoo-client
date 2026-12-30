@@ -23,6 +23,15 @@
     <label class="line">Style <select id="lyric"></select></label>
     <label class="line">Timing <input id="late" type="range" min="-1500" max="1500" step="50"><output id="lateIs"></output></label>
     <div id="lyFx"></div>
+    <div id="back">
+      <h3>Behind the players</h3>
+      <div id="backs" class="picks"></div>
+      <label class="line">Letters <select id="fill"></select></label>
+      <label class="line">Size <input id="backSize" type="range" min="0.5" max="1.8" step="0.05"><output></output></label>
+      <label class="line">Height <input id="backY" type="range" min="-0.25" max="0.4" step="0.01"><output></output></label>
+      <label class="line">Strength <input id="backAlpha" type="range" min="0.2" max="1" step="0.05"><output></output></label>
+      <div id="backFx"></div>
+    </div>
     <div id="lines"></div>
   </section>
   <section data-tab="clips"><p class="note" id="clipNote"></p><div id="clips"></div></section>
@@ -40,6 +49,8 @@
     <p class="note">Picks your best clips again and starts over. Undo brings your version back.</p>
   </section>
   <section data-tab="text">
+    <h3>Show</h3>
+    <div id="textFx"></div>
     <h3>What it says</h3>
     <div id="says"></div>
     <p class="note">{kills}, {name}, {enemy}, {method} and {streak} are filled in by themselves. An empty box shows nothing. To change one kill only, click its shot on the timeline.</p>

@@ -46,11 +46,14 @@ vec3 scene(vec2 q){
 }
 void main(){o=vec4(scene(v),1);}`;
   // S: the picture so far, r and s: where it is in its clip
-  const POST = HEAD + 'uniform sampler2D S,U,V;uniform vec2 shake,spotA,spotB,s;uniform vec4 r;uniform vec3 ground,blur;uniform int look;uniform float seed,turn,split,flash,fade,dark,dim,glow,bars;uniform bool behind,front;\n' + PLACE + `float h2(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7))+seed)*43758.5453);}
+  const POST = HEAD + 'uniform sampler2D S,U,V;uniform vec2 shake,spotA,spotB,s;uniform vec4 r;uniform vec3 ground,ground2,blur;uniform vec4 back;uniform vec3 lie;uniform float cut;uniform int look;uniform float seed,turn,split,flash,fade,dark,dim,glow,bars;uniform bool behind,front;\n' + PLACE + `float h2(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7))+seed)*43758.5453);}
 vec2 rot(vec2 q,float r){float c=cos(r),s=sin(r),w=res.x/res.y;q=(q-.5)*vec2(w,1.);q=mat2(c,-s,s,c)*q;return q/vec2(w,1.)+.5;}
 vec3 a(vec2 q){return textureLod(S,q,0.).rgb;}
 // 1 on bare ground: words behind the players show only there. Told by the colour, light or shade counts little.
-float bare(vec3 c){float l=dot(c,vec3(.3,.59,.11))+.02,g=dot(ground,vec3(.3,.59,.11))+.02;return 1.-smoothstep(.075,.15,length(c/l-ground/g)*.42+abs(log(l/g))*.3);}
+float like(vec3 c,vec3 y){float l=dot(c,vec3(.3,.59,.11))+.02,g=dot(y,vec3(.3,.59,.11))+.02;return 1.-smoothstep(.075,.15,length(c/l-y/g)*.42+abs(log(l/g))*.3);}
+float bare(vec3 c){return max(like(c,ground),like(c,ground2));}
+// What is written behind: moved and sized (back: x, y, size; w: it shakes with the ground), leaning back (lie: how much, around which height). Nothing at the edges.
+vec4 written(vec2 q){vec2 p=mix(v,q,back.w)-.5;if(lie.x>0.){float d=max(.25,1.+lie.x*(p.y-lie.y));p=vec2(p.x/d,lie.y+(p.y-lie.y)*lie.z/d);}p=p*back.z+back.xy;vec2 e=smoothstep(.5,.485,abs(p));return textureLod(V,p+.5,0.)*e.x*e.y;}
 vec3 graded(vec3 c){
   float l=dot(c,vec3(.3,.59,.11));
   if(look==1){c=mix(vec3(l),c,1.22);c=mix(c,c*c*(3.-2.*c),.55);}
@@ -66,7 +69,7 @@ void main(){
   if(length(m)>.0012){c=vec3(0);float j=h2(v*res)-.5;for(int i=0;i<8;i++)c+=a(q+m*((float(i)+j)/8.-.5));c/=8.;}
   if(split>.0004){vec2 d=(v-.5)*split*2.+vec2(split,0);c.r=a(q+d).r;c.b=a(q-d).b;}
   if(behind||dark>0.){vec2 cover,box;vec3 w=place(s,r,q,cover,box);bool on=w.z>.5;
-    if(behind){vec4 t=textureLod(V,v,0.);if(t.a>0.)c=mix(c,t.rgb/max(t.a,.001),t.a*(on?bare(g):0.));}
+    if(behind){vec4 t=written(q);float n=on?bare(g):0.;if(cut>0.)c*=1.-cut*n*(1.-t.a);else if(t.a>0.)c=mix(c,t.rgb/max(t.a,.001),t.a*n);}
     if(dark>0.){vec2 z=vec2(s.x/s.y,1.);float d=min(length((w.xy-spotA)*z),length((w.xy-spotB)*z));c*=1.-dark*(on?smoothstep(.1,.36,d):1.);}}
   if(glow>0.){vec3 h=vec3(0);for(int i=0;i<12;i++){float e=float(i)*2.4,d=.035*sqrt((float(i)+.5)/12.);vec3 x=textureLod(S,q+vec2(cos(e),sin(e)*res.x/res.y)*d,4.).rgb;h+=x*smoothstep(.62,.95,max(x.r,max(x.g,x.b)));}c+=h/12.*glow*(1.-c*.6);}
   c=graded(c);
@@ -77,6 +80,8 @@ void main(){
   o=vec4(c*fade,1);
 }`;
   const LOOK = { none: 0, punchy: 1, film: 2, warm: 3, cold: 4, neon: 5, grey: 6 };
+  // how different two colours are, as the program below tells bare ground (like())
+  const far = (a, b) => { const l = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 + 0.02, x = l(a), y = l(b); return Math.hypot(...a.map((v, i) => v / x - b[i] / y)) * 0.42 + Math.abs(Math.log(x / y)) * 0.3; };
   class ReelFx {
     constructor(canvas, wait) {
       const gl = this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' }); if (!gl) throw new Error('no WebGL');
@@ -102,7 +107,9 @@ void main(){
     look(i, img) {
       const g = this.small; g.drawImage(img, 0, 0, 48, 27); const d = g.getImageData(0, 0, 48, 27).data, n = new Map(); let top = null;
       for (let k = 0; k < d.length; k += 4) { const key = (d[k] >> 4) << 8 | (d[k + 1] >> 4) << 4 | d[k + 2] >> 4; let c = n.get(key); if (!c) n.set(key, c = [0, 0, 0, 0]); c[0]++; c[1] += d[k]; c[2] += d[k + 1]; c[3] += d[k + 2]; if (!top || c[0] > top[0]) top = c; }
-      this.ground[i] = [top[1] / top[0] / 255, top[2] / top[0] / 255, top[3] / top[0] / 255];
+      // Where two lands meet (grass and snow, a river) there are two grounds: another colour on a quarter of the picture
+      const rgb = (c) => [c[1] / c[0] / 255, c[2] / c[0] / 255, c[3] / c[0] / 255], one = rgb(top), rest = [...n.values()].filter((c) => far(rgb(c), one) > 0.15); let two = null; for (const c of rest) if (!two || c[0] > two[0]) two = c;
+      if (two) { const t = rgb(two); let sum = 0; for (const c of rest) if (far(rgb(c), t) < 0.1) sum += c[0]; two = sum > 48 * 27 / 4 ? t : null; } this.ground[i] = [one, two || one];
     }
     forget(i) { this.seen[i] = 0; this.ground[i] = null; }
     // what is written: list = ReelPlan.look().words. -> is there any
@@ -121,14 +128,18 @@ void main(){
     }
     // k: ReelPlan.look()  reel: its look and layers  mix: how much of the next picture (slot 2) is in the first
     draw(k, reel, mix = 0) {
-      const { gl, canvas: c, steps } = this, fx = reel.fx, words = k.words || [], back = words.filter((w) => ReelText.BEHIND(w, fx)), front = words.filter((w) => !ReelText.BEHIND(w, fx)), want = k.b < 0 ? 0 : KIND[k.kind] || 0, mixer = want && (this.waits && this.prepare(), this.trans(want)), kind = mixer ? want : 0, two = want > 0 && k.p > 0.5, inset = fx.frame ? 0.14 : 0;
+      const { gl, canvas: c, steps } = this, fx = reel.fx, words = k.words || [], back = words.filter((w) => ReelText.BEHIND(w, reel)), front = words.filter((w) => !ReelText.BEHIND(w, reel) || (w.kind === 'lyric' && fx.backBoth)), want = k.b < 0 ? 0 : KIND[k.kind] || 0, mixer = want && (this.waits && this.prepare(), this.trans(want)), kind = mixer ? want : 0, two = want > 0 && k.p > 0.5, inset = fx.frame ? 0.14 : 0;
       const known = this.ground[two ? 1 : 0] || this.ground[0], behind = back.length && known && this.write(1, back, true), over = this.write(0, front, false), rects = [this.rect(k.camA, this.size[0]), this.rect(k.camB, this.size[1])], cur = two ? 1 : 0;
       if (this.deep) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.deep); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 0); this.deep = null; }
       for (const i of kind ? [0, 1] : [cur]) this.pass(this.clip, steps[i], { T: this.tex[i], N: this.tex[2] }, (u) => { gl.uniform2f(u.s, ...this.size[i]); gl.uniform4f(u.r, ...rects[i]); gl.uniform1f(u.mixN, i ? 0 : mix); gl.uniform1f(u.inset, inset); });
       if (kind) this.pass(mixer, steps[2], { T: steps[0].t, N: steps[1].t }, (u) => { gl.uniform2f(u.dir, ...k.dir); gl.uniform1f(u.p, k.p); gl.uniform1f(u.seed, k.seed); });
       const S = steps[kind ? 2 : cur].t; { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, fx.glow ? 5 : 0); if (fx.glow) { gl.generateMipmap(gl.TEXTURE_2D); this.deep = S; } }
       this.pass(this.post, null, { S, U: this.tex[3], V: this.tex[4] }, (u) => {
-        gl.uniform1i(u.behind, behind ? 1 : 0); gl.uniform1i(u.front, over ? 1 : 0); gl.uniform3f(u.ground, ...(known || [0, 0, 0])); gl.uniform2f(u.s, ...this.size[cur]); gl.uniform4f(u.r, ...rects[cur]); gl.uniform1f(u.inset, inset); gl.uniform2f(u.shake, k.x, k.y); gl.uniform3f(u.blur, ...(want ? [0, 0, 0] : k.blur));
+        gl.uniform1i(u.behind, behind ? 1 : 0); gl.uniform1i(u.front, over ? 1 : 0); gl.uniform3f(u.ground, ...(known ? known[0] : [0, 0, 0])); gl.uniform3f(u.ground2, ...(known ? known[1] : [0, 0, 0]));
+        const m = k.back || { x: 0, y: 0, z: 1 }, r = rects[cur], b = this.rect({ x: 0.5, y: 0.5, z: 1 }, this.size[cur]), pin = fx.backPin ? 0.6 : 0, tall = c.height > c.width, song = back.find((w) => w.kind === 'lyric'), mid = (tall ? 0.42 : 0.36) + (song && song.back ? song.back.y : 0) - 0.5;
+        gl.uniform4f(u.back, pin * (r[0] - 0.5) / b[2] - m.x, pin * (r[1] - 0.5) / b[3] - m.y + (1 - 1 / m.z) * mid, (1 + pin * (r[2] / b[2] - 1)) / m.z, pin ? 1 : 0); gl.uniform3f(u.lie, fx.backTilt ? 1.5 : 0, mid, 1.35);
+        gl.uniform1f(u.cut, behind && ReelText.CUT(reel) && song ? 0.62 * song.back.alpha * Math.max(0, Math.min(1, song.age / 250, song.left / 200)) : 0);
+        gl.uniform2f(u.s, ...this.size[cur]); gl.uniform4f(u.r, ...rects[cur]); gl.uniform1f(u.inset, inset); gl.uniform2f(u.shake, k.x, k.y); gl.uniform3f(u.blur, ...(want ? [0, 0, 0] : k.blur));
         gl.uniform2f(u.spotA, 0.5, 0.5); gl.uniform2f(u.spotB, ...((two ? k.camB : k.camA).foe || [0.5, 0.5])); gl.uniform1i(u.look, LOOK[reel.look] || 0); gl.uniform1f(u.glow, fx.glow ? 0.75 : 0); gl.uniform1f(u.bars, fx.bars && c.width > c.height * 1.2 ? Math.max(0, (1 - c.width / c.height / 2.39) / 2) : 0);
         for (const n of ['seed', 'turn', 'split', 'flash', 'fade', 'dark', 'dim']) gl.uniform1f(u[n], k[n]);
       });

@@ -61,7 +61,7 @@ function paintSongs() {
 
 // ---- the automatic edit ----
 const moments = () => clips.flatMap((c) => P.momentsOf(c, false));
-function auto(n) { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); return P.make(m, beat(), { seed: n || seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, late: reel && reel.late, text: reel && reel.text, name: reel ? reel.name : myName(), aims }); }
+function auto(n) { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); return P.make(m, beat(), { seed: n || seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, late: reel && reel.late, back: reel && reel.back, text: reel && reel.text, name: reel ? reel.name : myName(), aims }); }
 const myName = () => { const n = {}; for (const c of clips) { const a = aims[c.id]; if (a && a.name && a.name !== 'unknown') n[a.name] = (n[a.name] || 0) + 1; } return (Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [''])[0].slice(0, 24); };
 function toggle(c) {
   change(() => {
@@ -171,10 +171,16 @@ function paintShot() {
 }
 // Every switch, in its group. Intro, replay and ending are shots, so they come and go with their switch.
 {
-  let group = ''; const put = (to, [k, name, , , note]) => { const l = el('label'), i = el('input'), t = el('span', '', name); i.type = 'checkbox'; i.dataset.fx = k; i.onchange = () => { stop(); change(() => { P.setStory(reel, { ...reel.fx, [k]: i.checked }); sel = Math.min(sel, reel.shots.length - 1); }); }; if (note) t.append(el('small', '', note)); l.append(i, t); to.append(l); };
-  for (const f of P.FX) { if (f[2] === 'Lyrics' || f[0] === 'layer') { put($('lyFx'), f); continue; } if (f[2] !== group) { group = f[2]; $('fx').append(el('h3', '', group)); } put($('fx'), f); }
+  let group = ''; const put = (to, [k, name, , , note]) => { const l = el('label'), i = el('input'), t = el('span', '', name); i.type = 'checkbox'; i.dataset.fx = k; i.onchange = () => { stop(); change(() => { P.setStory(reel, { ...reel.fx, [k]: i.checked, ...(P.isBack(k) && i.checked ? { layer: true } : {}) }); sel = Math.min(sel, reel.shots.length - 1); }); }; if (note) t.append(el('small', '', note)); l.append(i, t); to.append(l); };
+  for (const f of P.FX) { if (f[2] === 'Lyrics' || f[0] === 'layer') { put($('lyFx'), f); continue; } if (P.isBack(f[0])) { put($('backFx'), f); continue; } if (f[2] !== group) { group = f[2]; $('fx').append(el('h3', '', group)); } put($('fx'), f); }
   for (const [id, list] of [['look', P.LOOKS], ['shape', P.SHAPES], ['lyric', P.LYRICS]]) { for (const [k, n] of list) { const x = el('option', '', n); x.value = k; $(id).append(x); } $(id).onchange = (e) => { change(() => { reel[id] = e.target.value; }); if (id === 'shape') { fit(); still(); } }; }
   for (const [k, name] of P.STYLES) { const b = btn(name, () => { stop(); change(() => { P.styled(reel, k); sel = Math.min(sel, reel.shots.length - 1); }); say(name + ' is on. Every switch below can still be changed.'); }); b.dataset.style = k; $('styles').append(b); }
+  for (const k of ['end', 'intro', 'text', 'count', 'replay']) put($('textFx'), [k, P.FX.find((f) => f[0] === k)[1]]);
+  // how the words behind the players look
+  for (const [k, n] of P.FILLS) { const x = el('option', '', n); x.value = k; $('fill').append(x); } const setBack = (fn) => { change(() => { fn(); reel.back = P.cleanBack(reel.back); reel.fx.layer = true; }); showText('lyric'); };
+  for (const [k] of P.BACKS) { const b = btn(k, () => setBack(() => P.backed(reel, k))); b.dataset.back = k; $('backs').append(b); }
+  $('fill').onchange = (e) => setBack(() => { reel.back = { ...reel.back, fill: e.target.value }; });
+  for (const [id, k] of [['backSize', 'size'], ['backY', 'y'], ['backAlpha', 'alpha']]) { $(id).oninput = (e) => { e.target.nextElementSibling.textContent = backText(k, Number(e.target.value)); }; $(id).onchange = (e) => setBack(() => { reel.back = { ...reel.back, [k]: Number(e.target.value) }; }); }
   $('name').onchange = (e) => change(() => { named = true; reel.name = e.target.value.trim(); }); $('name').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 }
 // ---- what is written, and its colours ----
@@ -187,6 +193,11 @@ const textOf = () => (reel.text = reel.text || P.cleanText(null)), setText = (fn
   for (const [name, bright, , edge] of P.SETS) { const b = btn(name, () => setText(() => { reel.text = P.inkSet(reel.text, name); }, 'end')); b.style.color = bright; b.style.background = edge; b.dataset.set = name; $('sets').append(b); }
   for (const [k, n] of P.FONTS) { const x = el('option', '', n); x.value = k; $('font').append(x); } $('font').onchange = (e) => setText((t) => { t.font = e.target.value; }, 'end');
   $('size').oninput = (e) => { $('sizeIs').textContent = Math.round(e.target.value * 100) + '%'; }; $('size').onchange = (e) => setText((t) => { t.size = Number(e.target.value); }, 'end'); $('textBack').onclick = () => setText(() => { reel.text = P.cleanText(null); }, 'end');
+}
+const backText = (k, v) => (k === 'y' ? (Math.abs(v) < 0.005 ? 'Normal' : Math.round(Math.abs(v) * 100) + '% ' + (v < 0 ? 'higher' : 'lower')) : Math.round(v * 100) + '%');
+function paintBack() {
+  const b = P.cleanBack(reel.back); $('fill').value = b.fill; for (const [id, k] of [['backSize', 'size'], ['backY', 'y'], ['backAlpha', 'alpha']]) { $(id).value = String(b[k]); $(id).nextElementSibling.textContent = backText(k, b[k]); }
+  document.querySelectorAll('[data-back]').forEach((x) => { const want = P.backed({ fx: { ...reel.fx }, back: b }, x.dataset.back); x.classList.toggle('on', P.FX.every(([k]) => want.fx[k] === reel.fx[k]) && JSON.stringify(want.back) === JSON.stringify(b)); });
 }
 function paintText() {
   const t = textOf(), now = JSON.stringify(t.ink); document.querySelectorAll('[data-say]').forEach((i) => { const k = i.dataset.say; if (document.activeElement !== i) i.value = P.sayOf(reel, k); i.nextSibling.disabled = !(k in t.say); }); document.querySelectorAll('[data-ink]').forEach((i) => { i.value = t.ink[i.dataset.ink] || P.INKS.find((x) => x[0] === i.dataset.ink)[2]; });
@@ -220,9 +231,9 @@ function paint() {
   document.querySelectorAll('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.v === tab); b.setAttribute('aria-selected', String(b.dataset.v === tab)); }); document.querySelectorAll('section').forEach((s) => s.classList.toggle('on', s.dataset.tab === tab));
   $('undo').disabled = !past.length; $('redo').disabled = !future.length; $('shuffle').disabled = reel.shots.length < 1; $('play').disabled = !reel.shots.length; $('save').disabled = !song || !reel.shots.length; $('save').title = !reel.shots.length ? 'Add a clip first' : !song ? 'Add a song first' : 'Make the video';
   document.querySelectorAll('[data-fx]').forEach((i) => { i.checked = reel.fx[i.dataset.fx]; }); $('power').value = String(reel.power); $('want').value = String(reel.want); $('late').value = String(reel.late || 0); $('lateIs').textContent = lateText(reel.late || 0); for (const id of ['look', 'shape', 'lyric']) $(id).value = reel[id]; if (document.activeElement !== $('name')) $('name').value = reel.name;
-  document.querySelectorAll('[data-style]').forEach((b) => { const s = P.STYLES.find((x) => x[0] === b.dataset.style), f = P.fxOf({ ...s[2], lyrics: reel.fx.lyrics }); b.classList.toggle('on', P.FX.every(([k]) => reel.fx[k] === f[k]) && reel.look === s[3].look && reel.power === s[3].power); });
+  document.querySelectorAll('[data-style]').forEach((b) => { const s = P.STYLES.find((x) => x[0] === b.dataset.style), f = P.fxOf({ ...s[2], ...P.kept(reel.fx) }); b.classList.toggle('on', P.FX.every(([k]) => reel.fx[k] === f[k]) && reel.look === s[3].look && reel.power === s[3].power); });
   $('load').hidden = !!reel.shots.length; if (!reel.shots.length) $('load').textContent = clips.length ? 'The reel is empty. Add clips on the right.' : noHint;
-  if (tab === 'song') paintSongs(); if (tab === 'lyrics') paintLyrics(); if (tab === 'clips') paintClips(); if (tab === 'text') paintText(); if (tab === 'shot') paintShot(); paintTrack(); paintWave();
+  if (tab === 'song') paintSongs(); if (tab === 'lyrics') { paintBack(); paintLyrics(); } if (tab === 'clips') paintClips(); if (tab === 'text') paintText(); if (tab === 'shot') paintShot(); paintTrack(); paintWave();
 }
 function fit() { const r = $('room'), v = $('view'); let c; const used = reel ? reel.shots.map((s) => clipOf(s.clip)).filter(Boolean) : []; c = used.sort((a, b) => b.w * b.h - a.w * a.h)[0] || { w: 16, h: 9 }; if (reel && reel.shape !== 'wide') c = reel.shape === 'tall' ? { w: 9, h: 16 } : { w: 1, h: 1 }; const k = Math.min((r.clientWidth - 24) / c.w, (r.clientHeight - 24) / c.h), w = Math.max(80, Math.round(c.w * k)), h = Math.max(45, Math.round(c.h * k)), q = Math.min(devicePixelRatio || 1, 1920 / w); v.style.cssText = `width:${w}px;height:${h}px;left:${(r.clientWidth - w) / 2}px;top:${(r.clientHeight - h) / 2}px`; v.width = Math.round(w * q); v.height = Math.round(h * q); }
 addEventListener('resize', () => { if (!ready) return; fit(); paint(); still(); });
