@@ -15,6 +15,10 @@ module.exports = function setup(d) {
   const root = path.join(app.getPath('userData'), 'reels'), file = path.join(root, 'reel.json'), songDir = path.join(root, 'songs');
   let win = null, job = null, made = null, songs = null, quitting = false, song = null, known = new Map(), checked = new Map(), writing = Promise.resolve();
   const aims = new Map(); let aiming = null;
+  // What was found out about each clip is kept, so only new clips are read when the window opens again.
+  const memo = path.join(root, 'clips.json'); let memoed = false;
+  function recall() { if (memoed) return; memoed = true; try { const m = JSON.parse(fs.readFileSync(memo, 'utf8')); if (m.v !== 1) return; for (const [k, x] of m.checked) checked.set(k, x); for (const [k, x] of m.aims) aims.set(k, x); } catch { /* the first time */ } }
+  function remind() { const ids = new Set(known.keys()), one = (k) => k.split(':')[0], m = { v: 1, checked: [...checked].filter(([k, x]) => !x.bad && ids.has(one(k))), aims: [...aims].filter(([k]) => ids.has(k)) }; fs.promises.mkdir(root, { recursive: true }).then(() => fs.promises.writeFile(memo, JSON.stringify(m))).catch((e) => log('reel clips.json: ' + e.message)); }
   const lyrics = createLyrics({ dir: path.join(app.getPath('userData'), 'speech'), log, fetch: (u, o) => require('electron').net.fetch(u, o), fork: (f) => require('electron').utilityProcess.fork(f, [], { serviceName: 'MooMoo Client lyrics' }), ...(d.lyrics || {}) });
   const alive = (w) => !!(w && !w.isDestroyed()), tell = (what, x) => { if (alive(win)) win.webContents.send('reel', what, x); };
   const songUrl = (f) => `${base}reel/song/${f}`;
@@ -41,15 +45,14 @@ module.exports = function setup(d) {
 
   // The clips that can be in a reel. What a file says about itself wins over the list; unreadable ones are left out.
   async function clips() {
-    const out = [], bad = [];
-    for (const l of LIBS) for (const c of lib.list()[l]) {
-      if (c.type === 'reel') continue;
-      const key = c.id + ':' + c.bytes; let x = checked.get(key);
-      if (!x) {
+    recall(); const out = [], bad = [], all = LIBS.flatMap((l) => lib.list()[l].filter((c) => c.type !== 'reel').map((c) => [l, c])); let next = 0;
+    const look = async () => { while (next < all.length) { const [l, c] = all[next++], key = c.id + ':' + c.bytes; let x = checked.get(key); if (x) continue;
         x = { durMs: c.durMs, w: c.w, h: c.h };
         if (c.type !== 'session' || !c.durMs || !c.w) try { const r = await read(lib.fileOf(l, c.id)), S = r.samples; if (S.length < 2) throw new Error('empty'); const ts = S.map((s) => s.ts); x = { durMs: Math.round((ts.reduce((a, b) => Math.max(a, b), 0) - ts[0]) / 1000), w: r.width, h: r.height }; } catch (e) { x = { bad: true }; log(`reel: "${c.id}" can't be read (${e.message})`); }
         checked.set(key, x);
-      }
+    } }; await Promise.all([look(), look(), look(), look()]);
+    for (const [l, c] of all) {
+      const x = checked.get(c.id + ':' + c.bytes);
       if (x.bad || !(x.durMs > 0)) { bad.push(c.title); continue; }
       const kills = c.events && c.events.length ? c.events.filter((e) => e.type === 'kill').map((e) => e.atMs + P.SHOWS_LATE) : c.type === 'kill' && !/\(edited\)$/.test(c.title) ? [c.atMs + P.SHOWS_LATE] : [];
       const ev = (c.events || []).filter((e) => e.type === 'kill'), pure = c.clean && Number.isFinite(c.clean.offMs) && fs.existsSync(lib.cleanOf(l, c.id));
@@ -61,9 +64,9 @@ module.exports = function setup(d) {
   function aim(first) {
     if (aiming) return aiming.all; const jobs = [];
     for (const c of known.values()) { const at = where(c.id); if (!at || !at.c.match || !c.kills.length) continue; const key = c.kills.join(); const old = aims.get(c.id); if (old && old.key === key) { tell('aim', { id: c.id, aim: old.aim }); continue; } jobs.push({ id: c.id, key, file: lib.dataOf(at.l, c.id), fromMs: Number(at.c.match.fromMs) || 0, kills: c.kills, w: c.w, h: c.h }); }
-    if (!jobs.length) return Promise.resolve(); const rank = new Map((Array.isArray(first) ? first : []).map((id, i) => [id, i])); jobs.sort((a, b) => (rank.has(a.id) ? rank.get(a.id) : 1e9) - (rank.has(b.id) ? rank.get(b.id) : 1e9) || (known.get(b.id).at || 0) - (known.get(a.id).at || 0));
+    if (!jobs.length) { remind(); return Promise.resolve(); } const rank = new Map((Array.isArray(first) ? first : []).map((id, i) => [id, i])); jobs.sort((a, b) => (rank.has(a.id) ? rank.get(a.id) : 1e9) - (rank.has(b.id) ? rank.get(b.id) : 1e9) || (known.get(b.id).at || 0) - (known.get(a.id).at || 0));
     const w = new Worker(path.join(__dirname, 'aim.js'), { workerData: { mmcReel: true, jobs } }), t0 = Date.now(); let n = 0;
-    const all = new Promise((res) => { w.on('message', (m) => { const j = jobs.find((x) => x.id === m.id); if (m.aim) n++; aims.set(m.id, { key: j.key, aim: m.aim }); tell('aim', m); }); w.on('error', (e) => log('reel match data: ' + e.message)); w.on('exit', () => { aiming = null; log(`reel match data: ${n} of ${jobs.length} clips in ${Date.now() - t0} ms`); res(); }); });
+    const all = new Promise((res) => { w.on('message', (m) => { const j = jobs.find((x) => x.id === m.id); if (m.aim) n++; aims.set(m.id, { key: j.key, aim: m.aim }); tell('aim', m); }); w.on('error', (e) => log('reel match data: ' + e.message)); w.on('exit', () => { aiming = null; if (jobs.every((j) => aims.has(j.id))) remind(); log(`reel match data: ${n} of ${jobs.length} clips in ${Date.now() - t0} ms`); res(); }); });
     aiming = { all, stop: () => w.terminate() }; return all;
   }
   const saved = async () => { try { return JSON.parse(await fs.promises.readFile(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') log('reel.json unreadable: ' + e.message); return {}; } };
@@ -148,6 +151,7 @@ module.exports = function setup(d) {
       }
       if (action === 'badSong') { const f = path.basename(String(x)); if (!song || song.file !== f) await songs.drop(f); return { ok: true }; }
       if (action === 'save') return await save(x);
+      if (action === 'took') { log('reel window: ' + String(x).slice(0, 200)); return { ok: true }; }
       if (action === 'aims') { await aim(x); return { ok: true }; }
       if (action === 'hear') {
         if (inMatch()) return { error: 'Leave your match first. This needs the graphics card.' }; if (!x || !(x.samples instanceof Float32Array) || x.samples.length > 16000 * 60 * 21) return { error: 'That song can\'t be used.' };

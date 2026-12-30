@@ -61,7 +61,7 @@ function paintSongs() {
 
 // ---- the automatic edit ----
 const moments = () => clips.flatMap((c) => P.momentsOf(c, false));
-function auto() { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); return P.make(m, beat(), { seed: seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, name: reel ? reel.name : myName(), aims }); }
+function auto(n) { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); return P.make(m, beat(), { seed: n || seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, name: reel ? reel.name : myName(), aims }); }
 const myName = () => { const n = {}; for (const c of clips) { const a = aims[c.id]; if (a && a.name && a.name !== 'unknown') n[a.name] = (n[a.name] || 0) + 1; } return (Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [''])[0].slice(0, 24); };
 function toggle(c) {
   change(() => {
@@ -231,14 +231,14 @@ addEventListener('keydown', (e) => {
 
 let info = null;
 (async () => {
-  info = await app.call('load'); if (!info || info.error) { $('load').textContent = (info && info.error) || 'This can\'t be opened.'; return; }
+  const took = { page: performance.now() }; info = await app.call('load'); took.clips = performance.now(); if (!info || info.error) { $('load').textContent = (info && info.error) || 'This can\'t be opened.'; return; }
   if (info.theme && info.theme.on && /^#[0-9a-f]{6}$/i.test(info.theme.accent || '')) document.documentElement.style.setProperty('--accent', info.theme.accent);
   info.base = info.base || ''; clips = info.clips; song = info.song; if (song) { songs.set(song.file, song); loadBuffer(song); }
   noHint = 'No clips yet. Switch Killclipper on and play: your kills are saved as clips, and this makes a video of them.';
-  try { fx = new ReelFx($('view')); } catch (e) { $('load').textContent = 'The preview needs a graphics card that can draw it (' + e.message + ').'; return; }
-  info.lyrics = info.lyrics || { have: false, mb: 0 }; const seen = app.call('aims', info.reel ? info.reel.shots.map((x) => x.clip) : []), fresh = !info.reel || (!info.reel.shots.length && !info.lost);
-  if (fresh) await Promise.race([seen, new Promise((r) => setTimeout(r, 4000))]);        // the edit is better when it knows where the fights are
+  try { fx = new ReelFx($('view')); await fx.ready(); } catch (e) { $('load').textContent = 'The preview needs a graphics card that can draw it (' + e.message + ').'; return; }
+  took.graphics = performance.now(); info.lyrics = info.lyrics || { have: false, mb: 0 }; const seen = app.call('aims', info.reel ? info.reel.shots.map((x) => x.clip) : []), fresh = !info.reel || (!info.reel.shots.length && !info.lost);
   reel = info.reel; if (!reel || (!reel.shots.length && !info.lost)) { reel = null; reel = auto(); }
-  ready = true; fit(); refresh(); remember(); seen.then(() => { if (!reel.name && !named) reel.name = myName(); refresh(); });
+  ready = true; fit(); refresh(); remember(); took.ready = performance.now(); app.call('took', Object.entries(took).map(([k, v]) => k + ' ' + Math.round(v)).join(', ') + ' ms, ' + clips.length + ' clips');
+  const first = JSON.stringify(reel); seen.then(() => { if (fresh && !past.length && JSON.stringify(reel) === first) { const n = reel.seed; stop(); reel = null; reel = auto(n); } else if (!reel.name && !named) reel.name = myName(); refresh(); });        // edited again once it's known where the fights are, if nothing was changed yet
   const gone = [info.lost > 0 ? `${info.lost} shot${info.lost === 1 ? ' was' : 's were'} taken out because the clip is gone.` : '', info.songGone ? 'The song is gone. Add another one.' : '', info.bad.length ? `${info.bad.length} clip${info.bad.length === 1 ? '' : 's'} can't be read and ${info.bad.length === 1 ? 'is' : 'are'} left out.` : ''].filter(Boolean).join(' '); if (gone) say(gone, true);
 })();
