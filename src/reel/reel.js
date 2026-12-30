@@ -15,10 +15,11 @@ const songSay = (text, bad) => { $('songMsg').textContent = text || ''; $('songM
 // ---- changes, undo and remembering ----
 const copy = () => JSON.stringify({ reel, song: song && song.file, lyrics: song && song.lyrics }), songs = new Map(), buffers = new Map();       // songs used while the window is open: for undo
 function mark(was) { if (was === copy()) return; past.push(was); if (past.length > 100) past.shift(); future = []; remember(); }
-function change(fn) { const was = copy(); fn(); mark(was); refresh(); }
+function change(fn) { const was = copy(), t = T, n = past.length; fn(); mark(was); if (past[past.length - 1] === was && past.length >= n) times.set(was, t); if (times.size > 100) times.delete(times.keys().next().value); refresh(); }
+const times = new Map();       // where the reel stood before each change
 function step(from, to) {
-  if (!from.length) return; stop(); to.push(copy()); const x = JSON.parse(from.pop()); reel = x.reel; song = x.song ? { ...songs.get(x.song), lyrics: x.lyrics, timed: 2 } : null; buffer = x.song ? buffers.get(x.song) || null : null;
-  sel = Math.min(sel, reel.shots.length - 1); if (song && !buffer) loadBuffer(song); remember(); refresh();
+  if (!from.length) return; stop(); const now = copy(), old = from.pop(), x = JSON.parse(old), shape = reel.shape; to.push(now); times.set(now, T); if (times.has(old)) T = times.get(old); reel = x.reel; song = x.song ? { ...songs.get(x.song), lyrics: x.lyrics, timed: 2 } : null; buffer = x.song ? buffers.get(x.song) || null : null;
+  sel = Math.min(sel, reel.shots.length - 1); if (song && !buffer) loadBuffer(song); remember(); refresh(); if (reel.shape !== shape) { fit(); still(); }
 }
 let remT = 0; function remember() { clearTimeout(remT); remT = setTimeout(() => app.call('keep', { reel, song }), 250); }
 function refresh() { L = P.layout(reel, beat(), aims); T = Math.min(T, Math.max(0, L.total - 1)); if (playing) resound(); paint(); if (!playing) still(); }
@@ -61,7 +62,7 @@ function paintSongs() {
 
 // ---- the automatic edit ----
 const moments = () => clips.flatMap((c) => P.momentsOf(c, false));
-function auto(n) { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); return P.make(m, beat(), { seed: n || seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, late: reel && reel.late, back: reel && reel.back, text: reel && reel.text, taste: reel && reel.taste, dose: reel && reel.dose, pace: reel && reel.pace, sfx: reel ? reel.sfx : 1, name: reel ? reel.name : myName(), aims }); }
+function auto(n) { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); const r = P.make(m, beat(), { seed: n || seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, late: reel && reel.late, back: reel && reel.back, text: reel && reel.text, taste: reel && reel.taste, dose: reel && reel.dose, pace: reel && reel.pace, sfx: reel ? reel.sfx : 1, name: reel ? reel.name : myName(), aims, exact: !!(reel && reel.exact) }); if (r.exact) P.fitTo(r, r.want, beat(), aims, P.unused(r, clips, aims)); return r; }
 const myName = () => { const n = {}; for (const c of clips) { const a = aims[c.id]; if (a && a.name && a.name !== 'unknown') n[a.name] = (n[a.name] || 0) + 1; } return (Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [''])[0].slice(0, 24); };
 function toggle(c) {
   change(() => {
@@ -239,9 +240,9 @@ $('tell').onsubmit = (e) => {
   if (/^(redo|redo that)$/.test(t)) { inp.value = ''; step(future, past); return; }
   if (/^(ideas?|suggest(ions?)?|what (can|should|could) (i|you|we) (improve|change|do)( on this)?|improve it|make it better|help)$/.test(t)) { inp.value = ''; return ideas(true); }
   if (/^((even|a bit|a little|some|do) )*(more|again|same again|do it again|more of that)$/.test(t) && lastSaid) text = lastSaid; if (!text) { inp.focus(); return; } let r = null; stop(); const shape = reel.shape;
-  change(() => { r = ReelTell.tell(P, reel, text, { layout: () => P.layout(reel, beat(), aims), T, song: song && song.beat, clips }); if (r.did.length) lastSaid = text; if (r.redo === 'new') reel = auto(); else if (r.redo === 'cut') { const h = reel.hand && [reel.start, reel.end]; reel = P.refit(reel, beat(), aims); if (h) { [reel.start, reel.end] = h; reel.hand = true; } } else if (r.redo === 'mix') { reel.seed = seed(); P.mix(reel.shots, reel.seed, reel.fx.vary, reel.taste.trans, reel.dose.trans); if (reel.fx.match) P.matchCuts(reel.shots, aims, P.beatMs(beat()), reel.taste.trans); } sel = Math.min(sel, reel.shots.length - 1); if (r.redo === 'new') T = 0; });
+  change(() => { r = ReelTell.tell(P, reel, text, { layout: () => P.layout(reel, beat(), aims), T, song: beat(), clips, aims }); if (r.did.length) lastSaid = text; if (r.redo === 'new') reel = auto(); else if (r.redo === 'cut') { const h = reel.hand && [reel.start, reel.end]; reel = P.refit(reel, beat(), aims); if (h) { [reel.start, reel.end] = h; reel.hand = true; } } else if (r.redo === 'mix') { reel.seed = seed(); P.mix(reel.shots, reel.seed, reel.fx.vary, reel.taste.trans, reel.dose.trans); if (reel.fx.match) P.matchCuts(reel.shots, aims, P.beatMs(beat()), reel.taste.trans); } sel = Math.min(sel, reel.shots.length - 1); if (r.redo === 'new') T = 0; });
   if (reel.shape !== shape) { fit(); still(); } inp.value = r.missed.join(', '); const all = [r.did.length ? `Done: ${r.did.join(', ')}.` : '', r.same.length ? `Already so: ${r.same.join(', ')}.` : ''].filter(Boolean).join(' '); say(all, false, 9000);
-  tips(r.missed, all); if (r.missed.length) app.call('took', 'not understood: ' + r.missed.join(' | '));       // (only in the log on this computer)
+  tips(r.missed, all); if (r.cant.length) { const b = $('tips'); b.prepend(...r.cant.map((x) => el('span', '', x))); b.hidden = false; } if (r.missed.length) app.call('took', 'not understood: ' + r.missed.join(' | '));       // (only in the log on this computer)
 };
 // What wasn't understood, with things to click instead
 function tips(missed, done) {
@@ -264,7 +265,7 @@ $('ideas').onclick = () => { if (!$('tips').hidden && $('tips').classList.contai
 addEventListener('pointerdown', (e) => { if (!$('tell').contains(e.target)) $('tips').hidden = true; }, true);
 $('sfx').oninput = (e) => { $('sfxIs').textContent = Math.round(e.target.value * 100) + '%'; }; $('sfx').onchange = (e) => change(() => { reel.sfx = Number(e.target.value); });
 $('power').onchange = (e) => change(() => { reel.power = Number(e.target.value); });
-$('want').onchange = (e) => { change(() => { reel.want = Number(e.target.value); reel = auto(); sel = -1; T = 0; }); };
+$('want').onchange = (e) => { change(() => { reel.want = Number(e.target.value); reel.exact = true; reel = auto(); sel = -1; T = 0; }); };
 $('again').onclick = () => { stop(); change(() => { reel = auto(); sel = -1; T = 0; }); say(reel.shots.length ? 'Edited again.' : 'There are no clips to use.', !reel.shots.length); };
 $('shuffle').onclick = () => { stop(); change(() => { reel = P.shuffle(reel, beat(), seed(), aims); sel = -1; T = 0; }); play(); };
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.tagName === 'INPUT') e.target.blur(); });
