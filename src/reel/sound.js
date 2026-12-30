@@ -40,6 +40,7 @@
       if (fx.riser && x.over) out.push({ t: x.t1 - x.over, kind: 'air', v: 0.1, ms: x.over * 2 });
     }
     if (fx.riser) for (const p of new Set([...L.peaks, ...(L.drop > 0 ? [L.drop] : [])])) { const to = p === L.drop ? p - L.beat : p, t = Math.max(0, p - 8 * L.beat); if (to - t > 700) out.push({ t, to, kind: 'rise', v: p === L.drop ? 0.17 : 0.11 }); }
+    const OF = { kill: 'impact', hit: 'impact', swing: 'swings', air: 'riser', rise: 'riser' }, d = P.cleanDose(reel.dose); for (const h of out) h.v = Math.min(1, h.v * d[OF[h.kind]]);
     return out.sort((a, b) => a.t - b.t);
   }
   // The same hiss every time, so the file sounds like the preview

@@ -26,6 +26,7 @@
     <div id="back">
       <h3>Behind the players</h3>
       <div id="backs" class="picks"></div>
+      <div id="backUse"><p class="note">Automatic uses these. Click one to leave it out.</p><div id="uses"></div></div>
       <label class="line">Letters <select id="fill"></select></label>
       <label class="line">Size <input id="backSize" type="range" min="0.5" max="1.8" step="0.05"><output></output></label>
       <label class="line">Height <input id="backY" type="range" min="-0.25" max="0.4" step="0.01"><output></output></label>
@@ -78,12 +79,14 @@
   </div>
   <form class="tell" id="tell">
     <button type="button" id="like" title="More like what you see now (L)" aria-label="I like this">👍</button><button type="button" id="dislike" title="Less of what you see now (K)" aria-label="I don't like this">👎</button>
-    <input id="tellText" maxlength="200" spellcheck="false" autocomplete="off" placeholder="Tell it what to improve: less shake, faster, other kills, bigger lyrics…" aria-label="Tell it what to improve"><button id="tellGo">Improve</button>
+    <button type="button" id="ideas" title="What would make this reel better">💡 Ideas</button>
+    <input id="tellText" maxlength="200" spellcheck="false" autocomplete="off" placeholder="Tell it what to do: make the second kill slower, automatic lyrics but no walls, say EZ on the last kill…" aria-label="Tell it what to improve"><button id="tellGo">Do it</button>
+    <div id="tips" hidden></div>
   </form>
   <div id="track" aria-label="The reel"><canvas id="beats"></canvas><div id="shots"></div><div id="head"></div></div>
   <div class="songrow"><span>Song</span><div id="wave"><canvas id="waveC"></canvas><div id="part"><i id="pFrom" title="Drag: where the song starts"></i><i id="pTo" title="Drag: where the song ends"></i></div></div></div>
 </footer>
 <div class="over" id="over" hidden><div class="box" role="dialog" aria-live="polite"><b id="oText"></b><p class="note" id="oNote"></p><div class="bar" id="oBar"><i></i></div><div class="btns"><button id="oCredit" hidden>Copy song credit</button><button id="oShow" hidden>Show file</button><button id="oStop" class="warn" hidden>Stop and close</button><button id="oClose">Cancel</button></div></div></div>
-<script src="beat.js"></script><script src="plan.js"></script><script src="tell.js"></script><script src="sound.js"></script><script src="text.js"></script><script src="fx.js"></script><script src="reel.js"></script>
+<script src="beat.js"></script><script src="plan.js"></script><script src="ideas.js"></script><script src="tell.js"></script><script src="sound.js"></script><script src="text.js"></script><script src="fx.js"></script><script src="reel.js"></script>
 </body>
 </html>
