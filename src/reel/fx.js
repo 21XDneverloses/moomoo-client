@@ -102,7 +102,7 @@ void main(){
     trans(kind) { const x = this.mixes && this.mixes[kind]; return x && this.done(x, this.waits) ? x : null; }
     prepare() { if (!this.mixes) this.mixes = Object.fromEntries(Object.values(KIND).filter((k) => k).map((k) => [k, this.start(MIX(k))])); }
     // the picture of the first (0) or second (1) clip, or the first one's next picture (2): a <video> or a VideoFrame. n: its number, to look at the ground now and then
-    put(i, img, wantGround) { const gl = this.gl, w = img.videoWidth || img.displayWidth, h = img.videoHeight || img.displayHeight; if (!w || !h) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); if (i < 2) gl.generateMipmap(gl.TEXTURE_2D); this.size[i] = [w, h]; if (i < 2 && wantGround && this.seen[i]++ % 12 === 0) this.look(i, img); }
+    put(i, img, wantGround) { const gl = this.gl, w = img.videoWidth || img.displayWidth, h = img.videoHeight || img.displayHeight; if (!w || !h) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); if (i < 2) gl.generateMipmap(gl.TEXTURE_2D); this.size[i] = [w, h]; if (i < 2 && wantGround && (this.seen[i]++ % 12 === 0 || wantGround === 'now')) this.look(i, img); }
     // The ground's colour is the one that is there most.
     look(i, img) {
       const g = this.small; g.drawImage(img, 0, 0, 48, 27); const d = g.getImageData(0, 0, 48, 27).data, n = new Map(); let top = null;
