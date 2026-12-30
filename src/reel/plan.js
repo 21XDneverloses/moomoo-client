@@ -121,7 +121,7 @@
       const [m] = list.splice(0, 1); hero--; list.splice(Math.min(list.length, hero + 1), 0, m);        // the song gets loud early: fewer kills before it
     }
     const x = best || { ...lay(-1), d: -1 }, shots = x.shots; rank(shots); mix(shots, opt.seed);
-    const reel = { v: 2, seed: opt.seed >>> 0, shots, start: 0, end: song.beats.length, drop: x.d, hand: false, fx: { ...fx, intro: false, replay: false, end: false }, power: num(opt.power, 1), want: opt.want || 30, look: pick(LOOKS, opt.look), shape: pick(SHAPES, opt.shape), lyric: pick(LYRICS, opt.lyric), name: String(opt.name || '') };
+    const reel = { v: 2, seed: opt.seed >>> 0, shots, start: 0, end: song.beats.length, drop: x.d, hand: false, late: Math.round(clamp(num(opt.late, 0), -1500, 1500)), fx: { ...fx, intro: false, replay: false, end: false }, power: num(opt.power, 1), want: opt.want || 30, look: pick(LOOKS, opt.look), shape: pick(SHAPES, opt.shape), lyric: pick(LYRICS, opt.lyric), name: String(opt.name || '') };
     reel.start = best ? x.d - x.at : startOf(song, length(reel)); setStory(reel, fx); return reel;
   }
   // How big the effects of each shot are: full for the best, medium for the better third, small for the rest.
@@ -193,14 +193,14 @@
     let drop = -1; const beat = beatMs(song); if (reel.fx.build && reel.drop >= 0) { const x = out.find((q) => !q.shot.role && q.i > 0 && q.kills[0].beat + reel.start === reel.drop); if (x) { drop = x.kills[0].t; x.drop = true; out[x.i - 1].over = 0; } }
     const total = out.length ? out[out.length - 1].t1 : 0, strong = []; for (let k = 0; k < pos; k++) if (heavy(song, reel.start + k % c.n)) strong.push(c.at(k));
     const all = []; for (const x of out) if (!x.shot.role && !x.shot.none) for (const q of x.kills) all.push(q.t);
-    return { shots: out, total, beats: pos, from: c.from, loop: c.loop, repeats: out.length ? Math.max(0, Math.ceil(total / c.loop - 1e-6) - 1) : 0, at: c.at, beat, drop, strong, kills: all, lyrics: lyricsAt(song, c, total) };
+    return { shots: out, total, beats: pos, from: c.from, loop: c.loop, repeats: out.length ? Math.max(0, Math.ceil(total / c.loop - 1e-6) - 1) : 0, at: c.at, beat, drop, strong, kills: all, lyrics: lyricsAt(song, c, total, num(reel.late, 0)) };
   }
   // ---- lyrics: [{ t, to, text, at }] in the reel's time, again when the song's part plays again ----
-  function lyricsAt(song, c, total) {
+  function lyricsAt(song, c, total, late = 0) {
     const out = []; if (!total) return out;
     for (let r = 0; r * c.loop < total; r++) for (const x of (song && song.lyrics) || []) {
-      const t = x.t - c.from, to = x.to - c.from, o = r * c.loop; if (to <= 80 || t >= c.loop - 80) continue;
-      const a = o + Math.max(0, t), z = Math.min(total, o + Math.min(c.loop, to)); if (z - a > 80) out.push({ t: a, to: z, text: x.text, at: x.at.map((v) => o + v - c.from) });
+      const t = x.t + late - c.from, to = x.to + late - c.from, o = r * c.loop; if (to <= 80 || t >= c.loop - 80) continue;
+      const a = o + Math.max(0, t), z = Math.min(total, o + Math.min(c.loop, to)); if (z - a > 80) out.push({ t: a, to: z, text: x.text, at: x.at.map((v) => o + v + late - c.from) });
     }
     return out;
   }
@@ -306,7 +306,7 @@
     // Reels from before the switches keep their picture: nothing new is switched on in them.
     const old = r.v !== 2 && r.fx, fx = fxOf(r.fx); if (old) for (const [k] of FX) if (typeof r.fx[k] !== 'boolean') fx[k] = false;
     if (!shots.some((s) => s.role === 'intro')) fx.intro = false; if (!shots.some((s) => s.role === 'replay')) fx.replay = false;
-    return { v: 2, seed: whole(r.seed, 0, 4294967295, 1), shots, start, end: whole(r.end, Math.min(nb, start + 4), nb, nb), drop: whole(r.drop, -1, nb, -1), hand: r.hand === true, fx, power: clamp(num(r.power, 1), 0.4, 1.6), want: whole(r.want, 10, 120, 30), look: pick(LOOKS, old ? 'none' : r.look), shape: pick(SHAPES, r.shape), lyric: pick(LYRICS, r.lyric), name: String(r.name || '').replace(/[\u0000-\u001f]/g, '').slice(0, 24) };
+    return { v: 2, seed: whole(r.seed, 0, 4294967295, 1), shots, start, end: whole(r.end, Math.min(nb, start + 4), nb, nb), drop: whole(r.drop, -1, nb, -1), hand: r.hand === true, late: Math.round(clamp(num(r.late, 0), -1500, 1500)), fx, power: clamp(num(r.power, 1), 0.4, 1.6), want: whole(r.want, 10, 120, 30), look: pick(LOOKS, old ? 'none' : r.look), shape: pick(SHAPES, r.shape), lyric: pick(LYRICS, r.lyric), name: String(r.name || '').replace(/[\u0000-\u001f]/g, '').slice(0, 24) };
   }
   const api = { TRANS, FX, LOOKS, SHAPES, LYRICS, STYLES, fxOf, styled, setStory, rank, own, best, dropsOf, loudness, reword, cleanLyrics, whenAt, foeAt, camera, freezeOf, NO_SONG, SHOWS_LATE, MAX_SHOTS, momentsOf, shotOf, make, shuffle, refit, mix, moveKill, trim, beatMs, heavy, beatsOf, length, clock, layout, srcAt, shotAt, look, clean, clamp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ReelPlan = api;

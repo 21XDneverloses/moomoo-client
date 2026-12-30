@@ -16,7 +16,7 @@ function linesOf(words, durMs) {
   end();
   // the same short line over and over is the engine stuck, not a chorus
   const kept = []; let same = 0, p = null; for (const x of out) { const k = x.w.join(' ').toLowerCase(); same = p && p.k === k && x.at[0] - p.t < 1500 ? same + 1 : 0; p = { k, t: x.at[x.at.length - 1] }; if (same < 12) kept.push({ ...x, k }); }
-  return kept.map((x, i) => { const next = kept[i + 1] ? kept[i + 1].at[0] : durMs || Infinity, last = x.at[x.at.length - 1]; return { t: x.at[0], to: Math.round(Math.min(next, last + 1600)), text: x.w.join(' '), at: x.at }; }).filter((x) => x.to > x.t);
+  return kept.map((x, i) => { const next = kept[i + 1] ? Math.min(kept[i + 1].at[0], Math.max(x.at[x.at.length - 1] + 250, kept[i + 1].at[0] - 150)) : durMs || Infinity, last = x.at[x.at.length - 1]; const before = i ? kept[i - 1].at[kept[i - 1].at.length - 1] + 250 : 0; return { t: Math.max(0, Math.min(x.at[0], Math.max(before, x.at[0] - 150))), to: Math.round(Math.min(next, last + 1600)), text: x.w.join(' '), at: x.at }; }).filter((x) => x.to > x.t);
 }
 
 module.exports = function createLyrics({ dir, fetch, fork, log = () => {}, model = MODEL }) {

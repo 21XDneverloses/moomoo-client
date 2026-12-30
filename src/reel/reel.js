@@ -61,7 +61,7 @@ function paintSongs() {
 
 // ---- the automatic edit ----
 const moments = () => clips.flatMap((c) => P.momentsOf(c, false));
-function auto(n) { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); return P.make(m, beat(), { seed: n || seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, name: reel ? reel.name : myName(), aims }); }
+function auto(n) { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); return P.make(m, beat(), { seed: n || seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, late: reel && reel.late, name: reel ? reel.name : myName(), aims }); }
 const myName = () => { const n = {}; for (const c of clips) { const a = aims[c.id]; if (a && a.name && a.name !== 'unknown') n[a.name] = (n[a.name] || 0) + 1; } return (Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [''])[0].slice(0, 24); };
 function toggle(c) {
   change(() => {
@@ -185,6 +185,8 @@ async function hear() {
   paintLyrics();
 }
 $('lyMake').onclick = hear;
+const lateText = (n) => (n ? `${Math.abs(n / 1000).toFixed(2)} s ${n < 0 ? 'earlier' : 'later'}` : 'As sung');
+$('late').oninput = (e) => { $('lateIs').textContent = lateText(Number(e.target.value)); }; $('late').onchange = (e) => change(() => { reel.late = Number(e.target.value); }); $('late').ondblclick = () => change(() => { reel.late = 0; });
 function paintLyrics() {
   const l = (song && song.lyrics) || null, b = $('lyMake'); $('lyBar').hidden = !hearing; b.disabled = !hearing && (!song || !buffer); b.classList.toggle('save', !l && !hearing); b.textContent = hearing ? 'Stop' : l ? 'Write them again' : info.lyrics.have ? 'Write the lyrics' : `Download (${info.lyrics.mb} MB) and write the lyrics`;
   if (hearing && heard) lySay(heard); else $('lyNote').textContent = !song ? 'Add a song first. Its lyrics are then written by themselves.' : l ? (l.length ? 'Some words may be misheard. Click a line to fix it, empty it to take it out.' : 'No singing was found in this song.') : info.lyrics.have ? 'The words are written from the song, in time with it.' : 'The words are written from the song on this computer. The song isn\'t sent anywhere. The speech model is downloaded once.';
@@ -201,7 +203,7 @@ document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => { t
 function paint() {
   document.querySelectorAll('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.v === tab); b.setAttribute('aria-selected', String(b.dataset.v === tab)); }); document.querySelectorAll('section').forEach((s) => s.classList.toggle('on', s.dataset.tab === tab));
   $('undo').disabled = !past.length; $('redo').disabled = !future.length; $('shuffle').disabled = reel.shots.length < 1; $('play').disabled = !reel.shots.length; $('save').disabled = !song || !reel.shots.length; $('save').title = !reel.shots.length ? 'Add a clip first' : !song ? 'Add a song first' : 'Make the video';
-  document.querySelectorAll('[data-fx]').forEach((i) => { i.checked = reel.fx[i.dataset.fx]; }); $('power').value = String(reel.power); $('want').value = String(reel.want); for (const id of ['look', 'shape', 'lyric']) $(id).value = reel[id]; if (document.activeElement !== $('name')) $('name').value = reel.name;
+  document.querySelectorAll('[data-fx]').forEach((i) => { i.checked = reel.fx[i.dataset.fx]; }); $('power').value = String(reel.power); $('want').value = String(reel.want); $('late').value = String(reel.late || 0); $('lateIs').textContent = lateText(reel.late || 0); for (const id of ['look', 'shape', 'lyric']) $(id).value = reel[id]; if (document.activeElement !== $('name')) $('name').value = reel.name;
   document.querySelectorAll('[data-style]').forEach((b) => { const s = P.STYLES.find((x) => x[0] === b.dataset.style), f = P.fxOf({ ...s[2], lyrics: reel.fx.lyrics }); b.classList.toggle('on', P.FX.every(([k]) => reel.fx[k] === f[k]) && reel.look === s[3].look && reel.power === s[3].power); });
   $('load').hidden = !!reel.shots.length; if (!reel.shots.length) $('load').textContent = clips.length ? 'The reel is empty. Add clips on the right.' : noHint;
   if (tab === 'song') paintSongs(); if (tab === 'lyrics') paintLyrics(); if (tab === 'clips') paintClips(); if (tab === 'shot') paintShot(); paintTrack(); paintWave();
