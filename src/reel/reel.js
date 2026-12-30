@@ -17,7 +17,7 @@ const copy = () => JSON.stringify({ reel, song: song && song.file, lyrics: song 
 function mark(was) { if (was === copy()) return; past.push(was); if (past.length > 100) past.shift(); future = []; remember(); }
 function change(fn) { const was = copy(); fn(); mark(was); refresh(); }
 function step(from, to) {
-  if (!from.length) return; stop(); to.push(copy()); const x = JSON.parse(from.pop()); reel = x.reel; song = x.song ? { ...songs.get(x.song), lyrics: x.lyrics } : null; buffer = x.song ? buffers.get(x.song) || null : null;
+  if (!from.length) return; stop(); to.push(copy()); const x = JSON.parse(from.pop()); reel = x.reel; song = x.song ? { ...songs.get(x.song), lyrics: x.lyrics, timed: 2 } : null; buffer = x.song ? buffers.get(x.song) || null : null;
   sel = Math.min(sel, reel.shots.length - 1); if (song && !buffer) loadBuffer(song); remember(); refresh();
 }
 let remT = 0; function remember() { clearTimeout(remT); remT = setTimeout(() => app.call('keep', { reel, song }), 250); }
@@ -61,7 +61,7 @@ function paintSongs() {
 
 // ---- the automatic edit ----
 const moments = () => clips.flatMap((c) => P.momentsOf(c, false));
-function auto(n) { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); return P.make(m, beat(), { seed: n || seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, late: reel && reel.late, name: reel ? reel.name : myName(), aims }); }
+function auto(n) { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); return P.make(m, beat(), { seed: n || seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, late: reel && reel.late, text: reel && reel.text, name: reel ? reel.name : myName(), aims }); }
 const myName = () => { const n = {}; for (const c of clips) { const a = aims[c.id]; if (a && a.name && a.name !== 'unknown') n[a.name] = (n[a.name] || 0) + 1; } return (Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [''])[0].slice(0, 24); };
 function toggle(c) {
   change(() => {
@@ -165,6 +165,7 @@ function paintShot() {
   const n = (v) => `${v} beat${v === 1 ? '' : 's'}`; nudge('Before the kill', n(s.lead), () => P.trim(s, 'from', -1, bm), () => { if (!P.trim(s, 'from', 1, bm)) say('The clip has no more before this.', true); }); nudge('After the kill', n(s.tail), () => P.trim(s, 'to', -1, bm), () => { if (!P.trim(s, 'to', 1, bm)) say('The clip has no more after this.', true); });
   s.kills.forEach((_k, i) => line(s.kills.length > 1 ? `Kill ${i + 1} to another beat` : 'Kill to another beat', btn('◀', () => change(() => P.moveKill(s, i, -1)), '', 'One beat earlier'), btn('▶', () => change(() => P.moveKill(s, i, 1)), '', 'One beat later')));
   { const o = el('select'); o.id = 'big'; for (const [k, n] of [[0, 'Small'], [1, 'Medium'], [2, 'Full']]) { const x = el('option', '', n); x.value = k; o.append(x); } o.value = String(s.big); o.disabled = !reel.fx.scale; o.onchange = () => { change(() => { s.big = Number(o.value); }); go(L.shots[sel].kills[0].t - 700); play(); }; line('Effects on this kill', o); }
+  if (!s.role && !s.none) s.kills.forEach((_k, i) => { const inp = el('input'), a = P.killText({ shot: s, big: s.big }, i, reel, true); inp.maxLength = 60; inp.spellcheck = false; inp.value = (s.says && s.says[i]) || ''; inp.placeholder = a ? a.text : 'Nothing'; inp.disabled = !reel.fx.text; inp.onkeydown = (e) => { if (e.key === 'Enter') inp.blur(); }; inp.onchange = () => { stop(); change(() => { const l = s.kills.map((_q, j) => (s.says && s.says[j]) || ''); l[i] = inp.value.trim(); if (l.some(Boolean)) s.says = l; else delete s.says; }); go(L.shots[sel].kills[i].t + 380); }; line(s.kills.length > 1 ? `Text on kill ${i + 1}` : 'Text on this kill', inp).classList.add('own'); });
   const swap = (d) => change(() => { const [x] = reel.shots.splice(sel, 1); sel += d; reel.shots.splice(sel, 0, x); }), a = btn('◀', () => swap(-1), '', 'Earlier in the reel'), b = btn('▶', () => swap(1), '', 'Later in the reel'); a.disabled = sel === 0; b.disabled = sel === reel.shots.length - 1; line('Place in the reel', a, b);
   box.append(btn('Take out of the reel', () => change(() => { reel.shots.splice(sel, 1); sel = Math.min(sel, reel.shots.length - 1); }), 'wide warn'));
 }
@@ -176,12 +177,27 @@ function paintShot() {
   for (const [k, name] of P.STYLES) { const b = btn(name, () => { stop(); change(() => { P.styled(reel, k); sel = Math.min(sel, reel.shots.length - 1); }); say(name + ' is on. Every switch below can still be changed.'); }); b.dataset.style = k; $('styles').append(b); }
   $('name').onchange = (e) => change(() => { named = true; reel.name = e.target.value.trim(); }); $('name').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 }
+// ---- what is written, and its colours ----
+// Goes to where a text of that kind is seen, so a change shows at once.
+function showText(kind) { stop(); const has = (t) => { const k = P.look(L, reel, t); return k && k.fade > 0.9 && k.words.some((w) => w.kind === kind && w.age > 350 && w.left > 100); }; if (has(T)) { still(); return; } for (let t = 0; t < L.total; t += 60) if (has(t)) { go(t); return; } still(); }
+const textOf = () => (reel.text = reel.text || P.cleanText(null)), setText = (fn, kind) => { change(() => { fn(textOf()); reel.text = P.cleanText(reel.text); }); showText(kind); };
+{
+  for (const [k, name, d, kind] of P.TEXTS) { const l = el('label'), i = el('input'), b = btn('↺', (e) => { e.preventDefault(); setText((t) => { delete t.say[k]; }, kind); }, '', 'Back to: ' + d); i.dataset.say = k; i.maxLength = 60; i.spellcheck = false; i.onchange = () => setText((t) => { t.say[k] = i.value.trim(); }, kind); i.onkeydown = (e) => { if (e.key === 'Enter') i.blur(); }; l.append(el('span', '', name), i, b); $('says').append(l); }
+  for (const [k, name, , kind] of P.INKS) { const l = el('label'), i = el('input'); i.type = 'color'; i.dataset.ink = k; i.onchange = () => setText((t) => { t.ink[k] = i.value; }, kind); l.append(i, el('span', '', name)); $('inks').append(l); }
+  for (const [name, bright, , edge] of P.SETS) { const b = btn(name, () => setText(() => { reel.text = P.inkSet(reel.text, name); }, 'end')); b.style.color = bright; b.style.background = edge; b.dataset.set = name; $('sets').append(b); }
+  for (const [k, n] of P.FONTS) { const x = el('option', '', n); x.value = k; $('font').append(x); } $('font').onchange = (e) => setText((t) => { t.font = e.target.value; }, 'end');
+  $('size').oninput = (e) => { $('sizeIs').textContent = Math.round(e.target.value * 100) + '%'; }; $('size').onchange = (e) => setText((t) => { t.size = Number(e.target.value); }, 'end'); $('textBack').onclick = () => setText(() => { reel.text = P.cleanText(null); }, 'end');
+}
+function paintText() {
+  const t = textOf(), now = JSON.stringify(t.ink); document.querySelectorAll('[data-say]').forEach((i) => { const k = i.dataset.say; if (document.activeElement !== i) i.value = P.sayOf(reel, k); i.nextSibling.disabled = !(k in t.say); }); document.querySelectorAll('[data-ink]').forEach((i) => { i.value = t.ink[i.dataset.ink] || P.INKS.find((x) => x[0] === i.dataset.ink)[2]; });
+  document.querySelectorAll('[data-set]').forEach((b) => b.classList.toggle('on', JSON.stringify(P.inkSet(t, b.dataset.set).ink) === now)); $('font').value = t.font; $('size').value = String(t.size); $('sizeIs').textContent = Math.round(t.size * 100) + '%';
+}
 // ---- lyrics: written from the song on this computer ----
 const lySay = (p) => { heard = p; const n = Math.round((p.p || 0) * 100); $('lyBar').hidden = false; $('lyBar').firstElementChild.style.width = n + '%'; $('lyNote').textContent = p.step === 'download' ? `Downloading the speech model… ${n}%` : `Listening to the song… ${n}%`; };
 async function hear() {
   if (hearing) { app.call('hearStop'); return; } if (!song || !buffer) return; const s = song; hearing = true; lySay({ step: info.lyrics.have ? 'listen' : 'download', p: 0 }); paintLyrics();
   let r = null; try { r = await app.call('hear', { samples: await ReelSound.voice(buffer) }); } catch { /* below */ } hearing = false; if (r && (r.lines || r.cancelled)) info.lyrics.have = info.lyrics.have || !!r.lines;
-  if (r && r.lines && song && song.file === s.file) { change(() => { song = { ...song, lyrics: r.lines }; reel.fx.lyrics = true; }); songs.set(s.file, song); say(r.lines.length ? 'The lyrics are in. Click a line to fix a word.' : 'No singing was found in this song.'); } else if (r && r.lines) { const o = songs.get(s.file); if (o) songs.set(s.file, { ...o, lyrics: r.lines }); } else if (!r || !r.cancelled) say((r && r.error) || 'The lyrics couldn\'t be written.', true);
+  if (r && r.lines && song && song.file === s.file) { change(() => { song = { ...song, lyrics: r.lines, timed: 2 }; reel.fx.lyrics = true; }); songs.set(s.file, song); say(r.lines.length ? 'The lyrics are in. Click a line to fix a word.' : 'No singing was found in this song.'); } else if (r && r.lines) { const o = songs.get(s.file); if (o) songs.set(s.file, { ...o, lyrics: r.lines, timed: 2 }); } else if (!r || !r.cancelled) say((r && r.error) || 'The lyrics couldn\'t be written.', true);
   paintLyrics();
 }
 $('lyMake').onclick = hear;
@@ -206,7 +222,7 @@ function paint() {
   document.querySelectorAll('[data-fx]').forEach((i) => { i.checked = reel.fx[i.dataset.fx]; }); $('power').value = String(reel.power); $('want').value = String(reel.want); $('late').value = String(reel.late || 0); $('lateIs').textContent = lateText(reel.late || 0); for (const id of ['look', 'shape', 'lyric']) $(id).value = reel[id]; if (document.activeElement !== $('name')) $('name').value = reel.name;
   document.querySelectorAll('[data-style]').forEach((b) => { const s = P.STYLES.find((x) => x[0] === b.dataset.style), f = P.fxOf({ ...s[2], lyrics: reel.fx.lyrics }); b.classList.toggle('on', P.FX.every(([k]) => reel.fx[k] === f[k]) && reel.look === s[3].look && reel.power === s[3].power); });
   $('load').hidden = !!reel.shots.length; if (!reel.shots.length) $('load').textContent = clips.length ? 'The reel is empty. Add clips on the right.' : noHint;
-  if (tab === 'song') paintSongs(); if (tab === 'lyrics') paintLyrics(); if (tab === 'clips') paintClips(); if (tab === 'shot') paintShot(); paintTrack(); paintWave();
+  if (tab === 'song') paintSongs(); if (tab === 'lyrics') paintLyrics(); if (tab === 'clips') paintClips(); if (tab === 'text') paintText(); if (tab === 'shot') paintShot(); paintTrack(); paintWave();
 }
 function fit() { const r = $('room'), v = $('view'); let c; const used = reel ? reel.shots.map((s) => clipOf(s.clip)).filter(Boolean) : []; c = used.sort((a, b) => b.w * b.h - a.w * a.h)[0] || { w: 16, h: 9 }; if (reel && reel.shape !== 'wide') c = reel.shape === 'tall' ? { w: 9, h: 16 } : { w: 1, h: 1 }; const k = Math.min((r.clientWidth - 24) / c.w, (r.clientHeight - 24) / c.h), w = Math.max(80, Math.round(c.w * k)), h = Math.max(45, Math.round(c.h * k)), q = Math.min(devicePixelRatio || 1, 1920 / w); v.style.cssText = `width:${w}px;height:${h}px;left:${(r.clientWidth - w) / 2}px;top:${(r.clientHeight - h) / 2}px`; v.width = Math.round(w * q); v.height = Math.round(h * q); }
 addEventListener('resize', () => { if (!ready) return; fit(); paint(); still(); });

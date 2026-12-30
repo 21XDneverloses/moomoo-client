@@ -64,7 +64,7 @@
     while (tail > 1 && m.durMs - last < tail * beat * 0.4) tail--;
     // no running around: it starts where the fight starts, if the match data tells
     let before = lead * beat * 1.35; const f = aim && aim.fight && aim.fight[first]; if (f != null) before = Math.min(before, Math.max(lead * beat * 0.75, first - f + 350));
-    return { clip: m.clip, title: m.title, durMs: m.durMs, kills: k.slice(), lead, gaps, tail, from: Math.max(0, first - before), to: Math.min(m.durMs, last + tail * beat * 0.8), trans: 'cut', big: 1, score: num(m.score, 0), method: m.method || '', streak: m.streak || 0, names: k.map((_k, i) => (m.names || [])[i] || ''), none: !!m.none, role: '' };
+    return { clip: m.clip, title: m.title, durMs: m.durMs, kills: k.slice(), lead, gaps, tail, from: Math.max(0, first - before), to: Math.min(m.durMs, last + tail * beat * 0.8), trans: 'cut', big: 1, score: num(m.score, 0), method: m.method || '', streak: m.streak || 0, names: k.map((_k, i) => (m.names || [])[i] || ''), ...(m.says ? { says: m.says.slice() } : {}), none: !!m.none, role: '' };
   }
   const beatsOf = (s) => s.lead + s.gaps.reduce((a, b) => a + b, 0) + s.tail;
   const length = (reel) => reel.shots.reduce((a, s) => a + beatsOf(s), 0);
@@ -121,7 +121,7 @@
       const [m] = list.splice(0, 1); hero--; list.splice(Math.min(list.length, hero + 1), 0, m);        // the song gets loud early: fewer kills before it
     }
     const x = best || { ...lay(-1), d: -1 }, shots = x.shots; rank(shots); mix(shots, opt.seed);
-    const reel = { v: 2, seed: opt.seed >>> 0, shots, start: 0, end: song.beats.length, drop: x.d, hand: false, late: Math.round(clamp(num(opt.late, 0), -1500, 1500)), fx: { ...fx, intro: false, replay: false, end: false }, power: num(opt.power, 1), want: opt.want || 30, look: pick(LOOKS, opt.look), shape: pick(SHAPES, opt.shape), lyric: pick(LYRICS, opt.lyric), name: String(opt.name || '') };
+    const reel = { v: 2, seed: opt.seed >>> 0, shots, start: 0, end: song.beats.length, drop: x.d, hand: false, late: Math.round(clamp(num(opt.late, 0), -1500, 1500)), text: cleanText(opt.text), fx: { ...fx, intro: false, replay: false, end: false }, power: num(opt.power, 1), want: opt.want || 30, look: pick(LOOKS, opt.look), shape: pick(SHAPES, opt.shape), lyric: pick(LYRICS, opt.lyric), name: String(opt.name || '') };
     reel.start = best ? x.d - x.at : startOf(song, length(reel)); setStory(reel, fx); return reel;
   }
   // How big the effects of each shot are: full for the best, medium for the better third, small for the rest.
@@ -148,8 +148,9 @@
     return reel;
   }
   const own = (reel) => reel.shots.filter((s) => !s.role);
-  const momentOf = (s) => ({ clip: s.clip, title: s.title, durMs: s.durMs, kills: s.kills.slice(), score: s.score, method: s.method, streak: s.streak, names: s.names.slice(), none: s.none });
+  const momentOf = (s) => ({ clip: s.clip, title: s.title, durMs: s.durMs, kills: s.kills.slice(), score: s.score, method: s.method, streak: s.streak, names: s.names.slice(), none: s.none, says: s.says });
   // Another order, other transitions, the same clips. The best kill and the end keep their places.
+  // (what the user wrote on a kill stays with it)
   function shuffle(reel, song, seed, aims) {
     const rnd = random(seed), shots = own(reel), old = shots.map((s) => s.clip + s.from).join(), b = shots.indexOf(best(reel)), fixed = (i) => shots.length > 3 && (i === b || i === shots.length - 1); let list = shots;
     for (let i = 0; i < 8; i++) { const free = shots.filter((_s, k) => !fixed(k)).map((s) => [rnd(), s]).sort((x, y) => x[0] - y[0]).map((x) => x[1]); list = shots.map((s, k) => (fixed(k) ? s : free.shift())); if (list.length < 2 || list.map((s) => s.clip + s.from).join() !== old) break; }
@@ -273,23 +274,40 @@
     return o;
   }
   // ---- what is written at T: [{ kind, text, sub, age, left, big }] ----
-  const MANY = { 2: 'DOUBLE KILL', 3: 'TRIPLE KILL', 4: 'QUAD KILL' };
-  function killText(x, k) {
-    const s = x.shot, name = s.names[k] || ''; if (k > 0) return { text: MANY[k + 1] || (k + 1) + ' KILLS', sub: name };
-    const how = s.method && !/unknown/i.test(s.method) ? s.method.toUpperCase() : ''; if (how && x.big) return { text: how, sub: name }; if (s.streak >= 3 && x.big && k === s.kills.length - 1) return { text: 'x' + s.streak + ' STREAK', sub: name };
-    return name ? { text: name, sub: '', small: true } : null;
+  // Every text and colour the user can change: [key, name, as it comes, where it is seen (the kind of word)]. {…} is filled in.
+  const TEXTS = [['end', 'Ending', '{kills} KILLS', 'end'], ['end2', 'Ending, small', '{name}', 'end'], ['title', 'Intro', '{name}', 'title'], ['title2', 'Intro, small', 'HIGHLIGHTS', 'title'], ['double', '2 kills', 'DOUBLE KILL', 'kill'], ['triple', '3 kills', 'TRIPLE KILL', 'kill'], ['quad', '4 kills', 'QUAD KILL', 'kill'], ['many', 'More kills', '{kills} KILLS', 'kill'], ['method', 'How you killed', '{method}', 'kill'], ['streak', 'Streak', 'x{streak} STREAK', 'kill'], ['who', 'Who you killed', '{enemy}', 'kill'], ['tag', 'Replay', 'REPLAY', 'tag'], ['count', 'Counter', 'KILLS', 'count']];
+  const INKS = [['kill', 'Kill text', '#ffd84a', 'kill'], ['who', 'Enemy name', '#ffffff', 'kill'], ['title', 'Intro', '#ffffff', 'title'], ['title2', 'Intro, small', '#ffd84a', 'title'], ['end', 'Ending', '#ffd84a', 'end'], ['end2', 'Ending, small', '#ffffff', 'end'], ['count', 'Counter', '#ffffff', 'count'], ['count2', 'Counter, small', '#ffd84a', 'count'], ['lyric', 'Lyrics', '#ffffff', 'lyric'], ['lit', 'Word being sung', '#ffd84a', 'lyric'], ['tag', 'Replay', '#ffffff', 'tag'], ['edge', 'Outline', '#0b0d12', 'kill']];
+  const BRIGHT = ['kill', 'title2', 'end', 'count2', 'lit'];        // the ones a colour set gives its bright colour
+  const SETS = [['Gold', '#ffd84a', '#ffffff', '#0b0d12'], ['Ice', '#6fd8ff', '#ffffff', '#07131f'], ['Fire', '#ff6a3d', '#fff3e0', '#1c0703'], ['Lime', '#9cf25a', '#ffffff', '#0a1406'], ['Pink', '#ff6fc4', '#ffffff', '#1d0616'], ['Violet', '#b48cff', '#ffffff', '#100825'], ['White', '#ffffff', '#ffffff', '#0b0d12'], ['Dark', '#15181d', '#15181d', '#ffffff']];
+  const FONTS = [['heavy', 'Heavy'], ['impact', 'Tall'], ['plain', 'Plain'], ['round', 'Comic'], ['serif', 'Serif'], ['mono', 'Typewriter']];
+  const plainText = (v) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 60), BASE_INK = Object.fromEntries(INKS.map((x) => [x[0], x[2]]));
+  // { say: only the changed texts, ink: only the changed colours, font, size }
+  function cleanText(t) {
+    const o = { say: {}, ink: {}, font: pick(FONTS, t && t.font), size: clamp(num(t && t.size, 1), 0.5, 1.8) }; if (!t) return o;
+    for (const [k, , d] of TEXTS) if (t.say && typeof t.say[k] === 'string' && t.say[k] !== d) o.say[k] = plainText(t.say[k]); for (const [k, , d] of INKS) if (t.ink && /^#[0-9a-f]{6}$/i.test(t.ink[k]) && t.ink[k].toLowerCase() !== d) o.ink[k] = t.ink[k].toLowerCase(); return o;
   }
+  function inkSet(text, name) { const s = SETS.find((x) => x[0] === name); if (!s) return text; const ink = {}; for (const [k] of INKS) ink[k] = k === 'edge' ? s[3] : BRIGHT.includes(k) ? s[1] : s[2]; return cleanText({ ...text, ink }); }
+  const sayOf = (reel, k) => { const t = reel.text; return t && typeof t.say[k] === 'string' ? t.say[k] : TEXTS.find((x) => x[0] === k)[2]; };
+  // {name}, {kills}, {enemy}, {method}, {streak} filled in; "1 KILLS" is put right
+  const fill = (text, v) => text.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k] == null ? '' : v[k]) : m)).replace(/\b1 (kill)s\b/gi, '1 $1').replace(/\s+/g, ' ').trim();
+  function killText(x, k, reel, auto) {
+    const s = x.shot, v = { enemy: s.names[k] || '', name: reel.name || '', kills: k + 1, streak: s.streak || '', method: s.method && !/unknown/i.test(s.method) ? s.method.toUpperCase() : '' }, own = !auto && s.says && s.says[k], sub = fill(sayOf(reel, 'who'), v), by = (key) => ({ text: fill(sayOf(reel, key), v), sub });
+    let w = null; if (own) w = { text: fill(own, v), sub }; else if (k > 0) w = by(k === 1 ? 'double' : k === 2 ? 'triple' : k === 3 ? 'quad' : 'many'); else if (v.method && x.big) w = by('method'); else if (s.streak >= 3 && x.big && k === s.kills.length - 1) w = by('streak');
+    if (!w || !w.text) w = v.enemy && sub ? { text: sub, sub: '', small: true } : null; return w;
+  }
+  function titleOf(reel) { const v = { name: reel.name || '' }, text = fill(sayOf(reel, 'title'), v), sub = fill(sayOf(reel, 'title2'), v); return text ? { text, sub } : { text: sub, sub: '' }; }
   function words(L, reel, T, S) {
     const out = [], fx = reel.fx, total = L.kills.length, role = S.shot.role;
-    if (fx.intro) { const x = L.shots.find((q) => q.shot.role !== 'intro'); if (x && L.shots[0].shot.role === 'intro') { const to = Math.max(x.t0 + 900, Math.min(x.t0 + 2200, x.kills[0].t - 150)), age = T - x.t0, left = to - T; if (age >= 0 && left > 0) out.push({ kind: 'title', text: reel.name || 'HIGHLIGHTS', sub: reel.name ? 'HIGHLIGHTS' : '', age, left, dim: 0.5 * Math.min(1, left / 250) }); } }
+    if (fx.intro) { const x = L.shots.find((q) => q.shot.role !== 'intro'); if (x && L.shots[0].shot.role === 'intro') { const to = Math.max(x.t0 + 900, Math.min(x.t0 + 2200, x.kills[0].t - 150)), age = T - x.t0, left = to - T; if (age >= 0 && left > 0) out.push({ kind: 'title', ...titleOf(reel), age, left, dim: 0.5 * Math.min(1, left / 250) }); } }
     const titled = out.length > 0;
-    if (role === 'replay') out.push({ kind: 'tag', text: 'REPLAY', age: T - S.t0, left: S.t1 - T });
+    if (role === 'replay') out.push({ kind: 'tag', text: fill(sayOf(reel, 'tag'), { name: reel.name || '' }), age: T - S.t0, left: S.t1 - T });
     const lastX = L.shots[L.shots.length - 1], lastK = lastX.kills[lastX.kills.length - 1], endAt = Math.max(lastK.t + 900, lastX.t1 - 3000), ending = fx.end && total > 0 && T >= endAt;
-    if (ending) out.push({ kind: 'end', text: total + (total === 1 ? ' KILL' : ' KILLS'), sub: reel.name || '', age: T - endAt, left: L.total - T, dim: 0.5 * ease((T - endAt) / 400) });
-    if (fx.text && !titled && !ending && role !== 'intro') { let q = null; for (const y of S.kills) if (y.t <= T) q = y; if (q && T - q.t < 1300) { const w = role || S.shot.none ? null : killText(S, q.k); if (w) { const nx = S.kills[S.kills.indexOf(q) + 1]; out.push({ kind: 'kill', ...w, low: fx.lyrics && fx.layer && L.lyrics.length > 0, big: S.big, age: T - q.t, left: Math.min(q.t + 1300, S.t1, nx ? nx.t : 1e12) - T }); } } }
-    if (fx.count && !ending && !titled && role !== 'intro') { let n = 0, was = -1e9; for (const t of L.kills) if (t <= T) { n++; was = t; } if (n) out.push({ kind: 'count', text: String(n), age: T - was, left: 1e9 }); }
+    if (ending) out.push({ kind: 'end', text: fill(sayOf(reel, 'end'), { kills: total, name: reel.name || '' }), sub: fill(sayOf(reel, 'end2'), { kills: total, name: reel.name || '' }), age: T - endAt, left: L.total - T, dim: 0.5 * ease((T - endAt) / 400) });
+    if (fx.text && !titled && !ending && role !== 'intro') { let q = null; for (const y of S.kills) if (y.t <= T) q = y; if (q && T - q.t < 1300) { const w = role || S.shot.none ? null : killText(S, q.k, reel); if (w) { const nx = S.kills[S.kills.indexOf(q) + 1]; out.push({ kind: 'kill', ...w, low: fx.lyrics && fx.layer && L.lyrics.length > 0, big: S.big, age: T - q.t, left: Math.min(q.t + 1300, S.t1, nx ? nx.t : 1e12) - T }); } } }
+    if (fx.count && !ending && !titled && role !== 'intro') { let n = 0, was = -1e9; for (const t of L.kills) if (t <= T) { n++; was = t; } if (n) out.push({ kind: 'count', text: String(n), sub: n === 1 && /^kills$/i.test(sayOf(reel, 'count')) ? sayOf(reel, 'count').slice(0, -1) : fill(sayOf(reel, 'count'), { name: reel.name || '' }), age: T - was, left: 1e9 }); }
     if (fx.lyrics && !ending && !titled) { const l = L.lyrics.find((x) => x.t <= T && x.to > T); if (l) { let now = 0; while (now + 1 < l.at.length && l.at[now + 1] <= T) now++; out.push({ kind: 'lyric', style: reel.lyric, text: l.text, now, wordAge: T - l.at[now], age: T - l.t, left: l.to - T }); } }
-    return out;
+    const t = reel.text || {}, st = { ink: { ...BASE_INK, ...t.ink }, font: t.font || 'heavy', size: t.size || 1 }; for (const w of out) w.st = st;
+    return out.filter((w) => w.text || w.sub);
   }
 
   // Only a reel that makes sense gets through (it comes from a page or an old file). clips: id -> { durMs }
@@ -300,14 +318,14 @@
       const c = s && clips.get(s.clip); if (!c || !(c.durMs > 0)) continue;
       const kills = (Array.isArray(s.kills) ? s.kills : []).slice(0, 6).filter((k) => Number.isFinite(k) && k >= 0 && k <= c.durMs).sort((a, b) => a - b); if (!kills.length) continue;
       shots.push({ clip: s.clip, title: c.title, durMs: c.durMs, kills, lead: whole(s.lead, 1, 32, 2), tail: whole(s.tail, 1, 32, 2), gaps: kills.slice(1).map((_k, i) => whole((s.gaps || [])[i], 1, 32, 1)), from: clamp(num(s.from, 0), 0, kills[0]), to: clamp(num(s.to, c.durMs), kills[kills.length - 1], c.durMs), trans: TRANS.some((t) => t[0] === s.trans) ? s.trans : 'cut',
-        big: whole(s.big, 0, 2, 1), score: clamp(num(s.score, kills.length), -100, 1000), method: String(s.method || '').slice(0, 24), streak: whole(s.streak, 0, 9999, 0), names: kills.map((_k, i) => String((s.names || [])[i] || '').slice(0, 40)), none: s.none === true, role: ['intro', 'replay'].includes(s.role) ? s.role : '' });
+        big: whole(s.big, 0, 2, 1), score: clamp(num(s.score, kills.length), -100, 1000), method: String(s.method || '').slice(0, 24), streak: whole(s.streak, 0, 9999, 0), names: kills.map((_k, i) => String((s.names || [])[i] || '').slice(0, 40)), none: s.none === true, ...(Array.isArray(s.says) ? { says: kills.map((_k, i) => plainText(s.says[i])) } : {}), role: ['intro', 'replay'].includes(s.role) ? s.role : '' });
     }
     const start = whole(r.start, 0, Math.max(0, nb - 4), 0);
     // Reels from before the switches keep their picture: nothing new is switched on in them.
     const old = r.v !== 2 && r.fx, fx = fxOf(r.fx); if (old) for (const [k] of FX) if (typeof r.fx[k] !== 'boolean') fx[k] = false;
     if (!shots.some((s) => s.role === 'intro')) fx.intro = false; if (!shots.some((s) => s.role === 'replay')) fx.replay = false;
-    return { v: 2, seed: whole(r.seed, 0, 4294967295, 1), shots, start, end: whole(r.end, Math.min(nb, start + 4), nb, nb), drop: whole(r.drop, -1, nb, -1), hand: r.hand === true, late: Math.round(clamp(num(r.late, 0), -1500, 1500)), fx, power: clamp(num(r.power, 1), 0.4, 1.6), want: whole(r.want, 10, 120, 30), look: pick(LOOKS, old ? 'none' : r.look), shape: pick(SHAPES, r.shape), lyric: pick(LYRICS, r.lyric), name: String(r.name || '').replace(/[\u0000-\u001f]/g, '').slice(0, 24) };
+    return { v: 2, seed: whole(r.seed, 0, 4294967295, 1), shots, start, end: whole(r.end, Math.min(nb, start + 4), nb, nb), drop: whole(r.drop, -1, nb, -1), hand: r.hand === true, late: Math.round(clamp(num(r.late, 0), -1500, 1500)), text: cleanText(r.text), fx, power: clamp(num(r.power, 1), 0.4, 1.6), want: whole(r.want, 10, 120, 30), look: pick(LOOKS, old ? 'none' : r.look), shape: pick(SHAPES, r.shape), lyric: pick(LYRICS, r.lyric), name: String(r.name || '').replace(/[\u0000-\u001f]/g, '').slice(0, 24) };
   }
-  const api = { TRANS, FX, LOOKS, SHAPES, LYRICS, STYLES, fxOf, styled, setStory, rank, own, best, dropsOf, loudness, reword, cleanLyrics, whenAt, foeAt, camera, freezeOf, NO_SONG, SHOWS_LATE, MAX_SHOTS, momentsOf, shotOf, make, shuffle, refit, mix, moveKill, trim, beatMs, heavy, beatsOf, length, clock, layout, srcAt, shotAt, look, clean, clamp };
+  const api = { TEXTS, INKS, SETS, FONTS, inkSet, sayOf, killText, cleanText, TRANS, FX, LOOKS, SHAPES, LYRICS, STYLES, fxOf, styled, setStory, rank, own, best, dropsOf, loudness, reword, cleanLyrics, whenAt, foeAt, camera, freezeOf, NO_SONG, SHOWS_LATE, MAX_SHOTS, momentsOf, shotOf, make, shuffle, refit, mix, moveKill, trim, beatMs, heavy, beatsOf, length, clock, layout, srcAt, shotAt, look, clean, clamp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ReelPlan = api;
 })(typeof window !== 'undefined' ? window : globalThis);

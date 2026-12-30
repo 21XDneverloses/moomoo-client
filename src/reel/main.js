@@ -75,8 +75,8 @@ module.exports = function setup(d) {
     if (!s || typeof s.file !== 'string' || !/^[\w-]{1,60}\.song$/.test(s.file) || !s.beat || !Array.isArray(s.beat.beats)) return null;
     const t = (v, n = 160) => String(v == null ? '' : v).slice(0, n), b = s.beat, nums = (a, max) => (Array.isArray(a) ? a : []).slice(0, max).map(Number).filter(Number.isFinite), beats = nums(b.beats, 20000);
     if (beats.length < 4 || beats.some((v, i) => i && v <= beats[i - 1])) return null;
-    const words = P.cleanLyrics(s.lyrics);
-    return { ...(words ? { lyrics: words } : {}), file: s.file, title: t(s.title), by: t(s.by), licence: t(s.licence, 40), note: t(s.note), page: /^https:\/\//.test(s.page) ? t(s.page, 500) : '', from: t(s.from, 40), beat: { durMs: Number(b.durMs) || beats[beats.length - 1], bpm: Number(b.bpm) || 120, sure: !!b.sure, silent: !!b.silent, strong: Math.min(3, Math.max(0, Math.round(Number(b.strong) || 0))), beats, energy: nums(b.energy, 20000), peaks: nums(b.peaks, 2000) } };
+    let words = P.cleanLyrics(s.lyrics); if (words && s.timed !== 2) words = words.map((x) => ({ ...x, t: Math.max(0, x.t - 300), to: Math.max(1, x.to - 200), at: x.at.map((v) => Math.max(0, v - 200)) }));      // written by the first version, which was late
+    return { ...(words ? { lyrics: words, timed: 2 } : {}), file: s.file, title: t(s.title), by: t(s.by), licence: t(s.licence, 40), note: t(s.note), page: /^https:\/\//.test(s.page) ? t(s.page, 500) : '', from: t(s.from, 40), beat: { durMs: Number(b.durMs) || beats[beats.length - 1], bpm: Number(b.bpm) || 120, sure: !!b.sure, silent: !!b.silent, strong: Math.min(3, Math.max(0, Math.round(Number(b.strong) || 0))), beats, energy: nums(b.energy, 20000), peaks: nums(b.peaks, 2000) } };
   }
   function keep(x) {
     const s = x && x.song ? cleanSong(x.song) : null; if (x && x.song && !s) return { error: 'That song can\'t be used.' };

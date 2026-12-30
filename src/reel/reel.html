@@ -10,7 +10,7 @@
 <body>
 <main id="room"><canvas id="view"></canvas><div class="load" id="load">Looking through your clips…</div></main>
 <aside>
-  <nav class="seg" id="tabs" role="tablist"><button data-v="song" role="tab">Song</button><button data-v="lyrics" role="tab">Lyrics</button><button data-v="clips" role="tab">Clips</button><button data-v="look" role="tab">Effects</button><button data-v="shot" role="tab">Shot</button></nav>
+  <nav class="seg" id="tabs" role="tablist"><button data-v="song" role="tab">Song</button><button data-v="lyrics" role="tab">Lyrics</button><button data-v="clips" role="tab">Clips</button><button data-v="look" role="tab">Effects</button><button data-v="text" role="tab">Text</button><button data-v="shot" role="tab">Shot</button></nav>
   <section data-tab="song">
     <div id="songNow"></div>
     <button id="own" class="wide">Add my own song file</button>
@@ -38,6 +38,18 @@
     <label class="line">Length <select id="want"><option value="15">About 15 s</option><option value="30">About 30 s</option><option value="45">About 45 s</option><option value="60">About 1 min</option><option value="90">About 1½ min</option></select></label>
     <button id="again" class="wide">Edit it for me again</button>
     <p class="note">Picks your best clips again and starts over. Undo brings your version back.</p>
+  </section>
+  <section data-tab="text">
+    <h3>What it says</h3>
+    <div id="says"></div>
+    <p class="note">{kills}, {name}, {enemy}, {method} and {streak} are filled in by themselves. An empty box shows nothing. To change one kill only, click its shot on the timeline.</p>
+    <h3>Colours</h3>
+    <div id="sets"></div>
+    <div id="inks"></div>
+    <h3>Letters</h3>
+    <label class="line">Font <select id="font"></select></label>
+    <label class="line">Size <input id="size" type="range" min="0.6" max="1.6" step="0.05"><output id="sizeIs"></output></label>
+    <button id="textBack" class="wide">Back to how it was made</button>
   </section>
   <section data-tab="shot"><div id="shot"></div></section>
 </aside>
