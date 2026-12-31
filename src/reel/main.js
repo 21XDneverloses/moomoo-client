@@ -20,7 +20,7 @@ module.exports = function setup(d) {
   function recall() { if (memoed) return; memoed = true; try { const m = JSON.parse(fs.readFileSync(memo, 'utf8')); if (m.v !== 1) return; for (const [k, x] of m.checked) checked.set(k, x); for (const [k, x] of m.aims) aims.set(k, x); } catch { /* the first time */ } }
   function remind() { const ids = new Set(known.keys()), one = (k) => k.split(':')[0], m = { v: 1, checked: [...checked].filter(([k, x]) => !x.bad && ids.has(one(k))), aims: [...aims].filter(([k]) => ids.has(k)) }; fs.promises.mkdir(root, { recursive: true }).then(() => fs.promises.writeFile(memo, JSON.stringify(m))).catch((e) => log('reel clips.json: ' + e.message)); }
   const lyrics = createLyrics({ dir: path.join(app.getPath('userData'), 'speech'), log, fetch: (u, o) => require('electron').net.fetch(u, o), fork: (f) => require('electron').utilityProcess.fork(f, [], { serviceName: 'MooMoo Client lyrics' }), ...(d.lyrics || {}) });
-  const ai = createAi({ dir: path.join(app.getPath('userData'), 'speech'), log, fetch: (u, o) => require('electron').net.fetch(u, o), fork: (f) => require('electron').utilityProcess.fork(f, [], { serviceName: 'MooMoo Client AI' }) });
+  const ai = createAi({ log });
   const alive = (w) => !!(w && !w.isDestroyed()), tell = (what, x) => { if (alive(win)) win.webContents.send('reel', what, x); };
   const songUrl = (f) => `${base}reel/song/${f}`;
   const where = (id) => { for (const l of LIBS) { const c = lib.get(l, id); if (c) return { l, c }; } return null; };
@@ -142,7 +142,7 @@ module.exports = function setup(d) {
       if (action === 'load') {
         const list = await clips(), old = await saved(); let s = cleanSong(old.song), lost = 0; const songGone = !!s && !fs.existsSync(path.join(songDir, s.file)); if (songGone) s = null; song = s;
         const reel = P.clean(old.reel, known, s && s.beat); if (reel) lost = old.reel.shots.length - reel.shots.length;
-        return { ...list, lyrics: { have: lyrics.have(), mb: lyrics.mb }, ai: { have: ai.have(), mb: ai.mb }, base, song: s && { ...s, url: songUrl(s.file) }, reel, lost, songGone, theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent }, inMatch: !!inMatch() };
+        return { ...list, lyrics: { have: lyrics.have(), mb: lyrics.mb }, base, song: s && { ...s, url: songUrl(s.file) }, reel, lost, songGone, theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent }, inMatch: !!inMatch() };
       }
       if (action === 'clips') return await clips();
       if (action === 'keep') return keep(x);
@@ -165,10 +165,7 @@ module.exports = function setup(d) {
         return { lines: P.cleanLyrics(await lyrics.make(x.samples, x.samples.length / 16, (p) => tell('hear', p))) };
       }
       if (action === 'hearStop') { lyrics.cancel(); return { ok: true }; }
-      if (action === 'aiGet') { await ai.get((p) => tell('ai', p)); return { ok: true }; }
-      if (action === 'aiAsk') { if (inMatch()) return { error: 'Leave your match first. The AI needs your computer for a moment.' }; const y = (x && x.ctx) || {}; return await ai.ask((x && Array.isArray(x.parts) ? x.parts : []).slice(0, 8).map((p) => String(p).slice(0, 200)), { kills: (Array.isArray(y.kills) ? y.kills : []).slice(0, 40).map((k) => String(k).slice(0, 24)), secs: Number(y.secs) || 0, lyrics: !!y.lyrics, thumb: !!y.thumb }); }
-      if (action === 'aiStop') { ai.cancel(); return { ok: true }; }
-      if (action === 'aiRemove') { await ai.remove(); return { ok: true }; }
+      if (action === 'aiAsk') { const y = (x && x.ctx) || {}; return await ai.ask((x && Array.isArray(x.parts) ? x.parts : []).slice(0, 8).map((p) => String(p).slice(0, 200)), { kills: (Array.isArray(y.kills) ? y.kills : []).slice(0, 60).map((k) => String(k).slice(0, 24)), now: Number(y.now) || 0, thumb: !!y.thumb }); }
       if (action === 'cancel') { if (job) job.cancel(); return { ok: true }; }
       if (action === 'show') { const at = made && where(made); if (at) shell.showItemInFolder(lib.fileOf(at.l, made)); return { ok: !!at }; }
       if (action === 'credit') { const t = credit(cleanSong(x)); if (t) await clipboard.writeText(t); return { ok: !!t }; }

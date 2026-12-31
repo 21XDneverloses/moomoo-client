@@ -1,0 +1,6 @@
+'use strict';
+// After a change of src/reel/sayings.js: node scripts/sense-bank.js   (writes src/reel/sayings.bin, about a minute or two)
+const fs = require('fs'), path = require('path'), os = require('os'), { Worker, isMainThread, parentPort, workerData } = require('worker_threads'), R = path.join(__dirname, '../src/reel');
+const Say = require(R + '/sayings'), all = ['REEL', 'KILL', 'THUMB'].flatMap((k) => Say.list(Say[k])).map((x) => x[1].toLowerCase().replace(/['’`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
+if (isMainThread) { const n = Math.max(1, Math.min(8, os.cpus().length)), out = Buffer.alloc(all.length * 384); let left = n; for (let i = 0; i < n; i++) new Worker(__filename, { workerData: [i, n] }).on('message', ([j, v]) => Buffer.from(v).copy(out, j * 384)).on('error', (e) => { throw e; }).on('exit', () => { if (!--left) { fs.writeFileSync(R + '/sayings.bin', out); console.log(all.length + ' sentences'); } }); }
+else { const m = require(R + '/sense').open(fs.readFileSync(R + '/sense.bin')), [a, n] = workerData; for (let j = a; j < all.length; j += n) { const e = m.embed(all[j]); let top = 0; for (const x of e) top = Math.max(top, Math.abs(x)); parentPort.postMessage([j, new Uint8Array(Int8Array.from(e, (x) => Math.round(x / top * 127)).buffer)]); } }

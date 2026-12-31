@@ -241,7 +241,7 @@ $('tell').onsubmit = (e) => {
   if (/^(ideas?|suggest(ions?)?|what (can|should|could) (i|you|we) (improve|change|do)( on this)?|improve it|make it better|help)$/.test(t)) { inp.value = ''; return ideas(true); }
   if (/^((even|a bit|a little|some|do) )*(more|again|same again|do it again|more of that)$/.test(t) && lastSaid) text = lastSaid; if (!text) { inp.focus(); return; } if (thinking) return; stop();
   // Rules do what they know at once. The pieces they don't, the AI turns into things they know.
-  if (info.ai.have && aiOn()) { const x = tellOnce(text); const parts = [...x.missed, ...x.unsure.map((y) => y[0])]; if (parts.length) return void think(text, parts); } carry([text], text, {});
+  { const x = tellOnce(text), parts = [...x.missed, ...x.unsure.map((y) => y[0])]; if (parts.length) return void think(text, parts); } carry([text], text, {});
 };
 const tellCtx = (r, x) => ({ layout: () => P.layout(r, beat(), aims), T, song: beat(), clips, aims, thumb: tab === 'thumb', mess, ...x });
 function tellOnce(text) { const r = JSON.parse(JSON.stringify(reel)); return ReelTell.tell(P, r, text, tellCtx(r)); }
@@ -251,24 +251,20 @@ function carry(list, text, { solved = [], cannot = [] }) {
   change(() => { for (const one of list) { const x = ReelTell.tell(P, reel, one, tellCtx(reel, { whole: one !== text })); if (one === text) { x.missed = x.missed.filter((y) => !solved.includes(y)); for (const [p, t] of x.unsure) if (solved.includes(p)) x.cant.splice(x.cant.indexOf(t), 1); } for (const k of ['did', 'same', 'missed', 'cant']) r[k].push(...x[k]); r.thumb = r.thumb || x.thumb; if (rank.indexOf(x.redo) > rank.indexOf(r.redo)) r.redo = x.redo; }
     if (r.thumb) tab = 'thumb'; if (r.did.length) lastSaid = text; if (r.redo === 'new') reel = auto(); else if (r.redo === 'cut') { const h = reel.hand && [reel.start, reel.end]; reel = P.refit(reel, beat(), aims); if (h) { [reel.start, reel.end] = h; reel.hand = true; } } else if (r.redo === 'mix') { reel.seed = seed(); P.mix(reel.shots, reel.seed, reel.fx.vary, reel.taste.trans, reel.dose.trans); if (reel.fx.match) P.matchCuts(reel.shots, aims, P.beatMs(beat()), reel.taste.trans); } sel = Math.min(sel, reel.shots.length - 1); if (r.redo === 'new') T = 0; });
   const did = [...new Set(r.did)], same = [...new Set(r.same)], all = [did.length ? `Done: ${did.join(', ')}.` : '', same.length ? `Already so: ${same.join(', ')}.` : ''].filter(Boolean).join(' '); if (reel.shape !== shape) { fit(); still(); } $('tellText').value = r.missed.join(', '); say(all, false, 9000);
-  tips(r.missed, all); if (r.cant.length) { const b = $('tips'); b.prepend(...r.cant.map((x) => el('span', '', x))); b.hidden = false; } if (r.missed.length) { app.call('took', 'not understood: ' + r.missed.join(' | ')); if (!info.ai.have) $('tips').append(btn(`Get the AI, it understands more (${info.ai.mb} MB)`, () => aiPanel(), 'save')); }       // (only in the log on this computer)
+  tips(r.missed, all); if (r.cant.length) { const b = $('tips'); b.prepend(...r.cant.map((x) => el('span', '', x))); b.hidden = false; } if (r.missed.length) { app.call('took', 'not understood: ' + r.missed.join(' | ')); }       // (only in the log on this computer)
 }
 // ---- the AI ----
-let thinking = false, getting = false; const aiOn = () => { try { return localStorage.getItem('reelAi') !== 'off'; } catch { return true; } };
-function paintAi() { const b = $('ai'); b.textContent = getting ? 'Downloading…' : thinking ? 'Thinking…' : 'AI'; b.classList.toggle('on', info.ai.have && aiOn()); $('tellGo').disabled = thinking; }
+let thinking = false; const plainText = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), learnt = () => { try { return JSON.parse(localStorage.getItem('reelLearnt')) || {}; } catch { return {}; } };
+const learn = (piece, command) => { try { const l = learnt(); delete l[plainText(piece)]; l[plainText(piece)] = command; localStorage.setItem('reelLearnt', JSON.stringify(Object.fromEntries(Object.entries(l).slice(-200)))); } catch { /* until the window closes */ } };
 async function think(text, parts) {
-  thinking = true; paintAi(); say('Thinking…', false, 60000); const at = copy(), r = await app.call('aiAsk', { parts, ctx: { kills: ReelIdeas.killsOf(L).map((q) => q.x.shot.names[q.k] || ''), secs: L.total / 1000, lyrics: !!(song && song.lyrics && song.lyrics.length), thumb: tab === 'thumb' } }); thinking = false; paintAi();
-  if (r && r.cancelled) return say(''); if (copy() !== at) return say('The reel changed while I was thinking. Press "Do it" again.');
-  if (!r || !r.lines) { carry([text], text, {}); if (r && r.error) say(r.error, true); return; } carry([...r.lines, text], text, { solved: r.solved, cannot: r.cannot });
+  thinking = true; $('tellGo').disabled = true; say('Thinking…', false, 30000); const at = copy(), known = learnt(), old = parts.filter((p) => known[plainText(p)]), ks = ReelIdeas.killsOf(L), x = L.shots[P.shotAt(L, T)], rest = parts.filter((p) => !old.includes(p));
+  const r = rest.length ? await app.call('aiAsk', { parts: rest, ctx: { kills: ks.map((q) => q.x.shot.names[q.k] || ''), now: ks.findIndex((q) => q.x === x) + 1, thumb: tab === 'thumb' } }) : { found: [] }; thinking = false; $('tellGo').disabled = false; if (r && r.cancelled) return say(''); if (copy() !== at) return say('The reel changed while I was thinking. Press "Do it" again.');
+  if (!r || !r.found) return carry([text], text, {}); const of = (a) => r.found.filter((f) => f.act === a), cannot = of('cannot').map((f) => f.piece), asks = of('ask');
+  carry([...sorted([...old.map((p) => known[plainText(p)]), ...of('do').map((f) => f.commands[0])]), text], text, { solved: parts.filter((p) => !r.found.some((f) => f.piece === p && f.act === 'lost')), cannot }); if (!asks.length) return; const b = $('tips'); b.hidden = false; b.classList.add('list');
+  for (const f of asks) { const d = el('div', 'asks'); d.append(el('span', '', `"${f.piece}": what do you mean?`)); for (const c of f.commands) d.append(btn(c[0].toUpperCase() + c.slice(1), () => { learn(f.piece, c); d.remove(); const left = [...b.querySelectorAll('.asks')]; carry([c], c, {}); if (left.length) { b.append(...left); b.classList.add('list'); b.hidden = false; } }, 'save')); d.append(btn('None of these', () => { d.remove(); if (!b.children.length) b.hidden = true; }, '')); b.append(d); }
 }
-function aiPanel() {
-  const b = $('tips'); b.textContent = ''; b.hidden = false; b.classList.add('list'); const row = el('div', 'aiRow');
-  if (getting) { b.append(el('span', '', 'Downloading the AI…')); const bar = el('div', 'bar'); bar.id = 'aiBar'; bar.append(el('i')); row.append(btn('Stop', () => app.call('aiStop'))); b.append(bar, row); return; }
-  b.append(el('span', '', info.ai.have ? `The AI is on this computer (${info.ai.mb} MB). It works out longer or unusual requests. Nothing you type is sent anywhere.` : `A small AI that runs on this computer, so you can type what you want in your own words. It is free, takes ${info.ai.mb} MB on your disk once, and nothing you type is sent anywhere.`));
-  if (!info.ai.have) row.append(btn(`Download (${info.ai.mb} MB)`, aiGet, 'save')); else row.append(btn(aiOn() ? 'Turn off' : 'Turn on', () => { try { localStorage.setItem('reelAi', aiOn() ? 'off' : 'on'); } catch { /* until the window closes */ } paintAi(); aiPanel(); }), btn('Delete it', async () => { const r = await app.call('aiRemove'); if (r && r.ok) info.ai.have = false; else say((r && r.error) || 'That didn\'t work.', true); paintAi(); aiPanel(); })); b.append(row);
-}
-async function aiGet() { getting = true; paintAi(); aiPanel(); const r = await app.call('aiGet'); getting = false; if (r && r.ok) { info.ai.have = true; say('The AI is ready. Type what you want.'); } else if (r && r.error) say(r.error, true); paintAi(); if (!$('tips').hidden) aiPanel(); }
-$('ai').onclick = () => { if (!$('tips').hidden && $('tips').querySelector('.aiRow')) $('tips').hidden = true; else aiPanel(); };
+// Kills keep their number until every line that names one is done: taking out and moving comes last, the highest first
+const sorted = (l) => { const late = (c) => (/^(include|dont take)/.test(c) ? 1 : /^remove/.test(c) ? 2 - (/last/.test(c) ? 99 : Number((/\d+/.exec(c) || [0])[0])) / 1000 : /^(only (the best|fights)|swap|shuffle|reverse|other clips|\w+ clips (first|last))/.test(c) ? 3 : /^(shorter|longer)/.test(c) ? 4 : 0); return [...new Set(l)].map((c, i) => [late(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]); };
 // What wasn't understood, with things to click instead
 function tips(missed, done) {
   const box = $('tips'); box.classList.remove('list'); box.textContent = ''; box.hidden = !missed.length; if (!missed.length) return; const t = missed.join(' ');
@@ -322,8 +318,8 @@ function grab(id, src) {
 }
 // The best kills are looked at first: one with a shop list or a chat over the fight makes a bad picture
 async function look() {
-  const todo = H9.killsOf(L).filter((y) => !mess.has(H9.keyOf(y))).sort((a, b) => b.x.shot.score - a.x.shot.score).slice(0, Math.max(0, 14 - mess.size)); if (!todo.length) return; const g = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-  for (const y of todo) { const s = y.x.shot, src = Math.max(0, s.kills[y.q.k] - 90), key = H9.keyOf(y); if (mess.has(key)) continue; const p = await grab(s.clip, src); mess.set(key, p ? H9.messOf(g, p.img) : 1); grabs.delete(s.clip + '|' + Math.round(src)); if (tab !== 'thumb') return; }
+  const todo = H9.killsOf(L).filter((y) => !mess.has(H9.keyOf(y))).sort((a, b) => b.x.shot.score - a.x.shot.score).slice(0, 24); if (!todo.length) return; const g = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  for (const y of todo) { const s = y.x.shot, src = Math.max(0, s.kills[y.q.k] - 90), key = H9.keyOf(y); if (mess.has(key)) continue; if ([...mess.values()].filter((v) => v < 0.3).length >= 5) return; const p = await grab(s.clip, src); mess.set(key, p ? H9.messOf(g, p.img) : 1); grabs.delete(s.clip + '|' + Math.round(src)); if (tab !== 'thumb') return; }
 }
 let looking = null;
 async function picsFor(thumb) { const l = H9.shotsOf(P, { ...reel, thumb }, L, clips, mess); return (await Promise.all(l.map(async (s) => { const g = await grab(s.x.shot.clip, s.src); return g && { ...g, foe: s.foe, name: s.name }; }))).filter(Boolean); }
@@ -365,7 +361,6 @@ $('save').onclick = save; $('oShow').onclick = () => app.call('show'); $('oCredi
 $('oStop').onclick = () => app.call('close'); $('oClose').onclick = () => { if (asking) { asking = false; over('Making the video…', '', { bar: true, close: 'Cancel' }); } else if (saving) app.call('cancel'); else $('over').hidden = true; };
 app.on((what, x) => {
   if (what === 'progress') progress(x); else if (what === 'aim') { if (x.aim) aims[x.id] = x.aim; } else if (what === 'hear') { if (hearing) lySay(x); } else if (what === 'closing') { asking = true; over('The reel is still being saved.', 'Closing the window now stops it, and nothing is kept of the video.', { bar: true, oStop: true, close: 'Keep saving' }); }
-  else if (what === 'ai') { const b = $('aiBar'); if (b) b.firstElementChild.style.width = Math.round(x * 100) + '%'; }
   else if (what === 'match' && playing) { stop(); say('Paused, because your match started.'); }
 });
 addEventListener('keydown', (e) => {

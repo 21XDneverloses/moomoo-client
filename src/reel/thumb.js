@@ -12,10 +12,10 @@
   const STYLES = [
     ['hype', 'Hype', { zoom: 1.15, ink: '#ffe14a', at: 'bottom', tilt: true, look: 'vivid', dark: 0.15, mark: 'both' }],
     ['clean', 'Clean', { zoom: 1, ink: '#ffffff', at: 'left', tilt: false, look: 'none', dark: 0.35, mark: 'none' }],
-    ['neon', 'Neon', { zoom: 1.1, ink: '#57e8ff', at: 'middle', tilt: false, look: 'cold', dark: 0.55, mark: 'none', border: true }],
+    ['neon', 'Neon', { zoom: 1.1, ink: '#57e8ff', at: 'bottom', tilt: false, look: 'cold', dark: 0.55, mark: 'none', border: true }],
     ['versus', 'Versus', { zoom: 1.5, ink: '#ffffff', at: 'bottom', tilt: true, look: 'vivid', dark: 0.1, mark: 'none' }],
     ['three', 'Three kills', { zoom: 1.1, ink: '#ffe14a', at: 'bottom', tilt: true, look: 'vivid', dark: 0.1, mark: 'circle' }],
-    ['number', 'Big number', { zoom: 1.05, ink: '#ff4d4d', at: 'middle', tilt: false, look: 'punchy', dark: 0.5, mark: 'none' }],
+    ['number', 'Big number', { zoom: 1.05, ink: '#ff4d4d', at: 'right', tilt: false, look: 'punchy', dark: 0.35, mark: 'none' }],
     ['film', 'Film', { zoom: 1, ink: '#fff3d6', at: 'bottom', tilt: false, look: 'warm', dark: 0.25, mark: 'none' }],
     ['mono', 'Black and red', { zoom: 1.2, ink: '#ff3b3b', at: 'right', tilt: true, look: 'grey', dark: 0.25, mark: 'circle' }],
   ];
@@ -33,7 +33,7 @@
   // How good a kill is for a picture: a strong one, the enemy near but not on top of you, a clean copy without the mods
   // mess: Map of clip|kill -> how much writing (a shop list, a chat) lies over the fight, 0 to 1; need: the style shows where the enemy is
   const keyOf = (y) => y.x.shot.clip + '|' + Math.round(y.x.shot.kills[y.q.k]);
-  function worth(P, y, clips, mess, need) { const s = y.x.shot, c = (clips || []).find((k) => k.id === s.clip), f = P.foeAt(y.x, y.q, s.kills[y.q.k] - 90); let v = s.score + (y.x.big === 2 ? 2 : 0) + (c && c.clean ? 3 : 0) + (y.q.k ? 1 : 0); if (f) { const d = Math.hypot((f[0] - 0.5) * 16 / 9, f[1] - 0.5); v += (d > 0.05 && d < 0.4 ? 2 : -1) + (need ? 4 : 0); } if (mess && mess.has(keyOf(y))) v -= 9 * mess.get(keyOf(y)); return v; }
+  function worth(P, y, clips, mess, need) { const s = y.x.shot, c = (clips || []).find((k) => k.id === s.clip), f = P.foeAt(y.x, y.q, s.kills[y.q.k] - 90); let v = s.score + (y.x.big === 2 ? 2 : 0) + (c && c.clean ? 3 : 0) + (y.q.k ? 1 : 0); if (f) { const d = Math.hypot((f[0] - 0.5) * 16 / 9, f[1] - 0.5); v += (d > 0.05 && d < 0.4 ? 2 : -1) + (need ? 4 : 0); } if (mess && mess.size) v -= 12 * (mess.has(keyOf(y)) ? mess.get(keyOf(y)) : 0.5); return v; }
   function shotsOf(P, reel, L, clips, mess) {
     const t = clean(reel.thumb), all = killsOf(L); if (!all.length) { const x = L.shots[0]; return x ? [{ x, q: null, src: (x.shot.from + x.shot.to) / 2, foe: null, name: '' }] : []; }
     const need = t.mark !== 'none' || t.style === 'versus', best = all.slice().sort((a, b) => worth(P, b, clips, mess, need) - worth(P, a, clips, mess, need) || a.n - b.n), first = (t.kill && all[Math.min(all.length, t.kill) - 1]) || best[0], list = [first]; if (t.style === 'three') for (const y of [...best.filter((v) => v.x.shot.clip !== first.x.shot.clip), ...best]) if (list.length < 3 && !list.includes(y)) list.push(y);
@@ -46,12 +46,13 @@
   }
   function textOf(P, reel, L, clips, mess) { const t = clean(reel.thumb), l = ideas(P, reel, L, clips, mess); if (t.style === 'number' && t.text == null) { const n = killsOf(L).length || 1; return { text: String(n), sub: t.sub != null ? t.sub : n === 1 ? 'KILL' : 'KILLS' }; } return { text: t.text != null ? t.text : l[t.idea % l.length], sub: t.sub != null ? t.sub : reel.name || '' }; }
 
-  // How much writing lies over you in the middle of a picture (the shop list opens there): many hard edges from light
-  // to dark next to each other, row after row. 0 none, 1 a full list. turns: the plain number, edges per row
-  function messOf(g, img, turns) {
-    const W = 640, H = 360, x0 = 256, y0 = 144, w = 134, h = 68; g.canvas.width = W; g.canvas.height = H; g.drawImage(img, 0, 0, W, H); const d = g.getImageData(x0, y0, w, h).data, y = (i, j) => { const k = (j * w + i) * 4; return d[k] * 0.3 + d[k + 1] * 0.59 + d[k + 2] * 0.11; }; let sum = 0;
+  // Does the shop list lie over you in the middle of a picture? Told by the light blue of its Equip and Buy (measured on
+  // 21 real clips: 109 to 189 such points with the list, 0 without). 0 no, 1 yes; other writing there counts a little
+  function messOf(g, img, count) {
+    const W = 640, H = 360, x0 = 256, y0 = 140, w = 140, h = 76; g.canvas.width = W; g.canvas.height = H; g.drawImage(img, 0, 0, W, H); const d = g.getImageData(x0, y0, w, h).data, y = (i, j) => { const k = (j * w + i) * 4; return d[k] * 0.3 + d[k + 1] * 0.59 + d[k + 2] * 0.11; }; let sum = 0, blue = 0;
+    for (let k = 0; k < d.length; k += 4) if (d[k + 2] > 170 && d[k + 1] > 150 && d[k + 2] - d[k] > 70 && d[k + 1] - d[k] > 50) blue++;
     for (let j = 0; j < h; j++) { let dir = 0; for (let i = 0; i < w - 2; i++) { const s = y(i + 2, j) - y(i, j), z = s > 34 ? 1 : s < -34 ? -1 : 0; if (z && z !== dir) { sum++; dir = z; } } }
-    return turns ? sum / h : clamp((sum / h - 7) / 6, 0, 1);
+    return count ? [blue, sum / h] : blue > 40 ? 1 : clamp((sum / h - 7) / 40, 0, 0.29);
   }
 
   // ---- drawing ----
@@ -59,7 +60,7 @@
   const fontOf = (style) => (style === 'film' || style === 'clean' ? PLAIN : style === 'number' || style === 'versus' ? TALL : HEAVY);
   // The part of a picture that fills w x h: around you and the enemy, or one of them. -> where a point of the picture ends up
   function cover(g, p, x, y, w, h, zoom, focus, filter, at) {
-    const me = [0.5, 0.5], foe = p.foe, both = foe && !focus; let c = focus === 'foe' && foe ? foe : both ? [(me[0] + foe[0]) / 2, (me[1] + foe[1]) / 2] : me, z = 1.7; if (both) { const dx = Math.abs(foe[0] - 0.5) + 0.2, dy = Math.abs(foe[1] - 0.5) + 0.3; z = clamp(Math.min(0.8 / dx, 0.7 / dy), 1.35, 2.6); }
+    const me = [0.5, 0.5], foe = p.foe, wide = Math.min(1, w / h / (p.w / p.h)), both = foe && !focus && Math.abs(foe[0] - 0.5) + 0.12 < wide * 0.9; let c = (focus === 'foe' || (!focus && !both)) && foe ? foe : both ? [(me[0] + foe[0]) / 2, (me[1] + foe[1]) / 2] : me, z = 1.7; if (both) { const dx = Math.abs(foe[0] - 0.5) + 0.2, dy = Math.abs(foe[1] - 0.5) + 0.3; z = clamp(Math.min(0.8 * wide / dx, 0.7 / dy), 1, 2.6); }
     z = Math.max(1, z * zoom); let sw = p.w / z, sh = p.h / z; if (sw / sh > w / h) sw = sh * w / h; else sh = sw * h / w; const ax = at === 'left' ? 0.7 : at === 'right' ? 0.3 : 0.5, ay = at === 'bottom' ? 0.34 : at === 'top' ? 0.66 : 0.5, sx = clamp(c[0] * p.w - sw * ax, 0, p.w - sw), sy = clamp(c[1] * p.h - sh * ay, 0, p.h - sh);
     g.save(); g.imageSmoothingQuality = 'high'; if (filter && filter !== 'none') g.filter = filter; g.drawImage(p.img, sx, sy, sw, sh, x, y, w, h); g.restore(); return (q) => [x + (q[0] * p.w - sx) / sw * w, y + (q[1] * p.h - sy) / sh * h, w / sw * p.w];
   }
@@ -74,7 +75,7 @@
   function mark(g, W, H, at, t, from) {
     if (t.mark === 'none' || !at) return; const r = clamp(at[2] * 0.045, H * 0.07, H * 0.2), x = at[0], y = at[1]; if (x < -r || y < -r || x > W + r || y > H + r) return; g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
     if (t.mark !== 'arrow') for (const [c, w] of [['#0a0b0e', 0.034], ['#ff2f2f', 0.02]]) { g.strokeStyle = c; g.lineWidth = H * w; g.beginPath(); g.ellipse(x, y, r * 1.12, r, -0.2, 0.15, Math.PI * 2 + 0.05); g.stroke(); }
-    if (t.mark !== 'circle') { const dx = x < W / 2 ? 1 : -1, dy = from === 'top' ? 1 : -1, k = r + H * 0.03, d = Math.SQRT1_2; g.translate(x + dx * k * d, y + dy * k * d); g.rotate(Math.atan2(-dy, -dx)); const n = H * 0.26, a = H * 0.075; g.beginPath(); g.moveTo(0, 0); g.lineTo(-a * 1.25, -a); g.lineTo(-a * 1.25, -a * 0.42); g.lineTo(-n, -a * 0.3); g.lineTo(-n, a * 0.3); g.lineTo(-a * 1.25, a * 0.42); g.lineTo(-a * 1.25, a); g.closePath(); g.strokeStyle = '#0a0b0e'; g.lineWidth = H * 0.022; g.stroke(); g.fillStyle = '#ff2f2f'; g.fill(); }
+    if (t.mark !== 'circle') { const k = r + H * 0.03, d = Math.SQRT1_2, n = H * 0.26, end = k + n + H * 0.02, [dx, dy] = [[1, -1], [-1, -1], [1, 1], [-1, 1]].map((v) => { const X = x + v[0] * end * d, Y = y + v[1] * end * d, out = Math.max(0, -X, X - W) + Math.max(0, -Y, Y - H); return [out * 3 + (from === 'bottom' && v[1] > 0 ? H : 0) + (from === 'top' && v[1] < 0 ? H : 0) + ((v[0] > 0) === (x > W / 2) ? H * 0.05 : 0), v]; }).sort((p, q) => p[0] - q[0])[0][1]; g.translate(x + dx * k * d, y + dy * k * d); g.rotate(Math.atan2(-dy, -dx)); const a = H * 0.075; g.beginPath(); g.moveTo(0, 0); g.lineTo(-a * 1.25, -a); g.lineTo(-a * 1.25, -a * 0.42); g.lineTo(-n, -a * 0.3); g.lineTo(-n, a * 0.3); g.lineTo(-a * 1.25, a * 0.42); g.lineTo(-a * 1.25, a); g.closePath(); g.strokeStyle = '#0a0b0e'; g.lineWidth = H * 0.022; g.stroke(); g.fillStyle = '#ff2f2f'; g.fill(); }
     g.restore();
   }
   function shade(g, W, H, t) {
@@ -89,7 +90,7 @@
       const k = H * 0.12, half = (left) => { g.save(); g.beginPath(); if (left) { g.moveTo(0, 0); g.lineTo(W / 2 + k, 0); g.lineTo(W / 2 - k, H); g.lineTo(0, H); } else { g.moveTo(W, 0); g.lineTo(W / 2 + k, 0); g.lineTo(W / 2 - k, H); g.lineTo(W, H); } g.closePath(); g.clip(); cover(g, p, left ? 0 : W / 2 - k, 0, W / 2 + k, H, t.zoom * 1.5, left ? 'me' : 'foe', f); g.fillStyle = left ? 'rgba(40,120,255,.22)' : 'rgba(255,40,40,.24)'; g.fillRect(0, 0, W, H); g.restore(); }; half(true); half(false); g.strokeStyle = '#ffffff'; g.lineWidth = H * 0.016; g.beginPath(); g.moveTo(W / 2 + k, -9); g.lineTo(W / 2 - k, H + 9); g.stroke();
       const vs = H * 0.24; g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.font = TALL.replace('{}', vs); g.lineWidth = vs * 0.17; g.strokeStyle = '#0a0b0e'; const vy = t.at === 'middle' ? H * 0.17 : t.at === 'top' ? H * 0.6 : H * 0.4; g.strokeText('VS', W / 2, vy); g.fillStyle = '#ffe14a'; g.fillText('VS', W / 2, vy); g.restore();
     } else if (p) { const to = cover(g, p, 0, 0, W, H, t.zoom, t.focus, f, words.text || words.sub ? t.at : ''); if (p.foe) at = to(p.foe); }
-    shade(g, W, H, t); if (at) mark(g, W, H, at, t, t.at === 'bottom' ? 'bottom' : 'top'); if (t.style === 'film') { g.fillStyle = '#000'; g.fillRect(0, 0, W, H * 0.075); g.fillRect(0, H * 0.925, W, H * 0.075); if (t.at === 'bottom') g.translate(0, -H * 0.07); }
+    shade(g, W, H, t); if (at) mark(g, W, H, at, t, t.at); if (t.style === 'film') { g.fillStyle = '#000'; g.fillRect(0, 0, W, H * 0.075); g.fillRect(0, H * 0.925, W, H * 0.075); if (t.at === 'bottom') g.translate(0, -H * 0.07); }
     write(g, W, H, t, words); g.restore(); if (t.border) { g.save(); g.strokeStyle = t.ink; g.lineWidth = H * 0.022; if (t.style === 'neon') { g.shadowColor = t.ink; g.shadowBlur = H * 0.05; } g.strokeRect(H * 0.011, H * 0.011, W - H * 0.022, H - H * 0.022); g.restore(); }
   }
 

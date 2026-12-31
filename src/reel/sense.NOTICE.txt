@@ -1,0 +1,4 @@
+sense.bin is made by scripts/sense-model.js from the model all-MiniLM-L6-v2
+(https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), Apache License 2.0
+(https://www.apache.org/licenses/LICENSE-2.0). Changed: numbers stored in 8 bits, the
+pooler left out, positions cut to 64.
