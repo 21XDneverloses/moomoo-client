@@ -19,10 +19,6 @@
 //          reload dots (drawn with the game's own circle drawing, beside your
 //          bar) and the floating damage numbers (drawn with its text renderer
 //          after its own floating text), from the numbers the client reads.
-//  skip    "Skip redraws when idle": the game's loop skips drawing a frame
-//          while nothing has changed (no input, no server message for 300 ms),
-//          at most 100 ms in a row. Time is not lost (the game's clock only
-//          moves when it draws).
 //  smooth  "Smooth over server pauses": other players and mobs are moved
 //          between server updates over 260 ms instead of 170 ms, and keep
 //          gliding up to 1.5x as long before stopping, so a late server update
@@ -100,7 +96,6 @@ const BAR_FILL = /(\w+)\.fillRoundRect\((\w+)\.x-(\w+)-(\w+)\.healthBarWidth,\2\
 const TEXT_API = /(\w+)\.text\(\w+\.chatMessage,/;
 // The boss bar: function X(ctx, boss, width, outline, boxes, renderer) {... ctx.fillRoundRect(left, top, max(0, w * (boss.health / boss.maxHealth)), 18, 9)}
 const BOSS_FILL = /function \w+\((\w+),(\w+),\w+,\w+,\w+,(\w+)\)\{[^]{0,1400}?\1\.fillRoundRect\((\w+),(\w+),Math\.max\(0,(\w+)\*\(\2\.health\/\2\.maxHealth\)\),18,9\)/g;
-const LOOP = /function (\w+)\(\)\{(\w+)=Date\.now\(\),(\w+)=\2-(\w+),\4=\2,(\w+)\(\),(\w+)\(\),requestAnimFrame\(\1\)\}/g;
 const CIRCLE = /function (\w+)\(\w+,\w+,\w+,(\w+),\w+,\w+\)\{if\(\2=\2\|\|(\w+),\2===\3\)\{\3\.circle\(/;
 const FLOAT_UPDATE = /(\w+)\.update\((\w+),(\w+),(\w+),(\w+)\);for\(var \w+=0;\w+<\w+\.length;\+\+\w+\)if\(\w+=\w+\[\w+\],\w+\.visible&&\w+\.chatCountdown>0\)/;
 // const d = ...; if (d.text != "" || (p.name || "") != "") { ...draw name... }  (y = you)
@@ -169,22 +164,6 @@ function preamble(o, applied) {
       'if(s.bold){r.text(v,x-.75,y,s.size,o);r.text(v,x+.75,y,s.size,{color:s.color});}else r.text(v,x,y,s.size,o);' +
       'if(rt)r.restore();if(a<1)r.globalAlpha=ga;}};';
   }
-  if (applied.skip) {
-    // live switch (Skip Redraws When Idle): off = the game draws every frame as usual
-    s += 'window.__mmcSkipOn=' + (o.skipOn ? 'true' : 'false') + ';' +
-      "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='cfg'&&d.key==='skipIdle')window.__mmcSkipOn=!!d.value;});";
-    // anything the player does, or the server sends, counts as activity.
-    // Server messages are reported every 250 ms, so only 0.6 s without one is a
-    // pause (0.3 s dropped frames in the middle of play). None at all for 3 s =
-    // nobody counts them (Network Monitor off): then nothing is skipped.
-    s += 'var act=performance.now(),net=-1e9,st=window.__mmcSkipStats={skipped:0,drawn:0};' +
-      "var bump=function(){act=performance.now();};['keydown','keyup','mousedown','mouseup','mousemove','wheel','touchstart','touchmove'].forEach(function(t){addEventListener(t,bump,{capture:true,passive:true});});" +
-      "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='net'&&d.count>0){bump();net=act;}});" +
-      'window.__mmcSkip=function(ve){if(!window.__mmcSkipOn)return false;var n=performance.now();' +
-      // (falling rain or snow is something that changes: lighting.js)
-      "if(ve>=100||n-act<600||n-net>3000||window.__mmcMoving||!document.body||!document.body.classList.contains('hud')){st.drawn++;return false;}" +
-      'st.skipped++;return true;};';
-  }
   if (applied.shots) {
     s += 'window.__mmcKeepShots=' + (o.keepShots === false ? 'false' : 'true') + ';' +
       "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='cfg'&&d.key==='keepShots')window.__mmcKeepShots=!!d.value;});";
@@ -243,9 +222,9 @@ function findBox(text, A, fillAt) {
   return at;
 }
 
-// o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names, chatColor, nameColor, shots, spin (+ the spin settings), motion (+ the motionBlur* settings) } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat, shots, spin} }
+// o: { hp, mode, fx, reloadDots, damageNumbers, smooth, names, chatColor, nameColor, shots, spin (+ the spin settings), motion (+ the motionBlur* settings) } -> { text, patched, applied: {hp, boss, fx, smooth, names, chat, shots, spin} }
 function patchBundle(text, o) {
-  const applied = { native: false, grid: false, tex: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, nameAlpha: false, mapColor: false, shots: false, spin: false, world: false, bars: false, clean: false, light: false, effects: false, motion: false };
+  const applied = { native: false, grid: false, tex: false, hp: false, boss: false, fx: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, nameAlpha: false, mapColor: false, shots: false, spin: false, world: false, bars: false, clean: false, light: false, effects: false, motion: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -280,14 +259,6 @@ function patchBundle(text, o) {
       const at = f.index + (f[1] + '.update(' + f[2] + ',').length;
       edits.push([at, f[3].length, '(window.__mmcDmg?window.__mmcMute:' + f[3] + ')']);
       applied.fx = true;
-    }
-  }
-  if (o.skip) {
-    const m = [...text.matchAll(LOOP)];
-    if (m.length === 1) {
-      const [full, fn, dt, ve, b0, draw, fps] = m[0];
-      edits.push([m[0].index, full.length, 'function ' + fn + '(){' + dt + '=Date.now(),' + ve + '=' + dt + '-' + b0 + ',window.__mmcSkip&&window.__mmcSkip(' + ve + ')?0:(' + b0 + '=' + dt + ',' + draw + '()),' + fps + '(),requestAnimFrame(' + fn + ')}']);
-      applied.skip = true;
     }
   }
   if (o.smooth) {

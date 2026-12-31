@@ -130,7 +130,7 @@ module.exports = function lightingPage(initial) {
       if (flashAt && t < 600) flash = 0.3 * Math.min(1, t / 60) * Math.pow(1 - t / 600, 2);
     } else { nextFlash = 0; flashAt = 0; }
     const w = cur.rain + cur.snow + cur.sand + cur.fog > 0.01;
-    // Skip Redraws When Idle must not make the rain stutter
+    // something falls: read by test/lighting/app-test.js
     if (window.__mmcMoving !== w) window.__mmcMoving = w;
   }
 

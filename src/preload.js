@@ -763,9 +763,6 @@ function pageTweaks(cfg, napSync) {
         // runs thousands of times a second with FPS unlock).
         const hooks = window[FRAME_HOOKS];
         if (hooks) for (const h of hooks) { try { h(t); } catch (e) { /* never break the game loop */ } }
-        // Skip Redraws When Idle may have left this frame out, and an empty frame
-        // drops the engine's clock to 60 FPS: so it gets the poke as well.
-        if (cfg.skipIdle === true) keepClockRunning();
         diag.hookSum += performance.now() - t1;
         diag.frames++;
       } else if (!auto && wait > SLEEP_OVER_MS && !(wait <= HOLD_WAIT_MAX && holding())) {

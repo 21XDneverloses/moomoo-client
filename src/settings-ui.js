@@ -1716,7 +1716,6 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           row('Discord status', 'Shows \'Playing MooMoo Client\' on your Discord profile, and whether you\'re in the menu or a match. Does nothing if Discord isn\'t open.', toggle('discordPresence')),
           updatesRow),
         section('EXPERIMENTAL',
-          row('Skip Redraws When Idle', 'Skips drawing while nothing changes (no input and no server message for 0.6 s). In a normal match the server never pauses that long, so it saves very little. Needs the Network Monitor. Applies right away.', toggle('skipIdle')),
           row('Smooth Over Server Pauses', 'When a server update is late, other players and mobs slow down gently instead of stopping dead. No added delay while updates are on time. Only covers short pauses. Applies right away.', toggle('smoothNet'))),
         section('TROUBLESHOOTING',
           el('div', { class: 'info' }, 'Turn these off one at a time to find what causes a problem. Plain Mode overrides all of them.'),

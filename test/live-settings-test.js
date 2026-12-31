@@ -61,14 +61,6 @@ function runPreamble(o, applied) {
   const send = (key, value) => { for (const f of ls) f({ source: w, data: { __mmc: 'cfg', key, value } }); };
   return { w, send };
 }
-ok('Skip Redraws When Idle switches live', () => {
-  const { w, send } = runPreamble({ skipOn: false }, { skip: true });
-  assert.strictEqual(w.__mmcSkip(5), false);           // off: the game draws
-  send('skipIdle', true);
-  assert.strictEqual(w.__mmcSkipOn, true);
-  send('skipIdle', false);
-  assert.strictEqual(w.__mmcSkip(5), false);
-});
 ok('Smooth Over Server Pauses switches live (off = the game\'s own 170 ms / 1.7)', () => {
   const { w, send } = runPreamble({ smoothOn: false }, { smooth: true });
   assert.strictEqual(w.__mmcGlideOn, false);
@@ -89,7 +81,7 @@ const file = process.argv[2] || process.env.MMC_GAME_JS;
 if (file && fs.existsSync(file)) {
   ok('saved game script: all hooks, parses as a module', () => {
     const t = fs.readFileSync(file, 'utf8');
-    const all = { hp: 1, fx: 1, skip: 1, smooth: 1, names: 1, chatColor: 1, nameColor: 1, nameAlpha: 1, mapColor: 1, shots: 1, world: 1, bars: 1, spin: 1, native: 1, grid: 1, tex: 1, motion: 1 };
+    const all = { hp: 1, fx: 1, smooth: 1, names: 1, chatColor: 1, nameColor: 1, nameAlpha: 1, mapColor: 1, shots: 1, world: 1, bars: 1, spin: 1, native: 1, grid: 1, tex: 1, motion: 1 };
     const r = patchBundle(t, all);
     for (const k of ['native', 'grid', 'skip', 'smooth', 'motion', 'hp', 'fx']) assert.ok(r.applied[k], k + ' not applied');
     const tmp = require('os').tmpdir() + '/mmc-live-' + process.pid + '.mjs';

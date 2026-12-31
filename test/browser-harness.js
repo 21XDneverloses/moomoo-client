@@ -26,7 +26,7 @@
   const DEFAULTS = new Function('IS_WIN10', 'process', 'return (' + main.slice(main.indexOf('{', i), j + 1) + ')')(false, { platform: 'win32' });
   const cfg = Object.assign({}, DEFAULTS, window.__mmcTestCfg || {});
   const { MOTION_KEYS } = req('./motionblur');
-  const opts = { hp: true, mode: cfg.hpMode, fx: true, reloadDots: cfg.reloadDots, damageNumbers: cfg.damageNumbers, skip: true, skipOn: !!cfg.skipIdle, smooth: true, smoothOn: !!cfg.smoothNet,
+  const opts = { hp: true, mode: cfg.hpMode, fx: true, reloadDots: cfg.reloadDots, damageNumbers: cfg.damageNumbers, smooth: true, smoothOn: !!cfg.smoothNet,
     names: true, chatColor: true, nameColor: true, nameAlpha: true, mapColor: true, shots: true, keepShots: cfg.keepShots, world: true, bars: true, light: true, spin: true,
     structAnim: cfg.structAnim, native: true, grid: true, tex: true, motion: true, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, cfg[k]])) };
   const origin = location.origin;

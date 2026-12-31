@@ -213,7 +213,6 @@ const DEFAULTS = {
   // None of them replace any browser or game function (the game reports
   // that to its server, which then freezes you).
   fxInCanvas: true,      // always on (7): reload dots + damage numbers drawn inside the game's own frame (bundle-patch.js)
-  skipIdle: false,       // OPT-IN (restart): the game's loop skips drawing while nothing changes (bundle-patch.js)
   smoothNet: false,      // OPT-IN (restart): other players / mobs glide through server pauses (bundle-patch.js)
   hpInCanvas: true,      // always on (7): HP labels drawn inside the game's own frame by rewriting its script as it loads (bundle-patch.js)
   hpMode: 'percent',     // labels on health bars: 'none' | 'numbers' (exact, game data) | 'percent' (screen read)
@@ -619,7 +618,7 @@ function patchOpts() {
   const canvasFx = config.visualsOn !== false;
   const { MOTION_KEYS } = require('./motionblur');
   return { hp: canvasFx, mode: config.hpMode, fx: canvasFx, reloadDots: config.reloadDots, damageNumbers: config.damageNumbers,
-    skip: true, skipOn: !!config.skipIdle, smooth: true, smoothOn: !!config.smoothNet,
+    smooth: true, smoothOn: !!config.smoothNet,
     names: canvasFx, chatColor: canvasFx, nameColor: canvasFx, nameAlpha: canvasFx, mapColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
     world: canvasFx, bars: canvasFx, clean: true, light: canvasFx, effects: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
     spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed,
@@ -1295,7 +1294,6 @@ const PANEL_KEYS = {
   hpMode: { type: 'string', values: ['none', 'numbers', 'percent'] },
   hpInCanvas: { type: 'boolean' },
   fxInCanvas: { type: 'boolean' },
-  skipIdle: { type: 'boolean' },
   smoothNet: { type: 'boolean' },
   reloadDots: { type: 'boolean' },
   autoUpdate: { type: 'boolean' },
