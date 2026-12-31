@@ -7,6 +7,8 @@ const fs = require('fs');
 const { createPresence } = require('./discord-presence');
 const { createOnline } = require('./online');
 const createFrameTrace = require('./frametrace');
+const createFrameReset = require('./framereset');
+const createGameWindow = require('./gamewindow');
 const promptDialog = require('./prompt/main');
 const servers = require('./servers');
 const killclipper = require('./killclipper/main');
@@ -991,7 +993,7 @@ function isGameUrl(url) {
 }
 
 function createWindow() {
-  win = new BrowserWindow({
+  win = createGameWindow({
     show: !HIDDEN_TEST,   // dev tests run hidden
     width: 1400,
     height: 900,
@@ -1045,7 +1047,7 @@ function createWindow() {
   win.webContents.once('did-finish-load', () => readGpuInfo('game'));
   win.on('closed', () => { win = null; if (replay) replay.gameGone(); matchKnown = false; presence.stop(); setWinTimer(false); });
 
-  win.webContents.on('did-navigate', (_e, url) => { if (replay) replay.gameGone(); frameTrace.reset(); logLine(`page ${url}`); updateTitle(); });
+  win.webContents.on('did-navigate', (_e, url) => { if (replay) replay.gameGone(); frameTrace.reset(); frameReset.reset(); logLine(`page ${url}`); updateTitle(); });
   const presenceSite = (_e, url) => { try { presence.set({ sandbox: isSandboxHost(new URL(url).hostname) }); } catch { /* ignore */ } };
   win.webContents.on('did-navigate', presenceSite);
   win.webContents.on('did-navigate-in-page', presenceSite);
@@ -1153,8 +1155,32 @@ const frameTrace = createFrameTrace({
   target: () => (netAttached() ? { dbg: win.webContents.debugger, pid: win.webContents.getOSProcessId() } : null),
   log: logLine,
 });
+// Clears Chromium's stuck frame statistics when frames have got slower
+// (framereset.js). The page is told first, so the game doesn't take it for
+// the player leaving the window.
+const frameReset = createFrameReset({
+  wanted: () => !config.plainMode && matchKnown && inMatch,
+  blink: async () => {
+    const w = win;
+    if (!w || w.isDestroyed() || !w.isFocused()) return false;
+    const film = kc ? await kc.letGo() : null;   // a filmed page can't be hidden
+    try { return await blinkGame(w); } finally { if (film) film(); }
+  },
+  log: logLine,
+});
+async function blinkGame(w) {
+  if (w.isDestroyed()) return false;
+  const ready = new Promise((ok) => {
+    const on = (e) => { if (w.isDestroyed() || e.sender !== w.webContents) return; stop(true); };
+    const timer = setTimeout(() => stop(false), 1000);
+    const stop = (v) => { clearTimeout(timer); ipcMain.removeListener('mmc:blink-ready', on); ok(v); };
+    ipcMain.on('mmc:blink-ready', on);
+  });
+  w.webContents.send('mmc:blink');
+  return (await ready) && !w.isDestroyed() && w.isFocused() && w.blinkPage();
+}
 ipcMain.on('mmc:diag', (e, line) => {
-  if (win && !win.isDestroyed() && e.sender === win.webContents) frameTrace.line(String(line));
+  if (win && !win.isDestroyed() && e.sender === win.webContents) { frameTrace.line(String(line)); frameReset.line(String(line)); }
   try {
     const p = diagPath();
     try { if (fs.statSync(p).size > 2 * 1024 * 1024) fs.renameSync(p, p + '.old'); } catch { /* new file */ }

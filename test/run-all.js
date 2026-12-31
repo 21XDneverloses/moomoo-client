@@ -30,6 +30,7 @@ const T = [
   ['replay-moments-test.js', (out) => /all passed/.test(out)],
   ['pacer-drift-test.js', (out) => /all passed/.test(out)],
   ['frametrace-test.js', (out) => /all passed/.test(out)],
+  ['framereset-test.js', (out) => /all passed/.test(out)],
   ['lighting-test.js', (out) => /all passed/.test(out)],
   ['extras-1058-test.js', (out) => /all passed/.test(out)],
   ['effects-test.js', (out) => /all passed/.test(out)],
