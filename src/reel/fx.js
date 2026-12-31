@@ -46,12 +46,12 @@ vec3 scene(vec2 q){
 }
 void main(){o=vec4(scene(v),1);}`;
   // S: the picture so far, r and s: where it is in its clip
-  const POST = HEAD + 'uniform sampler2D S,U,V,M;uniform float show;uniform bool kinds;uniform vec2 shake,spotA,spotB,s;uniform vec4 r;uniform vec3 ground,ground2,blur;uniform vec4 back;uniform vec3 lie;uniform float cut,loose;uniform int look;uniform float seed,turn,split,flash,fade,dark,dim,glow,bars;uniform bool behind,front;\n' + PLACE + `float h2(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7))+seed)*43758.5453);}
+  const POST = HEAD + 'uniform sampler2D S,U,V,M;uniform float show;uniform bool kinds;uniform vec2 shake,spotA,spotB,s;uniform vec4 r;uniform vec3 land[6],blur;uniform int lands;uniform vec4 back;uniform vec3 lie;uniform float cut,loose;uniform int look;uniform float seed,turn,split,flash,fade,dark,dim,glow,bars;uniform bool behind,front;\n' + PLACE + `float h2(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7))+seed)*43758.5453);}
 vec2 rot(vec2 q,float r){float c=cos(r),s=sin(r),w=res.x/res.y;q=(q-.5)*vec2(w,1.);q=mat2(c,-s,s,c)*q;return q/vec2(w,1.)+.5;}
 vec3 a(vec2 q){return textureLod(S,q,0.).rgb;}
 // 1 on bare ground: words behind the players show only there. Told by the colour: grid lines are 0.02 away from the grass, the inside of a tree 0.05.
 float unlike(vec3 c,vec3 y){float l=dot(c,vec3(.3,.59,.11))+.02,g=dot(y,vec3(.3,.59,.11))+.02;return length(c/l-y/g)*.42+abs(log(l/g))*.3;}
-float off(vec3 c){return min(unlike(c,ground),unlike(c,ground2));}
+float off(vec3 c){float m=9.;for(int i=0;i<6;i++){if(i>=lands)break;m=min(m,unlike(c,land[i]));}return m;}
 // The middle of a tree has the very colour of the grass: it is a tree if the darker leaves come next on most sides. Seen from the grass, a tree's black edge comes first.
 float bare(vec2 q,vec3 c){float me=off(c),n=1.-smoothstep(.028*loose,.038*loose,me);
   // a speck left by the video's compression: nearly the ground's colour, with ground around it
@@ -76,7 +76,7 @@ void main(){
   if(length(m)>.0012){c=vec3(0);float j=h2(v*res)-.5;for(int i=0;i<8;i++)c+=a(q+m*((float(i)+j)/8.-.5));c/=8.;}
   if(split>.0004){vec2 d=(v-.5)*split*2.+vec2(split,0);c.r=a(q+d).r;c.b=a(q-d).b;}
   if(behind||dark>0.){vec2 cover,box;vec3 w=place(s,r,q,cover,box);bool on=w.z>.5||min(box.x,box.y)>.99;
-    if(behind){vec4 t=written(q);float n=0.;if(on&&(cut>0.||t.a>0.)){vec2 z=kinds?textureLod(M,w.xy,0.).rg:vec2(0);n=z.r*(1.-z.g);if(n<.99)n=max(n,bare(q,g));n=mix(n,1.,show);}if(cut>0.)c*=1.-cut*n*(1.-t.a);else if(t.a>0.)c=mix(c,t.rgb/max(t.a,.001),t.a*n);}
+    if(behind){vec4 t=written(q);float n=0.;if(on&&(cut>0.||t.a>0.)){vec3 z=kinds?textureLod(M,w.xy,0.).rgb:vec3(0);n=z.r*(1.-z.g);if(n<.99&&z.b<.99)n=max(n,bare(q,g)*(1.-z.b));n=mix(n,1.,show);}if(cut>0.)c*=1.-cut*n*(1.-t.a);else if(t.a>0.)c=mix(c,t.rgb/max(t.a,.001),t.a*n);}
     if(dark>0.){vec2 z=vec2(s.x/s.y,1.);float d=min(length((w.xy-spotA)*z),length((w.xy-spotB)*z));c*=1.-dark*(on?smoothstep(.1,.36,d):1.);}}
   if(glow>0.){vec3 h=vec3(0);for(int i=0;i<12;i++){float e=float(i)*2.4,d=.035*sqrt((float(i)+.5)/12.);vec3 x=textureLod(S,q+vec2(cos(e),sin(e)*res.x/res.y)*d,4.).rgb;h+=x*smoothstep(.62,.95,max(x.r,max(x.g,x.b)));}c+=h/12.*glow*(1.-c*.6);}
   c=graded(c);
@@ -103,7 +103,7 @@ void main(){
       const tex = (mips, wrap) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255])); return t; };
       this.tex = [0, 1, 2, 3, 4, 5].map((i) => tex(i < 3, gl.CLAMP_TO_EDGE)); this.steps = [0, 1, 2].map(() => ({ t: tex(true, gl.MIRRORED_REPEAT), f: gl.createFramebuffer(), w: 0, h: 0 }));      // clip A, clip B, the transition
       this.size = [[16, 9], [16, 9], [16, 9]]; this.ground = [null, null]; this.seen = [0, 0]; this.at = []; this.keys = ['', '']; this.pens = [null, null];
-      this.small = new OffscreenCanvas(48, 27).getContext('2d', { willReadFrequently: true });
+      this.small = new OffscreenCanvas(48, 54).getContext('2d', { willReadFrequently: true });
     }
     // The page stays alive meanwhile. -> when pictures can be drawn
     async ready() { const t0 = performance.now(); while (!this.done(this.clip) || !this.done(this.post)) { if (performance.now() - t0 > 60000) throw new Error('it takes too long'); await new Promise((r) => setTimeout(r, 15)); } }
@@ -112,14 +112,14 @@ void main(){
     prepare() { if (!this.mixes) this.mixes = Object.fromEntries(Object.values(KIND).filter((k) => k).map((k) => [k, this.start(MIX(k))])); }
     // the picture of the first (0) or second (1) clip, or the first one's next picture (2): a <video> or a VideoFrame. n: its number, to look at the ground now and then
     put(i, img, wantGround) { const gl = this.gl, w = img.videoWidth || img.displayWidth, h = img.videoHeight || img.displayHeight; if (!w || !h) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); if (i < 3) gl.generateMipmap(gl.TEXTURE_2D); this.size[i] = [w, h]; if (i < 2 && wantGround && (this.seen[i]++ % 12 === 0 || wantGround === 'now')) this.look(i, img); }
-    // The ground's colour is the one that is there most.
+    // The grounds in the picture: the colour that is there most, and each one that fills most of a row (land, sand banks and the river lie across the whole map; a tree or a base never fills a row).
     look(i, img) {
-      const g = this.small; g.drawImage(img, 0, 0, 48, 27); const d = g.getImageData(0, 0, 48, 27).data, n = new Map(); let top = null;
-      for (let k = 0; k < d.length; k += 4) { const key = (d[k] >> 4) << 8 | (d[k + 1] >> 4) << 4 | d[k + 2] >> 4; let c = n.get(key); if (!c) n.set(key, c = [0, 0, 0, 0]); c[0]++; c[1] += d[k]; c[2] += d[k + 1]; c[3] += d[k + 2]; if (!top || c[0] > top[0]) top = c; }
-      // Where two lands meet (grass and snow, a river) there are two grounds: another colour on a quarter of the picture
-      const rgb = (c) => [c[1] / c[0] / 255, c[2] / c[0] / 255, c[3] / c[0] / 255], rough = rgb(top), one = pure(d, rough), rest = [...n.values()].filter((c) => far(rgb(c), one) > 0.15); let two = null; for (const c of rest) if (!two || c[0] > two[0]) two = c;
-      if (two) { const t = rgb(two); let sum = 0; for (const c of rest) if (far(rgb(c), t) < 0.1) sum += c[0]; two = sum > 48 * 27 / 4 ? t : null; } let near = 0, all = 0; for (let k = 0; k < d.length; k += 4) { const u = far([d[k] / 255, d[k + 1] / 255, d[k + 2] / 255], one); if (u < 0.06) all++; if (u < 0.02) near++; }
-      this.ground[i] = [one, two || one, near > all * 0.45 ? 1 : 2.4];        // (the last: how far a colour may be off. Lights and weather on the ground: further)
+      const W = 48, H = 54, g = this.small; g.drawImage(img, 0, 0, W, H); const d = g.getImageData(0, 0, W, H).data, at = (k) => [d[k] / 255, d[k + 1] / 255, d[k + 2] / 255], most = (from, to) => { const n = new Map(); let top = null; for (let k = from; k < to; k += 4) { const key = (d[k] >> 4) << 8 | (d[k + 1] >> 4) << 4 | d[k + 2] >> 4; let c = n.get(key); if (!c) n.set(key, c = [0, 0, 0, 0]); c[0]++; c[1] += d[k]; c[2] += d[k + 1]; c[3] += d[k + 2]; if (!top || c[0] > top[0]) top = c; } return [top[1] / top[0] / 255, top[2] / top[0] / 255, top[3] / top[0] / 255]; };
+      const one = pure(d, most(0, d.length)), list = [one], was = this.ground[i], add = (c) => { if (list.length < 6 && list.every((x) => far(x, c) > 0.045)) list.push(c); };
+      for (let y = 0; y < H; y++) { const a = y * W * 4, b = a + W * 4, c = most(a, b); if (list.some((x) => far(x, c) < 0.03)) continue; let n = 0; for (let k = a; k < b; k += 4) if (far(at(k), c) < 0.05) n++; if (n > W * 0.45) add(pure(d.subarray(a, b), c)); }
+      if (was) for (const c of was.list) add(c);        // (still there, only just hidden or a sliver at the edge)
+      let near = 0, all = 0; for (let k = 0; k < d.length; k += 4) { const u = far(at(k), one); if (u < 0.06) all++; if (u < 0.02) near++; }
+      this.ground[i] = { list, loose: near > all * 0.45 ? 1 : 2.4 };        // (loose: how far a colour may be off. Lights and weather on the ground: further)
     }
     // The picture between the first one and the next (slot 2), instead of the first (flow.js). -> false: it can't be made here
     between(u, next) { try { this.flow = this.flow || new root.ReelFlow(this.gl); this.made = this.flow.between(this.tex[0], this.tex[2], this.size[0][0], this.size[0][1], u, next); return true; } catch (e) { this.made = null; this.noFlow = e.message; return false; } }
@@ -130,11 +130,11 @@ void main(){
       let g = this.pens[slot]; if (!g || g.canvas.width !== W || g.canvas.height !== H) g = this.pens[slot] = new OffscreenCanvas(W, H).getContext('2d'); { const b = ReelText.draw(g, W, H, list, behind); if (behind) this.box = b; }
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex[3 + slot]); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.canvas); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); return true;
     }
-    // Which parts of the clip belong to things the words cover (red) and to things that pass in front of them (green), from the match data (aim.js: scene). Around them the colour decides (bare()).
+    // Which parts of the clip belong to things the words cover (red) and to things that pass in front of them (green, their middle blue: solid, whatever its colour), from the match data (aim.js: scene). Around them the colour decides (bare()).
     mark(z, src, on) {
-      if (!z || on.every((v) => v)) return false; const at = (src - z.t0) / z.step, n = z.cam.length / 2; if (at < 0 || at > n - 1) return false; const i = Math.min(n - 2, Math.floor(at)), u = at - i, mid = (l, j) => l[j * 2] + ((l[j * 2 + 2] ?? l[j * 2]) - l[j * 2]) * u, mid2 = (l, j) => l[j * 2 + 1] + ((l[j * 2 + 3] ?? l[j * 2 + 1]) - l[j * 2 + 1]) * u, cx = mid(z.cam, i), cy = mid2(z.cam, i);
+      if (!z) return false; const at = (src - z.t0) / z.step, n = z.cam.length / 2; if (at < 0 || at > n - 1) return false; const i = Math.min(n - 2, Math.floor(at)), u = at - i, mid = (l, j) => l[j * 2] + ((l[j * 2 + 2] ?? l[j * 2]) - l[j * 2]) * u, mid2 = (l, j) => l[j * 2 + 1] + ((l[j * 2 + 3] ?? l[j * 2 + 1]) - l[j * 2 + 1]) * u, cx = mid(z.cam, i), cy = mid2(z.cam, i);
       const W = 512, H = 288, g = this.map = this.map || new OffscreenCanvas(W, H).getContext('2d', { alpha: false }), kx = z.sx * W, ky = z.sy * H; g.globalCompositeOperation = 'source-over'; g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'lighter';
-      const spot = (kind, x, y, r) => { const X = (x - cx) * kx + W / 2, Y = (y - cy) * ky + H / 2, a = on[kind], q = kind < 2 ? (a ? r * 1.5 : r * 3) : a ? r + 4 : r * 1.2 + 10, rx = q * kx, ry = q * ky; if (X < -rx || Y < -ry - 40 || X > W + rx || Y > H + ry) return; g.fillStyle = a ? '#0f0' : '#f00'; g.beginPath(); g.ellipse(X, Y, rx, ry, 0, 0, 7); g.fill(); if (kind < 2 && !a) g.fillRect(X - 190 * kx, Y - (r + 85) * ky, 380 * kx, 70 * ky); };
+      const spot = (kind, x, y, r) => { const X = (x - cx) * kx + W / 2, Y = (y - cy) * ky + H / 2, a = on[kind], q = kind < 2 ? (a ? r * 1.5 : r * 3) : a ? r + 4 : r * 1.2 + 10, rx = q * kx, ry = q * ky; if (X < -rx || Y < -ry - 40 || X > W + rx || Y > H + ry) return; g.fillStyle = a ? '#0f0' : '#f00'; g.beginPath(); g.ellipse(X, Y, rx, ry, 0, 0, 7); g.fill(); if (a) { g.fillStyle = '#00f'; g.beginPath(); g.ellipse(X, Y, r * 0.55 * kx, r * 0.55 * ky, 0, 0, 7); g.fill(); } if (kind < 2 && !a) g.fillRect(X - 190 * kx, Y - (r + 85) * ky, 380 * kx, 70 * ky); };
       for (const [k, x, y, r, a, b] of z.things) if (a <= src && b > src) spot(k, x, y, r); for (const [k, r, from, l] of z.walk) { const j = i - from; if (j >= 0 && j < l.length / 2) spot(k, mid(l, j), mid2(l, j), r); }
       const gl = this.gl; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex[5]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.canvas); return true;
     }
@@ -163,10 +163,10 @@ void main(){
       const over = root.ReelPlan.OVERS.map((n) => fx[n] !== false), none = over.every((v) => !v), z = behind && !none && this.scene ? this.scene(cur ? k.b : k.a) : null, kinds = !!z && this.mark(z, this.at[cur] ?? (cur ? k.srcB : k.srcA), over);        // (at: the moment the picture really shows, where that is known: a preview can run a little behind)
       this.pass(this.post, null, { S, U: this.tex[3], V: this.tex[4], M: this.tex[5] }, (u) => {
         gl.uniform1i(u.kinds, kinds ? 1 : 0); gl.uniform1f(u.show, none ? 1 : (reel.back && reel.back.show) || 0); const bars = fx.bars && c.width > c.height * 1.2 ? Math.max(0, (1 - c.width / c.height / 2.39) / 2) : 0;
-        gl.uniform1i(u.behind, behind ? 1 : 0); gl.uniform1i(u.front, ahead ? 1 : 0); gl.uniform3f(u.ground, ...(known ? known[0] : [0, 0, 0])); gl.uniform3f(u.ground2, ...(known ? known[1] : [0, 0, 0]));
+        gl.uniform1i(u.behind, behind ? 1 : 0); gl.uniform1i(u.front, ahead ? 1 : 0); gl.uniform1i(u.lands, known ? known.list.length : 0); if (known) gl.uniform3fv(u['land[0]'], new Float32Array(known.list.flat()));
         const m = k.back || { x: 0, y: 0, z: 1 }, r = rects[cur], b = this.rect({ x: 0.5, y: 0.5, z: 1 }, this.size[cur]), word = back.find((w) => w.kind === 'lyric'), hold = fx.overKeep !== false, pin = !hold ? 0.3 : fx.backPin ? (word && word.place ? 0.15 : 0.6) : 0, tall = c.height > c.width, song = word, mid = song && song.place ? song.place[1] - 0.5 : (tall ? 0.42 : 0.36) + (song && song.back ? song.back.y : 0) - 0.5;
         const to = [pin * (r[0] - 0.5) / b[2] - m.x, pin * (r[1] - 0.5) / b[3] - m.y + (1 - 1 / m.z) * mid, (hold ? 1 : 1 + pin * (r[2] / b[2] - 1)) / m.z]; gl.uniform4f(u.back, ...(hold ? ReelFx.keep(to, this.box, fx.backTilt ? 1.5 : 0, mid, bars) : to), pin ? (hold ? 0.3 : 1) : 0); gl.uniform3f(u.lie, fx.backTilt ? 1.5 : 0, mid, 1.35);
-        gl.uniform1f(u.loose, known ? known[2] : 1); gl.uniform1f(u.cut, behind && ReelText.CUT(reel) && song ? 0.62 * song.back.alpha * Math.max(0, Math.min(1, song.age / 250, song.left / 200)) : 0);
+        gl.uniform1f(u.loose, known ? known.loose : 1); gl.uniform1f(u.cut, behind && ReelText.CUT(reel) && song ? 0.62 * song.back.alpha * Math.max(0, Math.min(1, song.age / 250, song.left / 200)) : 0);
         gl.uniform2f(u.s, ...this.size[cur]); gl.uniform4f(u.r, ...rects[cur]); gl.uniform1f(u.inset, inset); gl.uniform2f(u.shake, k.x, k.y); gl.uniform3f(u.blur, ...(want ? [0, 0, 0] : k.blur));
         gl.uniform2f(u.spotA, 0.5, 0.5); gl.uniform2f(u.spotB, ...((two ? k.camB : k.camA).foe || [0.5, 0.5])); gl.uniform1i(u.look, LOOK[reel.look] || 0); gl.uniform1f(u.glow, fx.glow ? 0.75 : 0); gl.uniform1f(u.bars, bars);
         for (const n of ['seed', 'turn', 'split', 'flash', 'fade', 'dark', 'dim']) gl.uniform1f(u[n], k[n]);
