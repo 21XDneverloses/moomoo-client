@@ -102,7 +102,7 @@ void main(){
       this.clip = this.start(CLIP); this.post = this.start(POST); this.mixes = null;
       const tex = (mips, wrap) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255])); return t; };
       this.tex = [0, 1, 2, 3, 4, 5].map((i) => tex(i < 3, gl.CLAMP_TO_EDGE)); this.steps = [0, 1, 2].map(() => ({ t: tex(true, gl.MIRRORED_REPEAT), f: gl.createFramebuffer(), w: 0, h: 0 }));      // clip A, clip B, the transition
-      this.size = [[16, 9], [16, 9], [16, 9]]; this.ground = [null, null]; this.seen = [0, 0]; this.keys = ['', '']; this.pens = [null, null];
+      this.size = [[16, 9], [16, 9], [16, 9]]; this.ground = [null, null]; this.seen = [0, 0]; this.at = []; this.keys = ['', '']; this.pens = [null, null];
       this.small = new OffscreenCanvas(48, 27).getContext('2d', { willReadFrequently: true });
     }
     // The page stays alive meanwhile. -> when pictures can be drawn
@@ -160,7 +160,7 @@ void main(){
       for (const i of kind ? [0, 1] : [cur]) this.pass(this.clip, steps[i], { T: !i && this.made || this.tex[i], N: this.tex[2] }, (u) => { gl.uniform2f(u.s, ...this.size[i]); gl.uniform4f(u.r, ...rects[i]); gl.uniform1f(u.mixN, i ? 0 : mix); gl.uniform1f(u.inset, inset); });
       this.made = null; if (kind) this.pass(mixer, steps[2], { T: steps[0].t, N: steps[1].t }, (u) => { gl.uniform2f(u.dir, ...k.dir); gl.uniform1f(u.p, k.p); gl.uniform1f(u.seed, k.seed); });
       const S = steps[kind ? 2 : cur].t; { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, fx.glow ? 5 : 0); if (fx.glow) { gl.generateMipmap(gl.TEXTURE_2D); this.deep = S; } }
-      const over = root.ReelPlan.OVERS.map((n) => fx[n] !== false), none = over.every((v) => !v), z = behind && !none && this.scene ? this.scene(cur ? k.b : k.a) : null, kinds = !!z && this.mark(z, cur ? k.srcB : k.srcA, over);
+      const over = root.ReelPlan.OVERS.map((n) => fx[n] !== false), none = over.every((v) => !v), z = behind && !none && this.scene ? this.scene(cur ? k.b : k.a) : null, kinds = !!z && this.mark(z, this.at[cur] ?? (cur ? k.srcB : k.srcA), over);        // (at: the moment the picture really shows, where that is known: a preview can run a little behind)
       this.pass(this.post, null, { S, U: this.tex[3], V: this.tex[4], M: this.tex[5] }, (u) => {
         gl.uniform1i(u.kinds, kinds ? 1 : 0); gl.uniform1f(u.show, none ? 1 : (reel.back && reel.back.show) || 0); const bars = fx.bars && c.width > c.height * 1.2 ? Math.max(0, (1 - c.width / c.height / 2.39) / 2) : 0;
         gl.uniform1i(u.behind, behind ? 1 : 0); gl.uniform1i(u.front, ahead ? 1 : 0); gl.uniform3f(u.ground, ...(known ? known[0] : [0, 0, 0])); gl.uniform3f(u.ground2, ...(known ? known[1] : [0, 0, 0]));

@@ -90,7 +90,7 @@ function aim(i, src, rate) {
 function render() {
   const k = L && P.look(L, reel, T); if (!k) { fx.gl.clearColor(0, 0, 0, 1); fx.gl.clear(fx.gl.COLOR_BUFFER_BIT); near(-9, -9); return; }
   near(k.a, k.b); const rate = (i) => (P.srcAt(L.shots[i], T + 8, reel.fx) - P.srcAt(L.shots[i], T - 8, reel.fx)) / 16;
-  const a = aim(k.a, k.srcA, playing ? rate(k.a) : 0); const show = (slot, i, v) => { if (slotClip[slot] !== v.src) { slotClip[slot] = v.src; fx.forget(slot); } fx.put(slot, v, (reel.fx.layer || reel.fx.layerKill) && (playing || 'now'));        // (standing still, a jump may have come from another land)
+  const a = aim(k.a, k.srcA, playing ? rate(k.a) : 0); const show = (slot, i, v) => { if (slotClip[slot] !== v.src) { slotClip[slot] = v.src; fx.forget(slot); } fx.at[slot] = v.currentTime * 1000 + player(i).late; fx.put(slot, v, (reel.fx.layer || reel.fx.layerKill) && (playing || 'now'));        // (standing still, a jump may have come from another land)
   };
   if (a && a.readyState >= 2) show(0, k.a, a);
   if (k.b >= 0) { const b = aim(k.b, k.srcB, playing ? rate(k.b) : 0); if (b && b.readyState >= 2) show(1, k.b, b); }
