@@ -116,7 +116,8 @@ void main(){
     look(i, img) {
       const W = 48, H = 54, g = this.small; g.drawImage(img, 0, 0, W, H); const d = g.getImageData(0, 0, W, H).data, at = (k) => [d[k] / 255, d[k + 1] / 255, d[k + 2] / 255], most = (from, to) => { const n = new Map(); let top = null; for (let k = from; k < to; k += 4) { const key = (d[k] >> 4) << 8 | (d[k + 1] >> 4) << 4 | d[k + 2] >> 4; let c = n.get(key); if (!c) n.set(key, c = [0, 0, 0, 0]); c[0]++; c[1] += d[k]; c[2] += d[k + 1]; c[3] += d[k + 2]; if (!top || c[0] > top[0]) top = c; } return [top[1] / top[0] / 255, top[2] / top[0] / 255, top[3] / top[0] / 255]; };
       const one = pure(d, most(0, d.length)), list = [one], was = this.ground[i], add = (c) => { if (list.length < 6 && list.every((x) => far(x, c) > 0.045)) list.push(c); };
-      for (let y = 0; y < H; y++) { const a = y * W * 4, b = a + W * 4, c = most(a, b); if (list.some((x) => far(x, c) < 0.03)) continue; let n = 0; for (let k = a; k < b; k += 4) if (far(at(k), c) < 0.05) n++; if (n > W * 0.45) add(pure(d.subarray(a, b), c)); }
+      let last = null; for (let y = 0; y < H; y++) { const a = y * W * 4, b = a + W * 4, c = most(a, b), again = last && far(last, c) < 0.03; last = c; if (!again || list.some((x) => far(x, c) < 0.03)) continue; let n = 0; for (let k = a; k < b; k += 4) if (far(at(k), c) < 0.05) n++; if (n > W * 0.45)        // (two rows in a row: one alone is the blurred edge between two lands)
+          add(pure(d.subarray(a, b), c)); }
       if (was) for (const c of was.list) add(c);        // (still there, only just hidden or a sliver at the edge)
       let near = 0, all = 0; for (let k = 0; k < d.length; k += 4) { const u = far(at(k), one); if (u < 0.06) all++; if (u < 0.02) near++; }
       this.ground[i] = { list, loose: near > all * 0.45 ? 1 : 2.4 };        // (loose: how far a colour may be off. Lights and weather on the ground: further)
