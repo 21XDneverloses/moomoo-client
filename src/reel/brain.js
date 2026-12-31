@@ -3,8 +3,9 @@
 // Node modules), in a process of its own: the memory is free again afterwards, a crash never reaches the client,
 // and nothing is sent anywhere. It doesn't change the reel itself. It turns what you typed into lines from COMMANDS,
 // which tell.js then carries out; a grammar makes sure that nothing else can come out.
-//   in:  { model, text, ctx: { kills: ['bob', ...], secs, lyrics, thumb } }
-//   out: { lines: ['make it 15 seconds', ...], cannot: ['add a dragon'], by, ms } or { error }
+//   in:  { model, parts: ['the jumps are annoying', ...], ctx: { kills: ['bob', ...], secs, lyrics, thumb } }
+//        cpu: not on the graphics card (it ended the process there before)
+//   out: { lines: ['make it 15 seconds', ...], cannot: ['add a dragon'], solved: [parts], by, ms } or { error }
 
 // <kill> which kill, <n> 1 to 9, <secs> a length, <words> your own words, [a|b] one of these
 const COMMANDS = [
@@ -22,37 +23,47 @@ const COMMANDS = [
   '[hype|clean|neon|versus|three kills|big number|film] thumbnail', 'thumbnail text says <words>', 'thumbnail subtitle says <words>', 'another thumbnail text', 'thumbnail text [red|blue|green|yellow|pink|purple|white|orange]', 'thumbnail text [bigger|smaller]', 'thumbnail text at the [top|middle|bottom|left|right]', 'thumbnail zoom [in|out]', 'thumbnail on the enemy', 'thumbnail use <kill>', 'another thumbnail moment', 'thumbnail [darker|brighter]', 'thumbnail [black and white|vivid|warm|cold]', 'thumbnail [with|no] arrow', 'thumbnail [with|no] circle',
 ];
 const kinds = (n) => ['the best kill', 'the last kill', ...Array.from({ length: Math.min(40, Math.max(1, n)) }, (_, i) => 'kill ' + (i + 1))], q = (s) => JSON.stringify(s);
-function grammar(kills) {
-  const line = (t) => t.split(/(<\w+>|\[[^\]]+\])/).filter(Boolean).map((x) => (x[0] === '<' ? x.slice(1, -1) : x[0] === '[' ? '(' + x.slice(1, -1).split('|').map(q).join(' | ') + ')' : q(x))).join(' ');
-  return ['root ::= line ("\\n" line){0,7} "\\n"', 'line ::= command | "cannot: " [a-zA-Z0-9 \',]{3,60}', ...COMMANDS.map((c, i) => `c${i} ::= ${line(c)}`), 'command ::= ' + COMMANDS.map((_, i) => 'c' + i).join(' | '), 'kill ::= ' + kinds(kills).map(q).join(' | '), 'n ::= [1-9]', 'secs ::= [1-9] [0-9] [0-9]?', 'words ::= [a-zA-Z0-9] [a-zA-Z0-9 !?.\'-]{0,30}'].join('\n');
+const KILL = /<kill>/, THUMB = /thumbnail/;
+// Only commands that can be meant: a small model likes to add things nobody asked for
+function meant(text, ctx) {
+  const t = ' ' + String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ', thumb = /thumb|thum|\bcover\b/.test(t), who = (ctx.kills || []).some((n) => { const k = String(n || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); return k.length > 2 && t.includes(' ' + k + ' '); });
+  const kill = who || /\b(kill|clip|one|part|fight|shot|guy) ?\d|\b\d ?(st|nd|rd|th)\b|\b(first|second|third|fourth|fifth|sixth|seventh|eighth|last|final|best|craziest|sickest|coolest|start|end|ending|opening)\b/.test(t);
+  return COMMANDS.filter((c) => (THUMB.test(c) ? thumb || ctx.thumb : !(ctx.thumb || thumb) || /\b(clips?|kills?|lyrics?|reel|video|song|montage|cuts?)\b/.test(t)) && (kill || !KILL.test(c)));
 }
+function grammar(kills, list = COMMANDS) {
+  const line = (t) => t.split(/(<\w+>|\[[^\]]+\])/).filter(Boolean).map((x) => (x[0] === '<' ? x.slice(1, -1) : x[0] === '[' ? '(' + x.slice(1, -1).split('|').map(q).join(' | ') + ')' : q(x))).join(' ');
+  return ['root ::= command | "nothing" | "cannot: " [a-zA-Z0-9 \',]{3,60}', ...list.map((c, i) => `c${i} ::= ${line(c)}`), 'command ::= ' + list.map((_, i) => 'c' + i).join(' | '), 'kill ::= ' + kinds(kills).map(q).join(' | '), 'n ::= [1-9]', 'secs ::= [1-9] [0-9] [0-9]?', 'words ::= [a-zA-Z0-9] [a-zA-Z0-9 !?.\'-]{0,30}'].join('\n');
+}
+// One piece of a request -> one command. A small model picks one far better than it writes a whole list.
 const SHOTS = [
-  ['yo can u include all my clips but keep it like 15 secs', 'include all the clips\nmake it 15 seconds long'],
-  ['the lyrics are boring they just stay there, make them go everywhere and change the color to blue', 'lyrics in different places\nblue lyrics'],
-  ['make it way more hype but the shaking gives me a headache', 'faster cuts\nmore flash\nmore transitions\nless shake'],
-  ['the second one drags on and i want the clip where i kill bob to look cooler', 'less time before each kill\nmore zoom on kill 1\nneon look on kill 1'],
-  ['put my sickest kill at the end and write too easy on it', 'best clips last\nsay TOO EASY on the best kill'],
-  ['i need a thumbnail like the big youtubers with red letters that says he had no chance', 'hype thumbnail\nthumbnail text says HE HAD NO CHANCE\nthumbnail text red'],
-  ['add a dragon flying over the screen and make it shorter', 'cannot: add a dragon\nshorter video'],
+  ['my wrists cant follow this, slow it all down', 'calmer cuts'], ['the guy at the start is embarrassing', 'remove kill 1'], ['give it some fireworks energy', 'more flash'], ['hello how are you', 'nothing'], ['i want people to actually read what they sing', 'bigger lyrics'], ['nobody can hear when i smack them', 'louder sounds'], ['add a unicorn', 'cannot: add a unicorn'],
+  ['write owned over the final one', 'say OWNED on the last kill'], ['it should feel like night time', 'cold look'], ['i post this on my phone', 'make it vertical'], ['the jumps between scenes are annoying', 'less transitions'], ['because my friend said so', 'nothing'], ['let me see more of what happened after', 'more time after each kill'], ['put my face on it', 'cannot: put my face on it'], ['the thumbnail is too empty', 'thumbnail with arrow'],
 ];
 const state = (c) => `Kills in the reel: ${(c.kills || []).map((n, i) => `${i + 1} ${String(n || 'unknown').replace(/[^\p{L}\p{N} ]/gu, '').slice(0, 16)}`).join(', ') || 'none'}. Length: ${Math.round(c.secs || 0)} seconds.${c.lyrics ? '' : ' The song has no lyrics yet.'}${c.thumb ? ' The user is looking at the thumbnail.' : ''}`;
-function prompt(text, ctx) {
-  const user = (c, t) => `<|im_start|>user\n${state(c)}\nRequest: ${t}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n`, ex = { kills: ['bob', 'ann', 'zoe'], secs: 30, lyrics: true };
-  return `<|im_start|>system\nYou edit a highlight reel of a game, made of short kill clips cut to a song. Turn the request into commands, one per line, only what was asked for, and nothing else. Copy the commands exactly from this list. <kill> is a kill, <n> and <secs> are numbers, <words> are the user's own words, [a|b] means choose one. If something is not possible with these commands, write "cannot: " and what it is.\n${COMMANDS.join('\n')}<|im_end|>\n${SHOTS.map(([a, b]) => user(ex, a) + b + '\n<|im_end|>\n').join('')}${user(ctx, String(text).replace(/<\|/g, '').replace(/\s+/g, ' ').slice(0, 400))}`;
+function prompt(piece, ctx) {
+  const user = (t) => `<|im_start|>user\n${t}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n`, safe = String(piece).replace(/<\|/g, '').replace(/\s+/g, ' ').slice(0, 200);
+  return `<|im_start|>system\nYou edit a video of kills in a game, cut to a song. Answer each request with the ONE command from this list that does what the person wants. <kill> is a kill, <n> and <secs> are numbers, <words> are the person's own words, [a|b] means choose one. Answer "nothing" if it asks for nothing, and "cannot: " with the request if no command does it.\n${COMMANDS.join('\n')}<|im_end|>\n${SHOTS.map(([a, b]) => user(a) + b + '<|im_end|>\n').join('')}${user(`(${state(ctx)})\n${safe}`)}`;
 }
 // Kills keep their number until every line that names one is done: taking out and moving comes last, the highest first
 const late = (l) => (/^(include|dont take)/.test(l) ? 1 : /^remove/.test(l) ? 2 - (/last/.test(l) ? 99 : Number((/\d+/.exec(l) || [0])[0])) / 1000 : /^(only (the best|fights)|swap|shuffle|reverse|other clips|\w+ clips (first|last))/.test(l) ? 3 : /^(each clip|make it \d|shorter|longer)/.test(l) ? 4 : 0);
-function read(out) { const lines = [], cannot = []; for (const l of String(out).split('\n').map((x) => x.trim()).filter(Boolean)) { const c = /^cannot: (.*)$/.exec(l); if (c) cannot.push(c[1].trim()); else if (!lines.includes(l)) lines.push(l); } return { lines: lines.map((l, i) => [late(l), i, l]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]), cannot }; }
+// His own words only: "say <words>" with words that nobody typed was made up
+const typed = (l, text) => { const m = /\bsays? (.+?)(?: on (?:kill \d+|the \w+ kill))?$/.exec(l); if (!m || text == null) return true; const has = String(text).toLowerCase(), w = m[1].toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean); return w.length && w.filter((x) => has.includes(x)).length >= w.length * 0.6; };
+// [[piece, answer]] -> what to do, in a good order; what can't be done; which pieces that settles
+function read(answers) {
+  const lines = [], cannot = [], solved = []; for (const [piece, out] of answers) { const l = String(out).split('\n')[0].trim(); if (l === 'nothing') { solved.push(piece); continue; } if (/^cannot:/.test(l) || !l) { cannot.push(piece); solved.push(piece); continue; } if (!typed(l, piece)) continue; solved.push(piece); if (!lines.includes(l)) lines.push(l); }
+  return { lines: lines.map((l, i) => [late(l), i, l]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]), cannot, solved };
+}
 
 const packs = (gpu) => { const k = `${process.platform}-${process.arch}`; return process.platform === 'darwin' || !gpu ? `@fugood/node-llama-${k}` : `@fugood/node-llama-${k}-vulkan`; };
 let ready = null;        // the model stays open between two questions, until the process is ended
-async function open(model, say) {
-  let why = ''; for (const gpu of process.platform === 'darwin' ? [true] : [true, false]) try { const { LlamaContext } = require(packs(gpu)); const ctx = new LlamaContext({ model, n_ctx: 4096, n_batch: 512, n_gpu_layers: gpu ? 99 : 0, n_threads: Math.max(2, Math.min(8, Math.ceil(require('os').cpus().length / 2))) }, (p) => say({ p: Number(p) || 0 })); return { ctx, by: gpu ? 'gpu' : 'cpu', why }; } catch (e) { why += `${packs(gpu)}: ${e && e.message || e}; `; }
+async function open(model, say, cpu) {
+  let why = ''; for (const gpu of process.platform === 'darwin' ? [true] : cpu ? [false] : [true, false]) try { const { LlamaContext } = require(packs(gpu)); const ctx = new LlamaContext({ model, n_ctx: 4096, n_batch: 512, n_gpu_layers: gpu ? 99 : 0, n_threads: Math.max(2, Math.min(8, Math.ceil(require('os').cpus().length / 2))) }, (p) => say({ p: Number(p) || 0 })); return { ctx, by: gpu ? 'gpu' : 'cpu', why }; } catch (e) { why += `${packs(gpu)}: ${e && e.message || e}; `; }
   throw new Error(why);
 }
-async function think({ model, text, ctx }, say = () => {}) {
-  const t0 = Date.now(); if (!ready) ready = await open(model, say); const t1 = Date.now(), r = await ready.ctx.completion({ prompt: prompt(text, ctx || {}), grammar: grammar(((ctx || {}).kills || []).length), temperature: 0, n_predict: 220, stop: ['<|im_end|>'] });
-  return { ...read(r.text), by: ready.by, why: ready.why, load: t1 - t0, ms: Date.now() - t1 };
+async function think({ model, parts, ctx, cpu }, say = () => {}) {
+  const t0 = Date.now(), c = ctx || {}, answers = []; if (!ready) ready = await open(model, say, cpu); const t1 = Date.now();
+  for (const piece of parts.slice(0, 8)) { const r = await ready.ctx.completion({ prompt: prompt(piece, c), grammar: grammar((c.kills || []).length, meant(piece, c)), temperature: 0, n_predict: 48, stop: ['<|im_end|>', '\n'] }, () => {}); answers.push([piece, r.text]); say({ p: answers.length / parts.length }); }
+  return { ...read(answers), answers, by: ready.by, why: ready.why, load: t1 - t0, ms: Date.now() - t1 };
 }
 if (process.parentPort) { const port = process.parentPort; port.on('message', (e) => think(e.data, (x) => port.postMessage(x)).then((r) => port.postMessage(r), (x) => port.postMessage({ error: String(x && x.message || x) }))); }
-module.exports = { COMMANDS, SHOTS, grammar, prompt, read, think };
+module.exports = { meant, COMMANDS, SHOTS, grammar, prompt, read, think };

@@ -240,15 +240,15 @@ $('tell').onsubmit = (e) => {
   if (/^(redo|redo that)$/.test(t)) { inp.value = ''; step(future, past); return; }
   if (/^(ideas?|suggest(ions?)?|what (can|should|could) (i|you|we) (improve|change|do)( on this)?|improve it|make it better|help)$/.test(t)) { inp.value = ''; return ideas(true); }
   if (/^((even|a bit|a little|some|do) )*(more|again|same again|do it again|more of that)$/.test(t) && lastSaid) text = lastSaid; if (!text) { inp.focus(); return; } if (thinking) return; stop();
-  // Simple requests are done at once by rules. What they miss, and long ones, the AI turns into things they know.
-  if (info.ai.have && aiOn()) { const x = tellOnce(text); if (x.missed.length || text.split(/\s+/).length > 14) return void think(text); } carry([text], text, {});
+  // Rules do what they know at once. The pieces they don't, the AI turns into things they know.
+  if (info.ai.have && aiOn()) { const x = tellOnce(text); const parts = [...x.missed, ...x.unsure.map((y) => y[0])]; if (parts.length) return void think(text, parts); } carry([text], text, {});
 };
-const tellCtx = (r, x) => ({ layout: () => P.layout(r, beat(), aims), T, song: beat(), clips, aims, thumb: tab === 'thumb', ...x });
+const tellCtx = (r, x) => ({ layout: () => P.layout(r, beat(), aims), T, song: beat(), clips, aims, thumb: tab === 'thumb', mess, ...x });
 function tellOnce(text) { const r = JSON.parse(JSON.stringify(reel)); return ReelTell.tell(P, r, text, tellCtx(r)); }
 // Carries out one or more sentences as one step, and says what was done
-function carry(list, text, { whole, cannot = [] }) {
+function carry(list, text, { solved = [], cannot = [] }) {
   const shape = reel.shape, r = { did: [], same: [], missed: [], cant: cannot.map((x) => `I can't do this: ${x}.`), redo: '' }, rank = ['', 'mix', 'cut', 'new'];
-  change(() => { for (const one of list) { const x = ReelTell.tell(P, reel, one, tellCtx(reel, { whole })); for (const k of ['did', 'same', 'missed', 'cant']) r[k].push(...x[k]); r.thumb = r.thumb || x.thumb; if (rank.indexOf(x.redo) > rank.indexOf(r.redo)) r.redo = x.redo; }
+  change(() => { for (const one of list) { const x = ReelTell.tell(P, reel, one, tellCtx(reel, { whole: one !== text })); if (one === text) { x.missed = x.missed.filter((y) => !solved.includes(y)); for (const [p, t] of x.unsure) if (solved.includes(p)) x.cant.splice(x.cant.indexOf(t), 1); } for (const k of ['did', 'same', 'missed', 'cant']) r[k].push(...x[k]); r.thumb = r.thumb || x.thumb; if (rank.indexOf(x.redo) > rank.indexOf(r.redo)) r.redo = x.redo; }
     if (r.thumb) tab = 'thumb'; if (r.did.length) lastSaid = text; if (r.redo === 'new') reel = auto(); else if (r.redo === 'cut') { const h = reel.hand && [reel.start, reel.end]; reel = P.refit(reel, beat(), aims); if (h) { [reel.start, reel.end] = h; reel.hand = true; } } else if (r.redo === 'mix') { reel.seed = seed(); P.mix(reel.shots, reel.seed, reel.fx.vary, reel.taste.trans, reel.dose.trans); if (reel.fx.match) P.matchCuts(reel.shots, aims, P.beatMs(beat()), reel.taste.trans); } sel = Math.min(sel, reel.shots.length - 1); if (r.redo === 'new') T = 0; });
   const did = [...new Set(r.did)], same = [...new Set(r.same)], all = [did.length ? `Done: ${did.join(', ')}.` : '', same.length ? `Already so: ${same.join(', ')}.` : ''].filter(Boolean).join(' '); if (reel.shape !== shape) { fit(); still(); } $('tellText').value = r.missed.join(', '); say(all, false, 9000);
   tips(r.missed, all); if (r.cant.length) { const b = $('tips'); b.prepend(...r.cant.map((x) => el('span', '', x))); b.hidden = false; } if (r.missed.length) { app.call('took', 'not understood: ' + r.missed.join(' | ')); if (!info.ai.have) $('tips').append(btn(`Get the AI, it understands more (${info.ai.mb} MB)`, () => aiPanel(), 'save')); }       // (only in the log on this computer)
@@ -256,10 +256,10 @@ function carry(list, text, { whole, cannot = [] }) {
 // ---- the AI ----
 let thinking = false, getting = false; const aiOn = () => { try { return localStorage.getItem('reelAi') !== 'off'; } catch { return true; } };
 function paintAi() { const b = $('ai'); b.textContent = getting ? 'Downloading…' : thinking ? 'Thinking…' : 'AI'; b.classList.toggle('on', info.ai.have && aiOn()); $('tellGo').disabled = thinking; }
-async function think(text) {
-  thinking = true; paintAi(); say('Thinking…', false, 60000); const at = copy(), r = await app.call('aiAsk', { text, ctx: { kills: ReelIdeas.killsOf(L).map((q) => q.x.shot.names[q.k] || ''), secs: L.total / 1000, lyrics: !!(song && song.lyrics && song.lyrics.length), thumb: tab === 'thumb' } }); thinking = false; paintAi();
+async function think(text, parts) {
+  thinking = true; paintAi(); say('Thinking…', false, 60000); const at = copy(), r = await app.call('aiAsk', { parts, ctx: { kills: ReelIdeas.killsOf(L).map((q) => q.x.shot.names[q.k] || ''), secs: L.total / 1000, lyrics: !!(song && song.lyrics && song.lyrics.length), thumb: tab === 'thumb' } }); thinking = false; paintAi();
   if (r && r.cancelled) return say(''); if (copy() !== at) return say('The reel changed while I was thinking. Press "Do it" again.');
-  if (!r || !r.lines || (!r.lines.length && !r.cannot.length)) { if (r && r.error) say(r.error, true); return carry([text], text, {}); } carry(r.lines, text, { whole: true, cannot: r.cannot });
+  if (!r || !r.lines) { carry([text], text, {}); if (r && r.error) say(r.error, true); return; } carry([...r.lines, text], text, { solved: r.solved, cannot: r.cannot });
 }
 function aiPanel() {
   const b = $('tips'); b.textContent = ''; b.hidden = false; b.classList.add('list'); const row = el('div', 'aiRow');
@@ -309,7 +309,7 @@ function fit() { const r = $('room'), v = $('view'); let c; const used = reel ? 
 addEventListener('resize', () => { if (!ready) return; fit(); thumbSize(); paint(); still(); });
 
 // ---- the thumbnail ----
-const H9 = ReelThumb, grabs = new Map(); let thTurn = 0, thKey = '', thPics = null;
+const H9 = ReelThumb, grabs = new Map(), mess = new Map(); let thTurn = 0, thKey = '', thPics = null;
 // One picture of a clip, in its full size (the copy without the mods, if there is one)
 function grab(id, src) {
   const c = clipOf(id), pure = c && c.clean, key = id + '|' + Math.round(src); if (grabs.has(key)) return grabs.get(key);
@@ -320,17 +320,23 @@ function grab(id, src) {
   });
   grabs.set(key, p); while (grabs.size > 8) grabs.delete(grabs.keys().next().value); return p;
 }
-async function picsFor(thumb) { const l = H9.shotsOf(P, { ...reel, thumb }, L, clips); return (await Promise.all(l.map(async (s) => { const g = await grab(s.x.shot.clip, s.src); return g && { ...g, foe: s.foe, name: s.name }; }))).filter(Boolean); }
-function drawThumb(cv, W, H, pics, thumb) { cv.width = W; cv.height = H; H9.draw(cv.getContext('2d'), W, H, pics, thumb, H9.textOf(P, { ...reel, thumb }, L, clips)); }
+// The best kills are looked at first: one with a shop list or a chat over the fight makes a bad picture
+async function look() {
+  const todo = H9.killsOf(L).filter((y) => !mess.has(H9.keyOf(y))).sort((a, b) => b.x.shot.score - a.x.shot.score).slice(0, Math.max(0, 14 - mess.size)); if (!todo.length) return; const g = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  for (const y of todo) { const s = y.x.shot, src = Math.max(0, s.kills[y.q.k] - 90), key = H9.keyOf(y); if (mess.has(key)) continue; const p = await grab(s.clip, src); mess.set(key, p ? H9.messOf(g, p.img) : 1); grabs.delete(s.clip + '|' + Math.round(src)); if (tab !== 'thumb') return; }
+}
+let looking = null;
+async function picsFor(thumb) { const l = H9.shotsOf(P, { ...reel, thumb }, L, clips, mess); return (await Promise.all(l.map(async (s) => { const g = await grab(s.x.shot.clip, s.src); return g && { ...g, foe: s.foe, name: s.name }; }))).filter(Boolean); }
+function drawThumb(cv, W, H, pics, thumb) { cv.width = W; cv.height = H; H9.draw(cv.getContext('2d'), W, H, pics, thumb, H9.textOf(P, { ...reel, thumb }, L, clips, mess)); }
 function thumbSize() { const r = $('room'), k = Math.min((r.clientWidth - 24) / 16, (r.clientHeight - 24) / 9), w = Math.max(80, Math.round(16 * k)), h = Math.round(9 * k), t = $('thumb').style; t.width = w + 'px'; t.height = h + 'px'; t.left = Math.round((r.clientWidth - w) / 2) + 'px'; t.top = Math.round((r.clientHeight - h) / 2) + 'px'; }
-const thumbNow = () => H9.clean(reel.thumb), setThumb = (fn) => change(() => { const t = { ...(reel.thumb || {}) }; reel.thumb = H9.clean(fn(t) || t); });
+const TH_NOTE = $('thNote').textContent, thumbNow = () => H9.clean(reel.thumb), setThumb = (fn) => change(() => { const t = { ...(reel.thumb || {}) }; reel.thumb = H9.clean(fn(t) || t); });
 async function paintThumb() {
   const on = tab === 'thumb'; $('thumb').hidden = !on; $('view').style.visibility = on ? 'hidden' : ''; if (!on || !L) return; if (playing) stop(); const t = thumbNow(), all = H9.killsOf(L), has = L.shots.length > 0; thumbSize();
   $('thNote').hidden = !has; for (const id of ['thSave', 'thCopy', 'thIdea', 'thAuto', 'thBack', 'thOn', 'thHere']) $(id).disabled = !has; if (!has) return;
-  const words = H9.textOf(P, reel, L, clips); for (const [id, k] of [['thText', 'text'], ['thSub', 'sub']]) if (document.activeElement !== $(id)) $(id).value = words[k];
+  const words = H9.textOf(P, reel, L, clips, mess); for (const [id, k] of [['thText', 'text'], ['thSub', 'sub']]) if (document.activeElement !== $(id)) $(id).value = words[k];
   $('thInk').value = t.ink; $('thAt').value = t.at; $('thLook').value = t.look; $('thMark').value = t.mark; $('thFocus').value = t.focus; $('thTilt').checked = t.tilt; $('thBorder').checked = t.border; for (const [id, k] of [['thSize', 'size'], ['thZoom', 'zoom'], ['thDark', 'dark']]) { $(id).value = String(t[k]); $(id).nextElementSibling.textContent = Math.round(t[k] * 100) + '%'; }
   { const s = $('thKill'), l = [['0', 'Automatic: the best one'], ...all.map((y) => [String(y.n), `Kill ${y.n}: ${y.x.shot.names[y.q.k] || y.x.shot.title}`])]; s.textContent = ''; for (const [k, n] of l) { const o = el('option', '', n); o.value = k; s.append(o); } s.value = String(Math.min(t.kill, all.length)); }
-  const mine = ++thTurn, pics = await picsFor(t); if (mine !== thTurn || tab !== 'thumb') return; thPics = pics; if (!pics.length) { say('That clip can\'t be shown.', true); return; } drawThumb($('thumb'), 1280, 720, pics, t);
+  const mine = ++thTurn; if (!thPics) $('thNote').textContent = 'Looking for the best moment…'; await (looking = looking || look().finally(() => { looking = null; })); if (mine !== thTurn || tab !== 'thumb') return; $('thNote').textContent = TH_NOTE; { const w = H9.textOf(P, reel, L, clips, mess); for (const [id, k] of [['thText', 'text'], ['thSub', 'sub']]) if (document.activeElement !== $(id)) $(id).value = w[k]; } const pics = await picsFor(t); if (mine !== thTurn || tab !== 'thumb') return; thPics = pics; if (!pics.length) { say('That clip can\'t be shown.', true); return; } drawThumb($('thumb'), 1280, 720, pics, t);
   document.querySelectorAll('#thStyles button').forEach((b) => b.classList.toggle('on', b.dataset.th === t.style)); const key = JSON.stringify([t.kill, t.off, t.focus, t.text, t.sub, t.idea, reel.name, all.map((y) => [y.x.shot.clip, y.q.src])]); if (key === thKey) return; thKey = key;
   for (const [k] of H9.STYLES) { const x = H9.styled(reel.thumb, k), p = await picsFor(x); if (mine !== thTurn) { thKey = ''; return; } drawThumb(document.querySelector(`[data-th="${k}"] canvas`), 320, 180, p, x); }
 }
@@ -342,7 +348,7 @@ async function thumbPng() { const t = thumbNow(), pics = await picsFor(t), c = d
   for (const [id, k] of [['thSize', 'size'], ['thZoom', 'zoom'], ['thDark', 'dark']]) { $(id).oninput = (e) => { e.target.nextElementSibling.textContent = Math.round(e.target.value * 100) + '%'; if (thPics && thPics.length) drawThumb($('thumb'), 1280, 720, thPics, { ...thumbNow(), [k]: Number(e.target.value) }); }; $(id).onchange = (e) => setThumb((t) => { t[k] = Number(e.target.value); }); }
   for (const [id, k] of [['thTilt', 'tilt'], ['thBorder', 'border']]) $(id).onchange = (e) => setThumb((t) => { t[k] = e.target.checked; });
   $('thKill').onchange = (e) => setThumb((t) => { t.kill = Number(e.target.value); t.off = 0; }); $('thBack').onclick = () => setThumb((t) => { t.off = (t.off || 0) - 150; }); $('thOn').onclick = () => setThumb((t) => { t.off = (t.off || 0) + 150; });
-  $('thIdea').onclick = () => setThumb((t) => { delete t.text; t.idea = (t.idea || 0) + 1; }); $('thAuto').onclick = () => setThumb((t) => { delete t.text; delete t.sub; t.idea = 0; }); $('thHere').onclick = () => { let r = null; change(() => { r = H9.tell(P, 'this moment', reel, { L, T, open: true, clips }); }); if (r && r.missed) say(r.missed, true); };
+  $('thIdea').onclick = () => setThumb((t) => { delete t.text; t.idea = (t.idea || 0) + 1; }); $('thAuto').onclick = () => setThumb((t) => { delete t.text; delete t.sub; t.idea = 0; }); $('thHere').onclick = () => { let r = null; change(() => { r = H9.tell(P, 'this moment', reel, { L, T, open: true, clips, mess }); }); if (r && r.missed) say(r.missed, true); };
   $('thSave').onclick = async () => { const png = await thumbPng(); if (!png) return say('That picture can\'t be made.', true); const r = await app.call('thumbSave', png); if (r && r.ok) say('Thumbnail saved.'); else if (!r || !r.cancelled) say((r && r.error) || 'That didn\'t work.', true); };
   $('thCopy').onclick = async () => { const png = await thumbPng(), r = png && await app.call('thumbCopy', png); say(r && r.ok ? 'Copied. Paste it where you need it.' : 'That didn\'t work.', !(r && r.ok)); };
 }

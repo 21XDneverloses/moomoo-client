@@ -166,7 +166,7 @@ module.exports = function setup(d) {
       }
       if (action === 'hearStop') { lyrics.cancel(); return { ok: true }; }
       if (action === 'aiGet') { await ai.get((p) => tell('ai', p)); return { ok: true }; }
-      if (action === 'aiAsk') { if (inMatch()) return { error: 'Leave your match first. The AI needs your computer for a moment.' }; const y = (x && x.ctx) || {}; return await ai.ask(String((x && x.text) || ''), { kills: (Array.isArray(y.kills) ? y.kills : []).slice(0, 40).map((k) => String(k).slice(0, 24)), secs: Number(y.secs) || 0, lyrics: !!y.lyrics, thumb: !!y.thumb }); }
+      if (action === 'aiAsk') { if (inMatch()) return { error: 'Leave your match first. The AI needs your computer for a moment.' }; const y = (x && x.ctx) || {}; return await ai.ask((x && Array.isArray(x.parts) ? x.parts : []).slice(0, 8).map((p) => String(p).slice(0, 200)), { kills: (Array.isArray(y.kills) ? y.kills : []).slice(0, 40).map((k) => String(k).slice(0, 24)), secs: Number(y.secs) || 0, lyrics: !!y.lyrics, thumb: !!y.thumb }); }
       if (action === 'aiStop') { ai.cancel(); return { ok: true }; }
       if (action === 'aiRemove') { await ai.remove(); return { ok: true }; }
       if (action === 'cancel') { if (job) job.cancel(); return { ok: true }; }
