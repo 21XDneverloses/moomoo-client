@@ -248,7 +248,7 @@ const DEFAULTS = {
   autohitOnColor: '#ff0000', autohitOffColor: '#000000', autohitSize: 16, autohitHideOff: false,
   ownWidth: 100, hbWidth: 100,
   // 1.0.59: ownership dots / outline, Placement Check while holding a structure
-  ownStyle: 'ring', ownDotSize: 10, ownOutline: true, hbPlace: true, hbOkColor: '#4cd964', hbNoColor: '#ff3b30',
+  ownStyle: 'dot', ownDotSize: 6, ownOutline: true, hbPlace: true, hbOkColor: '#4cd964', hbNoColor: '#ff3b30',
   hbarColors: false, hbarSelfColor: '#8ecc51', hbarTeamColor: '#5a9fd4', hbarEnemyColor: '#cc5151', hbarAnimalColor: '#cc5151', hbarLow: false, hbarLowPct: 30, hbarLowColor: '#ffb84a',
   // KEYSTROKES overlay: master switch (live), then each part
   keystrokes: true,
@@ -296,6 +296,7 @@ const DEFAULTS = {
   gpuBackend: 'auto',     // always 'auto' (the Vulkan / OpenGL choice was removed in 1.0.12)
   // HUD
   hideLeaderboard: false, // hide the game's leaderboard (CSS only, live)
+  hoverInfo: false,       // the game's info box, top left, while the mouse is over a hat or item (CSS only, live)
   hudLayout: {},          // HUD editor: { moduleId: { x, y, s } } (x / y = 0-1 of the free space, s = scale)
   hudSnap: true,          // HUD editor snaps to edges, centre lines and other modules
   // SHOP (from the Invisible Hat Shop userscript), each live
@@ -506,11 +507,22 @@ function loadConfig() {
       }
       saved.shopPagesBack = true;
     }
+    // 1.0.73: Ownership Rings are a small dot in the middle now. The old ring
+    // default is saved in every config, so it moves over once (also in saved
+    // profiles); the ring can be picked again.
+    if (!saved.ownDotNow) {
+      for (const c of [saved, ...Object.values(saved.profiles || {})]) {
+        if (!c || typeof c !== 'object') continue;
+        if (c.ownStyle === 'ring') c.ownStyle = 'dot';
+        if (c.ownDotSize === 10) c.ownDotSize = DEFAULTS.ownDotSize;
+      }
+      saved.ownDotNow = true;
+    }
     saved.configVersion = DEFAULTS.configVersion;
     config = { ...DEFAULTS, ...saved };
     if (movedBackend) saveConfig();
   } catch {
-    config = { ...DEFAULTS };
+    config = { ...DEFAULTS, ownDotNow: true };
   }
 }
 function saveConfig() {
@@ -1407,6 +1419,7 @@ const PANEL_KEYS = {
   statsGpu: { type: 'boolean' },
   gpuHighPerf: { type: 'boolean' },
   hideLeaderboard: { type: 'boolean' },
+  hoverInfo: { type: 'boolean' },
   hudSnap: { type: 'boolean' },
   zoom: { type: 'number', min: 25, max: 300, int: true },
   zoomKeys: { type: 'boolean' },

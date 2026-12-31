@@ -878,6 +878,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Background', 'How dark the map\'s background is.', slider('mapOpacity', 0, 90, 5, (v) => v + '%'))] },
     { id: 'leaderboard', name: 'Leaderboard', icon: 'board', cats: ['hud'], desc: 'The game\'s leaderboard, top right.',
       on: () => !state.hideLeaderboard, flip: () => set('hideLeaderboard', !state.hideLeaderboard) },
+    { id: 'hoverinfo', name: 'Hover Info', icon: 'board', cats: ['hud', 'shop'], desc: 'The game\'s info box, top left, when the mouse is over a hat or an item.',
+      key: 'hoverInfo' },
 
     { id: 'hp', name: 'HP Bars', icon: 'heart', cats: ['combat', 'visual'], desc: 'HP on every player\'s and mob\'s health bar.',
       on: () => state.hpMode !== 'none',
@@ -1045,7 +1047,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         ...spinRow('Spinning Spikes', '', 'spinSpikes'),
         ...spinRow('Turrets', 'In today\'s game turrets don\'t spin: they snap to their target when they fire, so this only matters if the game gives them a spin.', 'spinTurrets'),
         ...spinRow('Other Structures', 'Anything else the game spins, now or after an update.', 'spinOther')] },
-    { id: 'owners', name: 'Ownership Rings', icon: 'people', cats: ['visual'], desc: 'A ring or a dot on placed buildings: yours, your tribe\'s or an enemy\'s.',
+    { id: 'owners', name: 'Ownership Rings', icon: 'people', cats: ['visual'], desc: 'A small dot or a ring on placed buildings: yours, your tribe\'s or an enemy\'s.',
       key: 'ownRings',
       options: () => [
         el('div', { class: 'info' }, 'Owners come from the server\'s own data (who placed each building, your tribe and its members), never from names. The game itself does not show who owns a building, so Tribe, Enemies and All show you something the game doesn\'t.'),
@@ -1054,7 +1056,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Tribe Colour', '', colorPick('ownTribeColor', '#5a9fd4')),
         row('Enemy Colour', '', colorPick('ownEnemyColor', '#eb4d3d')),
         row('Opacity', '', slider('ownOpacity', 5, 100, 5, (v) => v + '%')),
-        row('Style', 'Ring around the building, a dot in its middle, or both.', choice('ownStyle', [['ring', 'Ring'], ['dot', 'Dot'], ['both', 'Both']])),
+        row('Style', 'A dot in the building\'s middle, a ring around it, or both.', choice('ownStyle', [['dot', 'Dot'], ['ring', 'Ring'], ['both', 'Both']])),
         row('Dot Size', 'Only with Dot or Both.', slider('ownDotSize', 3, 30, 1, (v) => v)),
         row('Dark Outline', 'A thin dark edge around the dots so they stand out on grass, snow and sand.', toggle('ownOutline')),
         row('Thickness', '100% = the normal ring.', slider('ownWidth', 30, 400, 10, (v) => v + '%'))] },
