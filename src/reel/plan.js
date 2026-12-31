@@ -174,6 +174,22 @@
     for (let i = best; i <= last; i += 4) { const e = (sum[i + n] - sum[i]) / n + 0.25 * ((song.energy[i + 4] || 0) - (song.energy[Math.max(0, i - 4)] || 0)) - i / song.beats.length * 0.02; if (e > top) { top = e; best = i; } }
     return best;
   }
+  // Other parts of the song the reel can use, the best first and well apart from each other: loud from a drop (your best kill lands on it), or calm.
+  function songParts(reel, song, calm) {
+    const n = song.beats.length, len = Math.min(n, length(reel)), last = n - len, lead = before(reel), sum = [0], list = [], far = clamp(Math.round(len / 3), 8, 32); if (last < 4) return [];
+    for (let i = 0; i < n; i++) sum.push(sum[i] + (song.energy[i] || 0)); const avg = (s) => (sum[s + len] - sum[s]) / len;
+    if (!calm) dropsOf(song).slice(0, 24).forEach((d, i) => { const s = d - lead; if (s >= 0 && s <= last) list.push([avg(s) + 0.2 - i * 0.01, s, d]); });
+    for (let s = song.strong % 4; s <= last; s += 4) list.push([calm ? -avg(s) : avg(s), s, -1]);
+    const out = []; for (const [, start, drop] of list.sort((a, b) => b[0] - a[0] || a[1] - b[1])) if (out.length < 8 && out.every((x) => Math.abs(x.start - start) >= far)) out.push({ start, drop }); return out;
+  }
+  // how: 'other' (the next best one), 'loud', 'calm', 'begin', 'middle', 'end', { ms } or { beat }. -> true, or false when the song has no other part
+  function usePart(reel, song, how) {
+    const n = song.beats.length, last = Math.max(0, n - Math.min(n, length(reel))); let to = null;
+    if (how === 'other' || how === 'loud' || how === 'calm') { const l = songParts(reel, song, how === 'calm'); if (!l.length) return false; const far = clamp(Math.round(length(reel) / 3), 8, 32), at = l.findIndex((x) => Math.abs(x.start - reel.start) < far); if (at >= 0 && l.length < 2) return false; to = l[(at + 1) % l.length]; }
+    else if (how === 'begin') to = { start: Math.min(last, song.strong % 4), drop: -1 }; else if (how === 'end') to = { start: last, drop: -1 }; else if (how === 'middle') to = { start: last >> 1, drop: -1 };
+    else { let b = how.beat; if (b === undefined) { b = song.beats.findIndex((x) => x >= how.ms - 60); if (b < 0) b = last; } to = { start: b, drop: -1 }; }
+    reel.start = clamp(to.start, 0, last); reel.end = n; reel.hand = true; if (to.drop >= 0) reel.drop = to.drop; return true;
+  }
   // The automatic edit. opt: { seed, want (seconds), fx, power, look, shape, lyric, name, aims, keep: the moments in this order, all of them }
   // Your best kill lands on the drop of the song. Before it the kills get better and the shots shorter; the second best is the end.
   function make(moments, song, opt) {
@@ -526,6 +542,6 @@
     for (const x of l) { t[x.of][x.name] = clamp(num(t[x.of][x.name], 0) + d * (x.of === 'clips' && l.length > 1 ? 0.5 : d < 0 ? 1.5 : 1), -3, 3); if (x.of !== 'clips' && d < 0 && t[x.of][x.name] <= -3) t[x.of][x.name] = NEVER; if (x.of === 'trans' && d < 0) { const by = [reel.shots[x.shot - 1], reel.shots[x.shot + 1]].map((s) => s && s.trans), free = TRANS.map((q) => q[0]).filter((q) => q !== 'cut' && q !== x.name && !by.includes(q)); reel.shots[x.shot].trans = choose(free, random(reel.seed ^ (x.shot + 1) * 7919), t.trans); } }
     return l.map((x) => x.say);
   }
-  const api = { sizeAll, reorder, unused, tidy, place, takeOut, fitTo, bigDrops, NEVER, never, namesOf, handLook, leaveOut, taleOf, matchCuts, sing, choose, cleanTaste, cleanDose, seenAt, judge, clipKey, SWUNG, TREATS, TINTS, rising, FILLS, BACKS, backed, during, isBack, cleanBack, kept, TEXTS, INKS, SETS, FONTS, inkSet, sayOf, killText, cleanText, TRANS, FX, LOOKS, SHAPES, LYRICS, STYLES, fxOf, styled, setStory, rank, own, best, dropsOf, loudness, reword, cleanLyrics, whenAt, foeAt, camera, freezeOf, NO_SONG, SHOWS_LATE, MAX_SHOTS, momentsOf, shotOf, make, shuffle, refit, mix, moveKill, trim, beatMs, heavy, beatsOf, length, clock, layout, srcAt, shotAt, look, clean, clamp };
+  const api = { songParts, usePart, sizeAll, reorder, unused, tidy, place, takeOut, fitTo, bigDrops, NEVER, never, namesOf, handLook, leaveOut, taleOf, matchCuts, sing, choose, cleanTaste, cleanDose, seenAt, judge, clipKey, SWUNG, TREATS, TINTS, rising, FILLS, BACKS, backed, during, isBack, cleanBack, kept, TEXTS, INKS, SETS, FONTS, inkSet, sayOf, killText, cleanText, TRANS, FX, LOOKS, SHAPES, LYRICS, STYLES, fxOf, styled, setStory, rank, own, best, dropsOf, loudness, reword, cleanLyrics, whenAt, foeAt, camera, freezeOf, NO_SONG, SHOWS_LATE, MAX_SHOTS, momentsOf, shotOf, make, shuffle, refit, mix, moveKill, trim, beatMs, heavy, beatsOf, length, clock, layout, srcAt, shotAt, look, clean, clamp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ReelPlan = api;
 })(typeof window !== 'undefined' ? window : globalThis);
