@@ -111,9 +111,35 @@ async function main() {
     ok(Math.abs(k.durMs - 1000 - k.atMs) < 500, `the kill is at ${k.atMs} ms, 1 s before the end`);
     check('kill clip', k);
   }
+  // Frames got slower while filming (framereset.js): the drawing side of the page
+  // really is hidden and shown, and the next clip runs right through it.
+  {
+    const w = game(), wc = w.webContents, dbg = wc.debugger, real = w.isFocused, evs = [];
+    w.isFocused = () => true;
+    if (!dbg.isAttached()) dbg.attach('1.3');
+    let done; const end = new Promise((r) => { done = r; });
+    const on = (_e, m, q) => { if (m === 'Tracing.dataCollected') evs.push(...q.value); if (m === 'Tracing.tracingComplete') done(); };
+    dbg.on('message', on);
+    await dbg.sendCommand('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { recordMode: 'recordUntilFull', includedCategories: ['cc'] } });
+    const before = log().filter((l) => /recording h/.test(l)).length;
+    for (let i = 0; i < 22; i++) ipcMain.emit('mmc:diag', { sender: wc }, `fps=1 cap=360 focus=1 heldMs=0 ticks=${i < 12 ? 2500 : 600} napMs=0`);
+    await sleep(1200);
+    const had = index().map((x) => x.id); await js('kill()');   // the repair is about a second back now
+    await dbg.sendCommand('Tracing.end'); await end; dbg.removeListener('message', on); w.isFocused = real;
+    const vis = evs.filter((e) => e.name === 'ProxyMain::SetVisible').map((e) => e.args.visible);
+    ok(vis.join() === 'false,true', 'a repair while filming reaches the drawing side: ' + vis.join());
+    const c = await until(() => index().find((x) => !had.includes(x.id)), 8000);
+    if (ok(c, 'and the next clip is saved')) {
+      const t = probe(path.join(dir, c.file)).packets.map((x) => +x.pts_time).sort((x, y) => x - y);
+      const gap = Math.max(...t.slice(1).map((x, i) => x - t[i]));
+      ok(c.durMs > 5000 && gap > 0.09 && gap < 1.2, `it runs through the repair: ${c.durMs} ms, longest still ${Math.round(gap * 1000)} ms`);
+    }
+    ok(log().filter((l) => /recording h|recording a/.test(l)).length <= Math.max(1, before + 1) && state().state === 'recording', 'the same recording goes on');
+    await sleep(3000);
+  }
   await js('kill()'); await sleep(400); await js('kill()');
   const two = await until(() => index().find((c) => c.kills === 2), 8000);
-  ok(two && two.title === '2 kills' && two.streak === 3, 'two quick kills make one clip: ' + (two && two.title));
+  ok(two && two.title === '2 kills' && two.streak === 4, 'two quick kills make one clip: ' + (two && two.title));
   // F9 as a real key press
   let n = index().length;
   game().webContents.focus(); game().webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F9' }); game().webContents.sendInputEvent({ type: 'keyUp', keyCode: 'F9' });

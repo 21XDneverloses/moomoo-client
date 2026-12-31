@@ -8,6 +8,22 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const config = ipcRenderer.sendSync('mmc:config');
 
+// The app is about to hide and show the page in the same instant (framereset.js).
+// The page would see that as leaving the window and coming back, and the game
+// lets go of the keys then. So for a moment nobody hears about it. First in
+// line on purpose: must stay above everything else that listens.
+{
+  let until = 0;
+  const quiet = (e) => { if (e.isTrusted && performance.now() < until) e.stopImmediatePropagation(); };
+  for (const k of ['blur', 'focus', 'focusin', 'focusout', 'visibilitychange']) window.addEventListener(k, quiet, true);
+  ipcRenderer.on('mmc:blink', () => {
+    until = performance.now() + 300;
+    // Really left in that moment (alt-tab): say so afterwards.
+    setTimeout(() => { if (!document.hasFocus()) window.dispatchEvent(new Event('blur')); }, 320);
+    ipcRenderer.send('mmc:blink-ready');
+  });
+}
+
 // Electron has no window.prompt(), which the game uses to ask for a private
 // lobby's password. Always installed, whatever the other settings say.
 require('./prompt/page')(contextBridge, ipcRenderer);

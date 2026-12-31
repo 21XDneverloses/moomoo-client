@@ -105,12 +105,18 @@ async function start() {
   j.fps = fps;
   j.pick = cfg.cap > 0 && fps >= cfg.cap ? null : evenPicker(fps);   // null: every frame
   const grab = grabFps(fps, cfg.cap);
+  // More than one round only after a short rest (letGo): the same recording goes on.
+  while (await film(j, grab) && me === gen) { await j.rest; j.rest = null; if (me !== gen) return; j.back = true; }
+}
+// Takes the game's picture until it stops. Returns true when it only rests.
+async function film(j, grab) {
+  const { me, cfg } = j;
   let stream;
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: {
       width: { max: cfg.width }, height: { max: cfg.height }, frameRate: { ideal: grab, max: grab }, cursor: 'always' } });
-  } catch (e) { if (me === gen) { job = null; send('failed', { why: 'capture', text: String(e && e.message || e) }); } return; }
-  if (me !== gen) { stream.getTracks().forEach((t) => t.stop()); return; }
+  } catch (e) { if (me === gen) { job = null; send('failed', { why: 'capture', text: String(e && e.message || e) }); } return false; }
+  if (me !== gen) { stream.getTracks().forEach((t) => t.stop()); return false; }
   j.stream = stream;
   const track = stream.getVideoTracks()[0];
   track.addEventListener('ended', () => { if (me === gen) { stop(); send('failed', { why: 'ended', text: 'the capture ended' }); } });
@@ -118,11 +124,26 @@ async function start() {
   j.reader = reader;
   for (;;) {
     let r; try { r = await reader.read(); } catch (e) { break; }
-    if (r.done || me !== gen) { if (r.value) r.value.close(); break; }
-    const f = r.value;
+    if (r.done || me !== gen || j.rest) { if (r.value) r.value.close(); break; }
+    let f = r.value;
+    // After a rest the picture's clock starts again: carry on where the recording was.
+    if (j.back) { j.back = false; if (j.lastTs) j.shift = Math.round(j.lastTs + (performance.now() - j.lastAt) * 1000 - f.timestamp); }
+    if (j.shift) { const g = new VideoFrame(f, { timestamp: f.timestamp + j.shift }); f.close(); f = g; }
     try { await onFrame(j, f); } catch (e) { console.error(e); } finally { f.close(); }
     if (me !== gen) break;
   }
+  return me === gen && !!j.rest;
+}
+// The game page can only be refreshed (framereset.js) while nobody films it:
+// let go of its picture for a moment. The recording and its buffer stay.
+function letGo() {
+  const j = job;
+  if (j && j.stream && !j.rest) {
+    j.rest = new Promise((r) => { const t = setTimeout(r, 3000); j.go = () => { clearTimeout(t); r(); }; });
+    j.stream.getTracks().forEach((t) => t.stop());
+    j.stream = null;
+  }
+  send('released');
 }
 
 async function onFrame(j, f) {
@@ -134,7 +155,7 @@ async function onFrame(j, f) {
   if (j.pick && !j.pick(f.timestamp)) return;
   const s = j.stat;
   if (j.lastTs) s.gapMax = Math.max(s.gapMax, f.timestamp - j.lastTs);
-  j.lastTs = f.timestamp; s.cap++;
+  j.lastTs = f.timestamp; j.lastAt = performance.now(); s.cap++;
   if (j.enc.state !== 'configured') return;
   s.qMax = Math.max(s.qMax, j.enc.encodeQueueSize);
   if (j.enc.encodeQueueSize > QUEUE_MAX) { s.drop++; return; }
@@ -442,6 +463,8 @@ ipcRenderer.on('kc:check', async (_e, s) => {
   send('checked', c && { codec: c.codec, fps: c.framerate, mbps: c.bitrate / 1e6, tests, order });
 });
 window.kcStart = (s) => { setup = s; return stop().then(() => { start(); }); };
+ipcRenderer.on('kc:let-go', letGo);
+ipcRenderer.on('kc:film', () => { if (job && job.go) job.go(); });
 ipcRenderer.on('kc:clip', (_e, ev) => clip(ev));
 // Length and seconds after apply to the running recording.
 ipcRenderer.on('kc:tune', (_e, t) => { if (setup) Object.assign(setup, t); if (job) Object.assign(job.cfg, t); });

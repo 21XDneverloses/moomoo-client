@@ -263,11 +263,22 @@ module.exports.setup = function setup(d) {
     } finally { for (const e of info.events) { const free = pinned.get(e.wall); if (free) { free(); pinned.delete(e.wall); } } }
   }
   const pinned = new Map();
+  // Stops filming the game page for a moment (framereset.js). Resolves to the
+  // function that starts filming again; the recording itself goes on.
+  let released = null;
+  async function letGo() {
+    if (!alive(rec) || (!recording && !starting)) return () => {};
+    const w = rec;
+    await new Promise((ok) => { const t = setTimeout(() => released(), 700); released = () => { clearTimeout(t); released = null; ok(); }; w.webContents.send('kc:let-go'); });
+    await new Promise((ok) => setTimeout(ok, 100));   // the browser hears about it a moment later
+    return () => { if (alive(w)) w.webContents.send('kc:film'); };
+  }
   ipcMain.on('kc:rec', (e, what, x) => {
     if (!alive(rec) || e.sender !== rec.webContents) return;
     if (what === 'ready') rec.kcReady();
     else if (what === 'closed') { if (rec.kcClosed) rec.kcClosed(); }
     else if (what === 'checked') onChecked(x);
+    else if (what === 'released') { if (released) released(); }
     else if (what === 'log') log('killclipper ' + x);
     else if (what === 'started') {
       if (!starting && !recording) return;
@@ -410,7 +421,7 @@ module.exports.setup = function setup(d) {
   // one, and closing it after the encoder check would quit the app.
   app.once('browser-window-created', () => setTimeout(sync, 0));
   return {
-    state: publicState, lib, editor, reel, finish: () => close(),
+    state: publicState, lib, editor, reel, letGo, finish: () => close(),
     // the game window opened, closed, or was resized
     game() {
       const w = gameWin();
