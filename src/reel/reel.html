@@ -8,9 +8,9 @@
 <title>Highlight Reel</title>
 </head>
 <body>
-<main id="room"><canvas id="view"></canvas><div class="load" id="load">Looking through your clips…</div></main>
+<main id="room"><canvas id="view"></canvas><canvas id="thumb" hidden></canvas><div class="load" id="load">Looking through your clips…</div></main>
 <aside>
-  <nav class="seg" id="tabs" role="tablist"><button data-v="song" role="tab">Song</button><button data-v="lyrics" role="tab">Lyrics</button><button data-v="clips" role="tab">Clips</button><button data-v="look" role="tab">Effects</button><button data-v="text" role="tab">Text</button><button data-v="shot" role="tab">Shot</button></nav>
+  <nav class="seg" id="tabs" role="tablist"><button data-v="song" role="tab">Song</button><button data-v="lyrics" role="tab">Lyrics</button><button data-v="clips" role="tab">Clips</button><button data-v="look" role="tab">Effects</button><button data-v="text" role="tab">Text</button><button data-v="shot" role="tab">Shot</button><button data-v="thumb" role="tab">Thumbnail</button></nav>
   <section data-tab="song">
     <div id="songNow"></div>
     <button id="own" class="wide">Add my own song file</button>
@@ -34,6 +34,28 @@
       <div id="backFx"></div>
     </div>
     <div id="lines"></div>
+  </section>
+  <section data-tab="thumb">
+    <p class="note" id="thNote">Made from your best kill. Pick a style, then change what you want here, or type it below: "make the text red and zoom in".</p>
+    <div class="btns2"><button id="thSave" class="save2">Save picture</button><button id="thCopy">Copy picture</button></div>
+    <div id="thStyles"></div>
+    <h3>Words</h3>
+    <label class="line">Big text <input id="thText" maxlength="60" spellcheck="false"></label>
+    <label class="line">Small text <input id="thSub" maxlength="60" spellcheck="false"></label>
+    <div class="btns2"><button id="thIdea">Another text</button><button id="thAuto">Automatic text</button></div>
+    <label class="line">Colour <input id="thInk" type="color"></label>
+    <label class="line">Size <input id="thSize" type="range" min="0.4" max="2" step="0.05"><output></output></label>
+    <label class="line">Place <select id="thAt"></select></label>
+    <label class="check"><input id="thTilt" type="checkbox"><span>Tilted</span></label>
+    <h3>Picture</h3>
+    <label class="line">Moment <select id="thKill"></select></label>
+    <div class="btns2"><button id="thBack">Earlier</button><button id="thOn">Later</button><button id="thHere" title="The kill you see in the preview, at this moment">Use this moment</button></div>
+    <label class="line">Show <select id="thFocus"><option value="">You and the enemy</option><option value="me">You</option><option value="foe">The enemy</option></select></label>
+    <label class="line">Zoom <input id="thZoom" type="range" min="0.6" max="3" step="0.05"><output></output></label>
+    <label class="line">Colours <select id="thLook"></select></label>
+    <label class="line">Darkness <input id="thDark" type="range" min="0" max="0.9" step="0.05"><output></output></label>
+    <label class="line">On the enemy <select id="thMark"></select></label>
+    <label class="check"><input id="thBorder" type="checkbox"><span>Border</span></label>
   </section>
   <section data-tab="clips"><p class="note" id="clipNote"></p><div id="clips"></div></section>
   <section data-tab="look">
@@ -79,14 +101,14 @@
   </div>
   <form class="tell" id="tell">
     <button type="button" id="like" title="More like what you see now (L)" aria-label="I like this">👍</button><button type="button" id="dislike" title="Less of what you see now (K)" aria-label="I don't like this">👎</button>
-    <button type="button" id="ideas" title="What would make this reel better">💡 Ideas</button>
-    <input id="tellText" maxlength="200" spellcheck="false" autocomplete="off" placeholder="Tell it what to do: make the second kill slower, automatic lyrics but no walls, say EZ on the last kill…" aria-label="Tell it what to improve"><button id="tellGo">Do it</button>
+    <button id="ai" type="button" title="An AI on this computer that understands what you type">AI</button><button type="button" id="ideas" title="What would make this reel better">💡 Ideas</button>
+    <input id="tellText" maxlength="400" spellcheck="false" autocomplete="off" placeholder="Tell it what to do: make the second kill slower, automatic lyrics but no walls, say EZ on the last kill…" aria-label="Tell it what to improve"><button id="tellGo">Do it</button>
     <div id="tips" hidden></div>
   </form>
   <div id="track" aria-label="The reel"><canvas id="beats"></canvas><div id="shots"></div><div id="head"></div></div>
   <div class="songrow"><span>Song</span><div id="wave"><canvas id="waveC"></canvas><div id="part"><i id="pFrom" title="Drag: where the song starts"></i><i id="pTo" title="Drag: where the song ends"></i></div></div></div>
 </footer>
 <div class="over" id="over" hidden><div class="box" role="dialog" aria-live="polite"><b id="oText"></b><p class="note" id="oNote"></p><div class="bar" id="oBar"><i></i></div><div class="btns"><button id="oCredit" hidden>Copy song credit</button><button id="oShow" hidden>Show file</button><button id="oStop" class="warn" hidden>Stop and close</button><button id="oClose">Cancel</button></div></div></div>
-<script src="beat.js"></script><script src="plan.js"></script><script src="ideas.js"></script><script src="tell.js"></script><script src="sound.js"></script><script src="text.js"></script><script src="fx.js"></script><script src="reel.js"></script>
+<script src="beat.js"></script><script src="thumb.js"></script><script src="plan.js"></script><script src="ideas.js"></script><script src="tell.js"></script><script src="sound.js"></script><script src="text.js"></script><script src="fx.js"></script><script src="reel.js"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 // The highlight reel's window: the song, the timeline and the preview. What a
 // reel is and what it shows when is in plan.js, how it looks in fx.js, how it
 // sounds in sound.js; the file is made from the same three (export.js).
-/* global ReelBeat, ReelPlan, ReelSound, ReelFx, ReelTell, ReelIdeas, app */
+/* global ReelBeat, ReelPlan, ReelSound, ReelFx, ReelTell, ReelIdeas, ReelThumb, app */
 const P = ReelPlan, $ = (id) => document.getElementById(id), el = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; };
 const btn = (text, fn, cls, title) => { const b = el('button', cls, text); b.type = 'button'; if (title) b.title = title; b.onclick = fn; return b; };
 let clips = [], song = null, buffer = null, reel = null, L = null, T = 0, sel = -1, tab = 'song', past = [], future = [], playing = false, fx = null, ready = false;
@@ -62,11 +62,11 @@ function paintSongs() {
 
 // ---- the automatic edit ----
 const moments = () => clips.flatMap((c) => P.momentsOf(c, false));
-function auto(n) { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); const r = P.make(m, beat(), { seed: n || seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, late: reel && reel.late, back: reel && reel.back, text: reel && reel.text, taste: reel && reel.taste, dose: reel && reel.dose, pace: reel && reel.pace, sfx: reel ? reel.sfx : 1, name: reel ? reel.name : myName(), aims, exact: !!(reel && reel.exact) }); if (r.exact) P.fitTo(r, r.want, beat(), aims, P.unused(r, clips, aims)); return r; }
+function auto(n) { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); const r = P.make(m, beat(), { seed: n || seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, late: reel && reel.late, back: reel && reel.back, text: reel && reel.text, taste: reel && reel.taste, dose: reel && reel.dose, pace: reel && reel.pace, sfx: reel ? reel.sfx : 1, name: reel ? reel.name : myName(), aims, thumb: reel && reel.thumb, exact: !!(reel && reel.exact), all: !!(reel && reel.all) }); if (r.exact || r.all) { const more = P.unused(r, clips, aims); P.fitTo(r, r.exact ? r.want : Math.max(r.want, (P.length(r) + more.length * 4) * P.beatMs(beat()) / 1000), beat(), aims, more); if (r.all) { P.mix(r.shots, r.seed, r.fx.vary, r.taste.trans, r.dose.trans); if (r.fx.match) P.matchCuts(r.shots, aims, P.beatMs(beat()), r.taste.trans); } } return r; }
 const myName = () => { const n = {}; for (const c of clips) { const a = aims[c.id]; if (a && a.name && a.name !== 'unknown') n[a.name] = (n[a.name] || 0) + 1; } return (Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [''])[0].slice(0, 24); };
 function toggle(c) {
   change(() => {
-    if (reel.shots.some((s) => s.clip === c.id)) { reel.shots = reel.shots.filter((s) => s.clip !== c.id); sel = -1; return; }
+    if (reel.shots.some((s) => s.clip === c.id)) { reel.all = false; reel.shots = reel.shots.filter((s) => s.clip !== c.id); sel = -1; return; }
     let pos = P.length(reel) % 4; for (const m of P.momentsOf(c, true).sort((a, b) => b.score - a.score).slice(0, 4)) { if (reel.shots.length >= P.MAX_SHOTS) { say(`A reel has at most ${P.MAX_SHOTS} shots.`, true); break; } const s = P.shotOf(m, P.beatMs(beat()), pos, 'mid', aims[c.id], reel.fx.rush); reel.shots.push(s); pos = (pos + P.beatsOf(s)) % 4; }
   });
 }
@@ -169,7 +169,7 @@ function paintShot() {
   { const o = el('select'); o.id = 'big'; for (const [k, n] of [[0, 'Small'], [1, 'Medium'], [2, 'Full']]) { const x = el('option', '', n); x.value = k; o.append(x); } o.value = String(s.big); o.disabled = !reel.fx.scale; o.onchange = () => { change(() => { s.big = Number(o.value); }); go(L.shots[sel].kills[0].t - 700); play(); }; line('Effects on this kill', o); }
   if (!s.role && !s.none) s.kills.forEach((_k, i) => { const inp = el('input'), a = P.killText({ shot: s, big: s.big }, i, reel, true); inp.maxLength = 60; inp.spellcheck = false; inp.value = (s.says && s.says[i]) || ''; inp.placeholder = a ? a.text : 'Nothing'; inp.disabled = !reel.fx.text; inp.onkeydown = (e) => { if (e.key === 'Enter') inp.blur(); }; inp.onchange = () => { stop(); change(() => { const l = s.kills.map((_q, j) => (s.says && s.says[j]) || ''); l[i] = inp.value.trim(); if (l.some(Boolean)) s.says = l; else delete s.says; }); go(L.shots[sel].kills[i].t + 380); }; line(s.kills.length > 1 ? `Text on kill ${i + 1}` : 'Text on this kill', inp).classList.add('own'); });
   const swap = (d) => change(() => { const [x] = reel.shots.splice(sel, 1); sel += d; reel.shots.splice(sel, 0, x); }), a = btn('◀', () => swap(-1), '', 'Earlier in the reel'), b = btn('▶', () => swap(1), '', 'Later in the reel'); a.disabled = sel === 0; b.disabled = sel === reel.shots.length - 1; line('Place in the reel', a, b);
-  box.append(btn('Take out of the reel', () => change(() => { reel.shots.splice(sel, 1); sel = Math.min(sel, reel.shots.length - 1); }), 'wide warn'));
+  box.append(btn('Take out of the reel', () => change(() => { reel.all = false; reel.shots.splice(sel, 1); sel = Math.min(sel, reel.shots.length - 1); }), 'wide warn'));
 }
 // Every switch, in its group. Intro, replay and ending are shots, so they come and go with their switch.
 {
@@ -184,7 +184,7 @@ function paintShot() {
   for (const [k] of P.BACKS) { const b = btn(k, () => setBack(() => P.backed(reel, k))); b.dataset.back = k; $('backs').append(b); }
   for (const [k] of P.BACKS) { const b = btn(k, () => { const off = P.never(reel.taste && reel.taste.back, k); if (!off && P.BACKS.filter(([n]) => !P.never(reel.taste && reel.taste.back, n)).length < 2) return say('Automatic needs at least one look.'); change(() => { P.leaveOut(reel, 'back', k, !off); }); say(off ? `"${k}" can be used again.` : `Automatic never uses "${k}" now.`); }); b.dataset.use = k; $('uses').append(b); }
   $('fill').onchange = (e) => setBack(() => { reel.fx.backAuto = false; reel.back = { ...reel.back, fill: e.target.value }; });
-  for (const [id, k] of [['backSize', 'size'], ['backY', 'y'], ['backAlpha', 'alpha']]) { $(id).oninput = (e) => { e.target.nextElementSibling.textContent = backText(k, Number(e.target.value)); }; $(id).onchange = (e) => setBack(() => { reel.back = { ...reel.back, [k]: Number(e.target.value) }; }); }
+  for (const [id, k] of [['backSize', 'size'], ['backY', 'y'], ['backAlpha', 'alpha']]) { $(id).oninput = (e) => { e.target.nextElementSibling.textContent = backText(k, Number(e.target.value)); }; $(id).onchange = (e) => setBack(() => { if (k === 'y') reel.fx.roam = false; reel.back = { ...reel.back, [k]: Number(e.target.value) }; }); }
   $('name').onchange = (e) => change(() => { named = true; reel.name = e.target.value.trim(); }); $('name').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 }
 // ---- what is written, and its colours ----
@@ -239,11 +239,36 @@ $('tell').onsubmit = (e) => {
   if (/^(undo|undo that|go back|put it back|not that|no not that|revert)$/.test(t)) { inp.value = ''; if (!past.length) return say('There is nothing to undo.'); step(past, future); return say('Undone.'); }
   if (/^(redo|redo that)$/.test(t)) { inp.value = ''; step(future, past); return; }
   if (/^(ideas?|suggest(ions?)?|what (can|should|could) (i|you|we) (improve|change|do)( on this)?|improve it|make it better|help)$/.test(t)) { inp.value = ''; return ideas(true); }
-  if (/^((even|a bit|a little|some|do) )*(more|again|same again|do it again|more of that)$/.test(t) && lastSaid) text = lastSaid; if (!text) { inp.focus(); return; } let r = null; stop(); const shape = reel.shape;
-  change(() => { r = ReelTell.tell(P, reel, text, { layout: () => P.layout(reel, beat(), aims), T, song: beat(), clips, aims }); if (r.did.length) lastSaid = text; if (r.redo === 'new') reel = auto(); else if (r.redo === 'cut') { const h = reel.hand && [reel.start, reel.end]; reel = P.refit(reel, beat(), aims); if (h) { [reel.start, reel.end] = h; reel.hand = true; } } else if (r.redo === 'mix') { reel.seed = seed(); P.mix(reel.shots, reel.seed, reel.fx.vary, reel.taste.trans, reel.dose.trans); if (reel.fx.match) P.matchCuts(reel.shots, aims, P.beatMs(beat()), reel.taste.trans); } sel = Math.min(sel, reel.shots.length - 1); if (r.redo === 'new') T = 0; });
-  if (reel.shape !== shape) { fit(); still(); } inp.value = r.missed.join(', '); const all = [r.did.length ? `Done: ${r.did.join(', ')}.` : '', r.same.length ? `Already so: ${r.same.join(', ')}.` : ''].filter(Boolean).join(' '); say(all, false, 9000);
-  tips(r.missed, all); if (r.cant.length) { const b = $('tips'); b.prepend(...r.cant.map((x) => el('span', '', x))); b.hidden = false; } if (r.missed.length) app.call('took', 'not understood: ' + r.missed.join(' | '));       // (only in the log on this computer)
+  if (/^((even|a bit|a little|some|do) )*(more|again|same again|do it again|more of that)$/.test(t) && lastSaid) text = lastSaid; if (!text) { inp.focus(); return; } if (thinking) return; stop();
+  // Simple requests are done at once by rules. What they miss, and long ones, the AI turns into things they know.
+  if (info.ai.have && aiOn()) { const x = tellOnce(text); if (x.missed.length || text.split(/\s+/).length > 14) return void think(text); } carry([text], text, {});
 };
+const tellCtx = (r, x) => ({ layout: () => P.layout(r, beat(), aims), T, song: beat(), clips, aims, thumb: tab === 'thumb', ...x });
+function tellOnce(text) { const r = JSON.parse(JSON.stringify(reel)); return ReelTell.tell(P, r, text, tellCtx(r)); }
+// Carries out one or more sentences as one step, and says what was done
+function carry(list, text, { whole, cannot = [] }) {
+  const shape = reel.shape, r = { did: [], same: [], missed: [], cant: cannot.map((x) => `I can't do this: ${x}.`), redo: '' }, rank = ['', 'mix', 'cut', 'new'];
+  change(() => { for (const one of list) { const x = ReelTell.tell(P, reel, one, tellCtx(reel, { whole })); for (const k of ['did', 'same', 'missed', 'cant']) r[k].push(...x[k]); r.thumb = r.thumb || x.thumb; if (rank.indexOf(x.redo) > rank.indexOf(r.redo)) r.redo = x.redo; }
+    if (r.thumb) tab = 'thumb'; if (r.did.length) lastSaid = text; if (r.redo === 'new') reel = auto(); else if (r.redo === 'cut') { const h = reel.hand && [reel.start, reel.end]; reel = P.refit(reel, beat(), aims); if (h) { [reel.start, reel.end] = h; reel.hand = true; } } else if (r.redo === 'mix') { reel.seed = seed(); P.mix(reel.shots, reel.seed, reel.fx.vary, reel.taste.trans, reel.dose.trans); if (reel.fx.match) P.matchCuts(reel.shots, aims, P.beatMs(beat()), reel.taste.trans); } sel = Math.min(sel, reel.shots.length - 1); if (r.redo === 'new') T = 0; });
+  const did = [...new Set(r.did)], same = [...new Set(r.same)], all = [did.length ? `Done: ${did.join(', ')}.` : '', same.length ? `Already so: ${same.join(', ')}.` : ''].filter(Boolean).join(' '); if (reel.shape !== shape) { fit(); still(); } $('tellText').value = r.missed.join(', '); say(all, false, 9000);
+  tips(r.missed, all); if (r.cant.length) { const b = $('tips'); b.prepend(...r.cant.map((x) => el('span', '', x))); b.hidden = false; } if (r.missed.length) { app.call('took', 'not understood: ' + r.missed.join(' | ')); if (!info.ai.have) $('tips').append(btn(`Get the AI, it understands more (${info.ai.mb} MB)`, () => aiPanel(), 'save')); }       // (only in the log on this computer)
+}
+// ---- the AI ----
+let thinking = false, getting = false; const aiOn = () => { try { return localStorage.getItem('reelAi') !== 'off'; } catch { return true; } };
+function paintAi() { const b = $('ai'); b.textContent = getting ? 'Downloading…' : thinking ? 'Thinking…' : 'AI'; b.classList.toggle('on', info.ai.have && aiOn()); $('tellGo').disabled = thinking; }
+async function think(text) {
+  thinking = true; paintAi(); say('Thinking…', false, 60000); const at = copy(), r = await app.call('aiAsk', { text, ctx: { kills: ReelIdeas.killsOf(L).map((q) => q.x.shot.names[q.k] || ''), secs: L.total / 1000, lyrics: !!(song && song.lyrics && song.lyrics.length), thumb: tab === 'thumb' } }); thinking = false; paintAi();
+  if (r && r.cancelled) return say(''); if (copy() !== at) return say('The reel changed while I was thinking. Press "Do it" again.');
+  if (!r || !r.lines || (!r.lines.length && !r.cannot.length)) { if (r && r.error) say(r.error, true); return carry([text], text, {}); } carry(r.lines, text, { whole: true, cannot: r.cannot });
+}
+function aiPanel() {
+  const b = $('tips'); b.textContent = ''; b.hidden = false; b.classList.add('list'); const row = el('div', 'aiRow');
+  if (getting) { b.append(el('span', '', 'Downloading the AI…')); const bar = el('div', 'bar'); bar.id = 'aiBar'; bar.append(el('i')); row.append(btn('Stop', () => app.call('aiStop'))); b.append(bar, row); return; }
+  b.append(el('span', '', info.ai.have ? `The AI is on this computer (${info.ai.mb} MB). It works out longer or unusual requests. Nothing you type is sent anywhere.` : `A small AI that runs on this computer, so you can type what you want in your own words. It is free, takes ${info.ai.mb} MB on your disk once, and nothing you type is sent anywhere.`));
+  if (!info.ai.have) row.append(btn(`Download (${info.ai.mb} MB)`, aiGet, 'save')); else row.append(btn(aiOn() ? 'Turn off' : 'Turn on', () => { try { localStorage.setItem('reelAi', aiOn() ? 'off' : 'on'); } catch { /* until the window closes */ } paintAi(); aiPanel(); }), btn('Delete it', async () => { const r = await app.call('aiRemove'); if (r && r.ok) info.ai.have = false; else say((r && r.error) || 'That didn\'t work.', true); paintAi(); aiPanel(); })); b.append(row);
+}
+async function aiGet() { getting = true; paintAi(); aiPanel(); const r = await app.call('aiGet'); getting = false; if (r && r.ok) { info.ai.have = true; say('The AI is ready. Type what you want.'); } else if (r && r.error) say(r.error, true); paintAi(); if (!$('tips').hidden) aiPanel(); }
+$('ai').onclick = () => { if (!$('tips').hidden && $('tips').querySelector('.aiRow')) $('tips').hidden = true; else aiPanel(); };
 // What wasn't understood, with things to click instead
 function tips(missed, done) {
   const box = $('tips'); box.classList.remove('list'); box.textContent = ''; box.hidden = !missed.length; if (!missed.length) return; const t = missed.join(' ');
@@ -278,10 +303,49 @@ function paint() {
   document.querySelectorAll('[data-style]').forEach((b) => { const s = P.STYLES.find((x) => x[0] === b.dataset.style), f = P.fxOf({ ...s[2], ...P.kept(reel.fx) }); b.classList.toggle('on', P.FX.every(([k]) => reel.fx[k] === f[k]) && reel.look === s[3].look && reel.power === s[3].power); });
   $('ideas').disabled = !reel.shots.length; clearTimeout(ideas.t); if (reel.shots.length) ideas.t = setTimeout(() => ideas(false), 400);
   $('load').hidden = !!reel.shots.length; if (!reel.shots.length) $('load').textContent = clips.length ? 'The reel is empty. Add clips on the right.' : noHint;
-  if (tab === 'song') paintSongs(); if (tab === 'lyrics') { paintBack(); paintLyrics(); } if (tab === 'clips') paintClips(); if (tab === 'text') paintText(); if (tab === 'shot') paintShot(); paintTrack(); paintWave();
+  if (tab === 'song') paintSongs(); if (tab === 'lyrics') { paintBack(); paintLyrics(); } if (tab === 'clips') paintClips(); if (tab === 'text') paintText(); if (tab === 'shot') paintShot(); paintThumb(); paintTrack(); paintWave();
 }
 function fit() { const r = $('room'), v = $('view'); let c; const used = reel ? reel.shots.map((s) => clipOf(s.clip)).filter(Boolean) : []; c = used.sort((a, b) => b.w * b.h - a.w * a.h)[0] || { w: 16, h: 9 }; if (reel && reel.shape !== 'wide') c = reel.shape === 'tall' ? { w: 9, h: 16 } : { w: 1, h: 1 }; const k = Math.min((r.clientWidth - 24) / c.w, (r.clientHeight - 24) / c.h), w = Math.max(80, Math.round(c.w * k)), h = Math.max(45, Math.round(c.h * k)), q = Math.min(devicePixelRatio || 1, 1920 / w); v.style.cssText = `width:${w}px;height:${h}px;left:${(r.clientWidth - w) / 2}px;top:${(r.clientHeight - h) / 2}px`; v.width = Math.round(w * q); v.height = Math.round(h * q); }
-addEventListener('resize', () => { if (!ready) return; fit(); paint(); still(); });
+addEventListener('resize', () => { if (!ready) return; fit(); thumbSize(); paint(); still(); });
+
+// ---- the thumbnail ----
+const H9 = ReelThumb, grabs = new Map(); let thTurn = 0, thKey = '', thPics = null;
+// One picture of a clip, in its full size (the copy without the mods, if there is one)
+function grab(id, src) {
+  const c = clipOf(id), pure = c && c.clean, key = id + '|' + Math.round(src); if (grabs.has(key)) return grabs.get(key);
+  const p = new Promise((res) => {
+    if (!c) return res(null); const v = document.createElement('video'); let over = false; const end = (x) => { if (over) return; over = true; clearTimeout(t); v.removeAttribute('src'); v.load(); if (!x) grabs.delete(key); res(x); }, t = setTimeout(() => end(null), 12000);
+    v.muted = true; v.preload = 'auto'; v.crossOrigin = 'anonymous'; v.onerror = () => end(null); v.onloadeddata = () => { v.currentTime = Math.max(0.001, Math.min(v.duration - 0.05, (src - (pure ? P.SHOWS_LATE + c.clean.offMs : 0)) / 1000)); };
+    v.onseeked = () => { const take = () => { const k = document.createElement('canvas'); k.width = v.videoWidth; k.height = v.videoHeight; k.getContext('2d').drawImage(v, 0, 0); end({ img: k, w: k.width, h: k.height }); }; if (v.requestVideoFrameCallback) { const f = setTimeout(take, 400); v.requestVideoFrameCallback(() => { clearTimeout(f); take(); }); } else take(); }; v.src = pure ? c.clean.url : c.url;
+  });
+  grabs.set(key, p); while (grabs.size > 8) grabs.delete(grabs.keys().next().value); return p;
+}
+async function picsFor(thumb) { const l = H9.shotsOf(P, { ...reel, thumb }, L, clips); return (await Promise.all(l.map(async (s) => { const g = await grab(s.x.shot.clip, s.src); return g && { ...g, foe: s.foe, name: s.name }; }))).filter(Boolean); }
+function drawThumb(cv, W, H, pics, thumb) { cv.width = W; cv.height = H; H9.draw(cv.getContext('2d'), W, H, pics, thumb, H9.textOf(P, { ...reel, thumb }, L, clips)); }
+function thumbSize() { const r = $('room'), k = Math.min((r.clientWidth - 24) / 16, (r.clientHeight - 24) / 9), w = Math.max(80, Math.round(16 * k)), h = Math.round(9 * k), t = $('thumb').style; t.width = w + 'px'; t.height = h + 'px'; t.left = Math.round((r.clientWidth - w) / 2) + 'px'; t.top = Math.round((r.clientHeight - h) / 2) + 'px'; }
+const thumbNow = () => H9.clean(reel.thumb), setThumb = (fn) => change(() => { const t = { ...(reel.thumb || {}) }; reel.thumb = H9.clean(fn(t) || t); });
+async function paintThumb() {
+  const on = tab === 'thumb'; $('thumb').hidden = !on; $('view').style.visibility = on ? 'hidden' : ''; if (!on || !L) return; if (playing) stop(); const t = thumbNow(), all = H9.killsOf(L), has = L.shots.length > 0; thumbSize();
+  $('thNote').hidden = !has; for (const id of ['thSave', 'thCopy', 'thIdea', 'thAuto', 'thBack', 'thOn', 'thHere']) $(id).disabled = !has; if (!has) return;
+  const words = H9.textOf(P, reel, L, clips); for (const [id, k] of [['thText', 'text'], ['thSub', 'sub']]) if (document.activeElement !== $(id)) $(id).value = words[k];
+  $('thInk').value = t.ink; $('thAt').value = t.at; $('thLook').value = t.look; $('thMark').value = t.mark; $('thFocus').value = t.focus; $('thTilt').checked = t.tilt; $('thBorder').checked = t.border; for (const [id, k] of [['thSize', 'size'], ['thZoom', 'zoom'], ['thDark', 'dark']]) { $(id).value = String(t[k]); $(id).nextElementSibling.textContent = Math.round(t[k] * 100) + '%'; }
+  { const s = $('thKill'), l = [['0', 'Automatic: the best one'], ...all.map((y) => [String(y.n), `Kill ${y.n}: ${y.x.shot.names[y.q.k] || y.x.shot.title}`])]; s.textContent = ''; for (const [k, n] of l) { const o = el('option', '', n); o.value = k; s.append(o); } s.value = String(Math.min(t.kill, all.length)); }
+  const mine = ++thTurn, pics = await picsFor(t); if (mine !== thTurn || tab !== 'thumb') return; thPics = pics; if (!pics.length) { say('That clip can\'t be shown.', true); return; } drawThumb($('thumb'), 1280, 720, pics, t);
+  document.querySelectorAll('#thStyles button').forEach((b) => b.classList.toggle('on', b.dataset.th === t.style)); const key = JSON.stringify([t.kill, t.off, t.focus, t.text, t.sub, t.idea, reel.name, all.map((y) => [y.x.shot.clip, y.q.src])]); if (key === thKey) return; thKey = key;
+  for (const [k] of H9.STYLES) { const x = H9.styled(reel.thumb, k), p = await picsFor(x); if (mine !== thTurn) { thKey = ''; return; } drawThumb(document.querySelector(`[data-th="${k}"] canvas`), 320, 180, p, x); }
+}
+async function thumbPng() { const t = thumbNow(), pics = await picsFor(t), c = document.createElement('canvas'); if (!pics.length) return null; drawThumb(c, 1920, 1080, pics, t); return await new Promise((res) => c.toBlob(async (b) => res(b && new Uint8Array(await b.arrayBuffer())), 'image/png')); }
+{
+  for (const [k, n] of H9.STYLES) { const b = btn('', () => { change(() => { reel.thumb = H9.styled(reel.thumb, k); }); }); b.dataset.th = k; const c = el('canvas'); c.width = 320; c.height = 180; b.append(c, el('span', '', n)); $('thStyles').append(b); }
+  for (const [id, list] of [['thAt', H9.PLACES], ['thLook', H9.LOOKS], ['thMark', H9.MARKS]]) for (const [k, n] of list) { const o = el('option', '', n); o.value = k; $(id).append(o); }
+  for (const [id, k] of [['thText', 'text'], ['thSub', 'sub'], ['thInk', 'ink'], ['thAt', 'at'], ['thLook', 'look'], ['thMark', 'mark'], ['thFocus', 'focus']]) $(id).onchange = (e) => setThumb((t) => { t[k] = e.target.value; });
+  for (const [id, k] of [['thSize', 'size'], ['thZoom', 'zoom'], ['thDark', 'dark']]) { $(id).oninput = (e) => { e.target.nextElementSibling.textContent = Math.round(e.target.value * 100) + '%'; if (thPics && thPics.length) drawThumb($('thumb'), 1280, 720, thPics, { ...thumbNow(), [k]: Number(e.target.value) }); }; $(id).onchange = (e) => setThumb((t) => { t[k] = Number(e.target.value); }); }
+  for (const [id, k] of [['thTilt', 'tilt'], ['thBorder', 'border']]) $(id).onchange = (e) => setThumb((t) => { t[k] = e.target.checked; });
+  $('thKill').onchange = (e) => setThumb((t) => { t.kill = Number(e.target.value); t.off = 0; }); $('thBack').onclick = () => setThumb((t) => { t.off = (t.off || 0) - 150; }); $('thOn').onclick = () => setThumb((t) => { t.off = (t.off || 0) + 150; });
+  $('thIdea').onclick = () => setThumb((t) => { delete t.text; t.idea = (t.idea || 0) + 1; }); $('thAuto').onclick = () => setThumb((t) => { delete t.text; delete t.sub; t.idea = 0; }); $('thHere').onclick = () => { let r = null; change(() => { r = H9.tell(P, 'this moment', reel, { L, T, open: true, clips }); }); if (r && r.missed) say(r.missed, true); };
+  $('thSave').onclick = async () => { const png = await thumbPng(); if (!png) return say('That picture can\'t be made.', true); const r = await app.call('thumbSave', png); if (r && r.ok) say('Thumbnail saved.'); else if (!r || !r.cancelled) say((r && r.error) || 'That didn\'t work.', true); };
+  $('thCopy').onclick = async () => { const png = await thumbPng(), r = png && await app.call('thumbCopy', png); say(r && r.ok ? 'Copied. Paste it where you need it.' : 'That didn\'t work.', !(r && r.ok)); };
+}
 
 // ---- saving ----
 const over = (text, note, x = {}) => { $('over').hidden = false; $('oText').textContent = text; $('oNote').textContent = note || ''; $('oBar').hidden = !x.bar; for (const k of ['oCredit', 'oShow', 'oStop']) $(k).hidden = !x[k]; $('oClose').textContent = x.close || 'Close'; };
@@ -295,12 +359,13 @@ $('save').onclick = save; $('oShow').onclick = () => app.call('show'); $('oCredi
 $('oStop').onclick = () => app.call('close'); $('oClose').onclick = () => { if (asking) { asking = false; over('Making the video…', '', { bar: true, close: 'Cancel' }); } else if (saving) app.call('cancel'); else $('over').hidden = true; };
 app.on((what, x) => {
   if (what === 'progress') progress(x); else if (what === 'aim') { if (x.aim) aims[x.id] = x.aim; } else if (what === 'hear') { if (hearing) lySay(x); } else if (what === 'closing') { asking = true; over('The reel is still being saved.', 'Closing the window now stops it, and nothing is kept of the video.', { bar: true, oStop: true, close: 'Keep saving' }); }
+  else if (what === 'ai') { const b = $('aiBar'); if (b) b.firstElementChild.style.width = Math.round(x * 100) + '%'; }
   else if (what === 'match' && playing) { stop(); say('Paused, because your match started.'); }
 });
 addEventListener('keydown', (e) => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$('over').hidden || !ready) return; const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   if (k === ' ') { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); play(); } else if (c && k === 'z' && !e.shiftKey) { e.preventDefault(); step(past, future); } else if (c && (k === 'y' || k === 'z')) { e.preventDefault(); step(future, past); }
-  else if (k === 'arrowleft' || k === 'arrowright') { e.preventDefault(); go(T + (k === 'arrowleft' ? -1 : 1) * 1000 / 30); } else if (k === 'l' && !c) judge(1); else if (k === 'k' && !c) judge(-1); else if ((k === 'delete' || k === 'backspace') && reel.shots[sel]) change(() => { reel.shots.splice(sel, 1); sel = Math.min(sel, reel.shots.length - 1); });
+  else if (k === 'arrowleft' || k === 'arrowright') { e.preventDefault(); go(T + (k === 'arrowleft' ? -1 : 1) * 1000 / 30); } else if (k === 'l' && !c) judge(1); else if (k === 'k' && !c) judge(-1); else if ((k === 'delete' || k === 'backspace') && reel.shots[sel]) change(() => { reel.all = false; reel.shots.splice(sel, 1); sel = Math.min(sel, reel.shots.length - 1); });
 });
 
 let info = null;

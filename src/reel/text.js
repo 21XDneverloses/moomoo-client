@@ -9,7 +9,7 @@
   const CUT = (reel) => !!(reel.fx.layer && reel.back && reel.back.fill === 'cut');
   const BEHIND = (w, reel) => (w.kind === 'lyric' && reel.fx.layer) || (w.kind === 'kill' && !w.small && reel.fx.layerKill && !CUT(reel));        // (words cut out of the dark have no colour of their own)
   // Has it changed since the last picture? (moving words: every picture; still ones: no new texture)
-  const keyOf = (l) => l.map((w) => [w.kind, w.text, w.sub, JSON.stringify([w.st, w.back]), w.now, w.age < 450 || w.wordAge < 200 || w.hit < 420 ? Math.round(w.age) : 0, w.left < 260 ? Math.round(w.left) : 0].join('|')).join('~');
+  const keyOf = (l) => l.map((w) => [w.kind, w.text, w.sub, JSON.stringify([w.st, w.back, w.place]), w.now, w.age < 450 || w.wordAge < 200 || w.hit < 420 ? Math.round(w.age) : 0, w.left < 260 ? Math.round(w.left) : 0].join('|')).join('~');
   function fit(g, text, size, max) { g.font = font(size); const w = g.measureText(text).width; if (w > max) { size *= max / w; g.font = font(size); } return size; }
   function put(g, text, x, y, size, { fill = I.title, edge = 0.1, spin = 0, scale = 1, alpha = 1, glow = '' } = {}) {
     g.save(); g.globalAlpha = clamp(alpha, 0, 1); g.translate(x, y); if (spin) g.rotate(spin); g.scale(scale, scale); g.lineJoin = 'round'; g.lineWidth = size * edge * 2; g.strokeStyle = I.edge;
@@ -38,13 +38,13 @@
   }
   function lyric(g, W, H, w, behind) {
     const jump = w.hit < 420 ? 0.3 * Math.exp(-w.hit / 130) : 0;       // a kill right now
-    const b = behind && w.back;
-    const u = Math.min(W, H * 1.2) * Z * (b ? b.size : 1), tall = H > W, max = W * (b && b.size > 1 ? 0.96 : 0.9), y0 = behind ? H * ((tall ? 0.42 : 0.36) + (b ? b.y : 0)) : H * (tall ? 0.8 : 0.84), out = Math.min(1, w.left / 120), into = clamp(w.age / 140, 0, 1);
-    if (w.style === 'word') { const t = w.text.split(' ')[w.now] || ''; const s = fit(g, t.toUpperCase(), u * (behind ? 0.2 : 0.11), max); if (b) { layers(g, W, H, b, [{ t: t.toUpperCase(), x: W / 2, y: y0, k: pop(w.wordAge, 170) + jump, on: true, now: true }], b.wall ? w.text.toUpperCase() : t.toUpperCase(), s, y0, 1, out * b.alpha); return; } put(g, t.toUpperCase(), W / 2, y0, s, { fill: I.lit, scale: pop(w.wordAge, 170) + jump, alpha: out, edge: behind ? 0 : 0.09 }); return; }
+    const b = behind && w.back, spot = (behind || !w.back) && w.place, cx = spot ? W * spot[0] : W / 2;        // (a readable line in front of layered words keeps its place)
+    const u = Math.min(W, H * 1.2) * Z * (b ? b.size : 1), tall = H > W, max = spot ? 2 * Math.min(cx, W - cx) * 0.94 : W * (b && b.size > 1 ? 0.96 : 0.9), y0 = spot ? H * spot[1] : behind ? H * ((tall ? 0.42 : 0.36) + (b ? b.y : 0)) : H * (tall ? 0.8 : 0.84), out = Math.min(1, w.left / 120), into = clamp(w.age / 140, 0, 1);
+    if (w.style === 'word') { const t = w.text.split(' ')[w.now] || ''; const s = fit(g, t.toUpperCase(), u * (behind ? 0.2 : 0.11), max); if (b) { layers(g, W, H, b, [{ t: t.toUpperCase(), x: cx, y: y0, k: pop(w.wordAge, 170) + jump, on: true, now: true }], b.wall ? w.text.toUpperCase() : t.toUpperCase(), s, y0, 1, out * b.alpha); return; } put(g, t.toUpperCase(), cx, y0, s, { fill: I.lit, scale: pop(w.wordAge, 170) + jump, alpha: out, edge: behind ? 0 : 0.09 }); return; }
     const text = behind ? w.text.toUpperCase() : w.text, base = u * (behind ? 0.115 : 0.062), lines = rows(g, text, base, max); let size = base; for (const l of lines) size = Math.min(size, fit(g, l.join(' '), base, max)); g.font = font(size);
     const list = []; let n = 0; g.textAlign = 'left'; const gap = g.measureText(' ').width;
     lines.forEach((l, i) => {
-      const y = y0 + (i - (lines.length - 1) / 2) * size * 1.18 + (1 - into) * size * 0.25; let x = W / 2 - (l.reduce((a, t) => a + g.measureText(t).width, 0) + gap * (l.length - 1)) / 2;
+      const y = y0 + (i - (lines.length - 1) / 2) * size * 1.18 + (1 - into) * size * 0.25; let x = cx - (l.reduce((a, t) => a + g.measureText(t).width, 0) + gap * (l.length - 1)) / 2;
       for (const t of l) { const width = g.measureText(t).width, on = w.style === 'line' || n <= w.now, now = w.style === 'karaoke' && n === w.now; g.textAlign = 'center'; if (b) list.push({ t, x: x + width / 2, y, k: (now ? pop(w.wordAge, 160) * 0.12 + 0.93 : 1) + jump * (now || w.style === 'line' ? 1 : 0.15), on, now }); else put(g, t, x + width / 2, y, size, { fill: now ? I.lit : I.lyric, alpha: out * into * (on ? 1 : 0.38), scale: (now ? pop(w.wordAge, 160) * 0.12 + 0.93 : 1) + jump * (now || w.style === 'line' ? 1 : 0.15), edge: behind ? 0 : 0.09 }); g.textAlign = 'left'; x += width + gap; n++; }
     });
     g.textAlign = 'center'; if (b) layers(g, W, H, b, list, text, size, y0, lines.length, out * into * b.alpha);

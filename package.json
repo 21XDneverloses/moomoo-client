@@ -136,6 +136,10 @@
     "koffi": "^3.5.1"
   },
   "optionalDependencies": {
+    "@fugood/node-llama-darwin-arm64": "1.8.1",
+    "@fugood/node-llama-darwin-x64": "1.8.1",
+    "@fugood/node-llama-win32-x64": "1.8.1",
+    "@fugood/node-llama-win32-x64-vulkan": "1.8.1",
     "@fugood/node-whisper-darwin-arm64": "1.2.0-rc.3",
     "@fugood/node-whisper-darwin-x64": "1.2.0-rc.3",
     "@fugood/node-whisper-win32-x64": "1.2.0-rc.3",

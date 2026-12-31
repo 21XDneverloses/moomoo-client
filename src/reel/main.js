@@ -5,7 +5,7 @@
 const path = require('path'), fs = require('fs');
 const { Worker } = require('worker_threads');
 const createSongs = require('./songs');
-const createLyrics = require('./lyrics');
+const createLyrics = require('./lyrics'), createAi = require('./ai');
 const P = require('./plan');
 const { read } = require('../killclipper/mp4read');
 const LIBS = ['killclipper', 'saved'];
@@ -20,6 +20,7 @@ module.exports = function setup(d) {
   function recall() { if (memoed) return; memoed = true; try { const m = JSON.parse(fs.readFileSync(memo, 'utf8')); if (m.v !== 1) return; for (const [k, x] of m.checked) checked.set(k, x); for (const [k, x] of m.aims) aims.set(k, x); } catch { /* the first time */ } }
   function remind() { const ids = new Set(known.keys()), one = (k) => k.split(':')[0], m = { v: 1, checked: [...checked].filter(([k, x]) => !x.bad && ids.has(one(k))), aims: [...aims].filter(([k]) => ids.has(k)) }; fs.promises.mkdir(root, { recursive: true }).then(() => fs.promises.writeFile(memo, JSON.stringify(m))).catch((e) => log('reel clips.json: ' + e.message)); }
   const lyrics = createLyrics({ dir: path.join(app.getPath('userData'), 'speech'), log, fetch: (u, o) => require('electron').net.fetch(u, o), fork: (f) => require('electron').utilityProcess.fork(f, [], { serviceName: 'MooMoo Client lyrics' }), ...(d.lyrics || {}) });
+  const ai = createAi({ dir: path.join(app.getPath('userData'), 'speech'), log, fetch: (u, o) => require('electron').net.fetch(u, o), fork: (f) => require('electron').utilityProcess.fork(f, [], { serviceName: 'MooMoo Client AI' }) });
   const alive = (w) => !!(w && !w.isDestroyed()), tell = (what, x) => { if (alive(win)) win.webContents.send('reel', what, x); };
   const songUrl = (f) => `${base}reel/song/${f}`;
   const where = (id) => { for (const l of LIBS) { const c = lib.get(l, id); if (c) return { l, c }; } return null; };
@@ -36,12 +37,12 @@ module.exports = function setup(d) {
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     w.webContents.on('page-title-updated', (e) => e.preventDefault());
     w.on('close', (e) => { if (job && !job.cancelled && !quitting) { e.preventDefault(); w.show(); tell('closing'); } });       // asks first
-    w.on('closed', () => { if (win !== w) return; win = null; if (job) job.cancel(); lyrics.cancel(); if (aiming) aiming.stop(); const s = songs, keep = song && song.file; writing.then(() => { if (!alive(win) && !job) s.sweep(keep); }); known = new Map(); });
+    w.on('closed', () => { if (win !== w) return; win = null; if (job) job.cancel(); lyrics.cancel(); ai.end(); if (aiming) aiming.stop(); const s = songs, keep = song && song.file; writing.then(() => { if (!alive(win) && !job) s.sweep(keep); }); known = new Map(); });
     w.once('ready-to-show', () => { if (!process.env.MMC_HIDDEN) w.show(); });
     w.loadFile(path.join(__dirname, 'reel.html')).catch((e) => log('reel: ' + e.message));
     return { ok: true };
   }
-  app.on('before-quit', () => { quitting = true; if (job) job.cancel(); lyrics.cancel(); });
+  app.on('before-quit', () => { quitting = true; if (job) job.cancel(); lyrics.cancel(); ai.end(); });
 
   // The clips that can be in a reel. What a file says about itself wins over the list; unreadable ones are left out.
   async function clips() {
@@ -141,7 +142,7 @@ module.exports = function setup(d) {
       if (action === 'load') {
         const list = await clips(), old = await saved(); let s = cleanSong(old.song), lost = 0; const songGone = !!s && !fs.existsSync(path.join(songDir, s.file)); if (songGone) s = null; song = s;
         const reel = P.clean(old.reel, known, s && s.beat); if (reel) lost = old.reel.shots.length - reel.shots.length;
-        return { ...list, lyrics: { have: lyrics.have(), mb: lyrics.mb }, base, song: s && { ...s, url: songUrl(s.file) }, reel, lost, songGone, theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent }, inMatch: !!inMatch() };
+        return { ...list, lyrics: { have: lyrics.have(), mb: lyrics.mb }, ai: { have: ai.have(), mb: ai.mb }, base, song: s && { ...s, url: songUrl(s.file) }, reel, lost, songGone, theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent }, inMatch: !!inMatch() };
       }
       if (action === 'clips') return await clips();
       if (action === 'keep') return keep(x);
@@ -151,6 +152,12 @@ module.exports = function setup(d) {
       }
       if (action === 'badSong') { const f = path.basename(String(x)); if (!song || song.file !== f) await songs.drop(f); return { ok: true }; }
       if (action === 'save') return await save(x);
+      if (action === 'thumbSave' || action === 'thumbCopy') {
+        const { nativeImage } = require('electron'); if (!(x instanceof Uint8Array) || x.length > 4e7 || Buffer.from(x.slice(0, 8)).toString('hex') !== '89504e470d0a1a0a') return { error: 'That picture can\'t be used.' };
+        if (action === 'thumbCopy') { clipboard.writeImage(nativeImage.createFromBuffer(Buffer.from(x))); return { ok: true }; }
+        const day = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), r = d.thumbTo ? { filePath: d.thumbTo } : await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('pictures'), `Highlight reel ${day} thumbnail.png`), filters: [{ name: 'Picture', extensions: ['png'] }] });
+        if (r.canceled || !r.filePath) return { cancelled: true }; await fs.promises.writeFile(r.filePath, Buffer.from(x)); shell.showItemInFolder(r.filePath); return { ok: true };
+      }
       if (action === 'took') { log('reel window: ' + String(x).slice(0, 200)); return { ok: true }; }
       if (action === 'aims') { await aim(x); return { ok: true }; }
       if (action === 'hear') {
@@ -158,6 +165,10 @@ module.exports = function setup(d) {
         return { lines: P.cleanLyrics(await lyrics.make(x.samples, x.samples.length / 16, (p) => tell('hear', p))) };
       }
       if (action === 'hearStop') { lyrics.cancel(); return { ok: true }; }
+      if (action === 'aiGet') { await ai.get((p) => tell('ai', p)); return { ok: true }; }
+      if (action === 'aiAsk') { if (inMatch()) return { error: 'Leave your match first. The AI needs your computer for a moment.' }; const y = (x && x.ctx) || {}; return await ai.ask(String((x && x.text) || ''), { kills: (Array.isArray(y.kills) ? y.kills : []).slice(0, 40).map((k) => String(k).slice(0, 24)), secs: Number(y.secs) || 0, lyrics: !!y.lyrics, thumb: !!y.thumb }); }
+      if (action === 'aiStop') { ai.cancel(); return { ok: true }; }
+      if (action === 'aiRemove') { await ai.remove(); return { ok: true }; }
       if (action === 'cancel') { if (job) job.cancel(); return { ok: true }; }
       if (action === 'show') { const at = made && where(made); if (at) shell.showItemInFolder(lib.fileOf(at.l, made)); return { ok: !!at }; }
       if (action === 'credit') { const t = credit(cleanSong(x)); if (t) await clipboard.writeText(t); return { ok: !!t }; }
@@ -169,7 +180,7 @@ module.exports = function setup(d) {
 
   return {
     open, win: () => win, busy: () => !!job,
-    inMatch(v) { if (v) { tell('match'); lyrics.cancel(); } },               // the preview and the speech engine stop, the game needs the graphics card
+    inMatch(v) { if (v) { tell('match'); lyrics.cancel(); ai.end(); } },               // the preview and the speech engine stop, the game needs the graphics card
     changed() { if (!cfg().reelOn && alive(win) && !job) win.close(); },
     // mmcclip://<token>/reel/song/<file> (the reel's song)
     async serve(pathname) { const m = /^\/reel\/song\/([\w-]+\.song)$/.exec(pathname); return m && songs ? { file: path.join(songDir, m[1]), type: 'application/octet-stream' } : null; },
