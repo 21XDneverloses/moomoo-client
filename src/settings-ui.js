@@ -2079,8 +2079,21 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   let menuDown = false;   // the Menu Key is down (cleared on its key-up and when the window loses focus)
   // Cmd / Ctrl / Alt held with the Menu Key, not counting the Menu Key itself
   // (a Menu Key of Right Ctrl sets ctrlKey on its own key press).
+  // Is this the Menu Key? Some Windows keyboards / key tools send Shift with a
+  // blank code (no scan code): 'Right Shift' presses then came as code='' and
+  // were ignored. A blank-code Shift counts as the Shift on the side it reports
+  // (location 1 = left, 2 = right), or as the Menu Key if the side is unknown
+  // (real Left Shift presses keep arriving as ShiftLeft).
+  function isMenuKey(e) {
+    if (!menuKey) return false;
+    if (e.code === menuKey) return true;
+    if (e.code || e.key !== 'Shift' || !/^Shift(Left|Right)$/.test(menuKey)) return false;
+    if (e.location === 1) return menuKey === 'ShiftLeft';
+    if (e.location === 2) return menuKey === 'ShiftRight';
+    return true;
+  }
   function otherMods(e) {
-    const own = (MOD_KEY.exec(e.code) || [])[1];
+    const own = (MOD_KEY.exec(e.code) || [])[1] || (e.key === 'Shift' ? 'Shift' : undefined);
     return (e.metaKey && own !== 'Meta') || (e.ctrlKey && own !== 'Control') || (e.altKey && own !== 'Alt');
   }
   // Diagnostics: only Menu Key presses (never any other key), max 40 lines a minute.
@@ -2091,7 +2104,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     if (++mkLogN > 40) return;
     const a = document.activeElement, r = root && root.activeElement;
     ipcRenderer.send('mmc:diag', 'menukey ' + type + ' code=' + e.code + ' key=' + e.key + ' kc=' + e.keyCode +
-      ' rep=' + (e.repeat ? 1 : 0) + ' mods=' + (e.ctrlKey ? 'c' : '') + (e.altKey ? 'a' : '') + (e.metaKey ? 'm' : '') + (e.shiftKey ? 's' : '') +
+      ' loc=' + e.location + ' rep=' + (e.repeat ? 1 : 0) + ' mods=' + (e.ctrlKey ? 'c' : '') + (e.altKey ? 'a' : '') + (e.metaKey ? 'm' : '') + (e.shiftKey ? 's' : '') +
       ' comp=' + (e.isComposing ? 1 : 0) + ' typing=' + (typingIn(e) ? 1 : 0) + ' capt=' + (gameCapturing() ? 1 : 0) +
       ' tap=' + (menuTap ? 1 : 0) + ' bind=' + (binding ? 1 : 0) + ' open=' + (panelOpen ? 1 : 0) + (escOpen ? 'e' : '') +
       ' active=' + (a ? a.tagName + (a.id ? '#' + a.id : '') : '-') + (r ? ' shadow=' + r.tagName : '') +
@@ -2135,14 +2148,15 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       return;
     }
     // The Menu Key (Right Shift by default) opens / closes the menu.
-    if (e.code === menuKey || e.key === 'Shift') logMenuKey('down', e);
-    if (e.code !== menuKey) menuTap = false;   // another key went down: Shift+letter is typing, not a tap
+    const isMenu = isMenuKey(e);
+    if (isMenu || e.key === 'Shift') logMenuKey('down', e);
+    if (!isMenu) menuTap = false;   // another key went down: Shift+letter is typing, not a tap
     // Windows, after a minimize / resize: the first auto-repeat of a held key
     // can arrive without repeat=true, which re-closed the menu ~0.3 s after it
     // opened. A Menu Key press only counts after the key has come back up.
-    const menuHeld = e.code === menuKey && menuDown;
-    if (e.code === menuKey) menuDown = true;
-    if (menuKey && e.code === menuKey && !e.repeat && !menuHeld && !otherMods(e) && !gameCapturing()) {
+    const menuHeld = isMenu && menuDown;
+    if (isMenu) menuDown = true;
+    if (isMenu && !e.repeat && !menuHeld && !otherMods(e) && !gameCapturing()) {
       if (!typingIn(e)) {
         menuTap = false;
         e.preventDefault();
@@ -2212,9 +2226,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   }, true);
   // Key-up shouldn't reach the game either while a menu is open.
   window.addEventListener('keyup', (e) => {
-    if (e.code === menuKey || e.key === 'Shift') logMenuKey('up', e);
-    if (e.code === menuKey) menuDown = false;
-    if (menuTap && e.code === menuKey) {
+    const isMenu = isMenuKey(e);
+    if (isMenu || e.key === 'Shift') logMenuKey('up', e);
+    if (isMenu) menuDown = false;
+    if (menuTap && isMenu) {
       menuTap = false;
       if (!binding && !gameCapturing()) {
         e.preventDefault();
