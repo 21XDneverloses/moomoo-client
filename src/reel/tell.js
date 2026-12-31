@@ -72,7 +72,8 @@
   function keepTalk(s) {
     const no = /\b(dont|not|never|no|stop|shouldnt|wont|cant|doesnt|without|neednt)\b/.test(s), ok = /\b(let|lets|allow|allowed|can|may|could|ok|okay|fine|want|make)\b/.test(s), scr = '(the |my |your )?(screen|picture|frame|view|video|edges?|sides?)\\b', has = (r) => new RegExp('\\b' + r).test(s);
     if (/\b(longer|to the (top|bottom|left|right|middle|side))\b/.test(s)) return null; const off = has('(off|out of|outside( of)?|past|beyond|leav\\w*|exceed\\w*|over the edge)( of)? ?' + scr) || /\boff ?screen\b|\bcut(s|ting)? off\b/.test(s);
-    if (off) return no || !ok || /\b(fix|goes|keeps|gets|is|are)\b/.test(s); if (has('(stay\\w*|keep\\w*|remain\\w*|fit\\w*|be|always|fully|inside|whole)\\b.*\\b(on|in|inside|within)( of)? ' + scr) || /\b(stay\w*|keep\w*|remain\w*) (still|put|fully|whole|in place|the same size)\b/.test(s)) return !no;
+    { const q = /\b(off|disable|remove|add|enable)\b.*\b(words?|text|l[iy]rics?|they|always)\b.*\bstay\w*\b.*\b(screen|picture)\b/.exec(s); if (q && !/\b(go|goes|going) off\b/.test(s)) return /add|enable/.test(q[1]) && !/\boff\b/.test(s); }        // (the switch by its name)
+    if (off) return no || !ok || /\b(fix|goes|keeps|gets|is|are)\b/.test(s); if (has('(stay\\w*|keep\\w*|remain\\w*|fit\\w*|be|always|fully|inside|whole)\\b.*\\b(on|in|inside|within)( of)? ' + scr) || /\b(stay\w*|keep\w*|remain\w*) (still|put|fully|whole|in place|the same size)\b/.test(s)) return !(no || /\b(turn|switch|put|take)\w* .*\boff\b|\bturn off\b|\bdisable\b/.test(s));
     if (/\b(mov(e|es|ing)|zoom(s|ing)?|shak(e|es|ing)|follow(s|ing)?|go|goes|stick|scale[sd]?|grow)\b.*\b(with|when|while|during|like)\b.*\b(zoom\w*|camera|ground|shak\w*|map|picture|screen|clip|effects?|floor)\b|\b(follow|stick to) the (camera|ground|zoom|map|floor)\b/.test(s)) return no ? true : ok || /^(please )?(move|zoom|shake|stick|have)\b|\bshould\b/.test(s) ? false : true;
     return null;
   }

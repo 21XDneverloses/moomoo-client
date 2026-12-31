@@ -6,7 +6,7 @@
 const P = ReelPlan, $ = (id) => document.getElementById(id), el = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; };
 const btn = (text, fn, cls, title) => { const b = el('button', cls, text); b.type = 'button'; if (title) b.title = title; b.onclick = fn; return b; };
 let clips = [], song = null, buffer = null, reel = null, L = null, T = 0, sel = -1, tab = 'song', past = [], future = [], playing = false, fx = null, ready = false;
-let ctx = null, node = null, sound = null, soundKey = '', startedAt = 0, startedT = 0, loop = 0, picking = false, turn = 0, saving = false, noHint = '', aims = {}, hearing = false, heard = null, named = false;
+let ctx = null, node = null, sound = null, soundKey = '', startedAt = 0, startedT = 0, loop = 0, picking = false, turn = 0, saving = false, noHint = '', aims = {}, hearing = false, aimed = 0, heard = null, named = false;
 const mm = (ms) => { const s = Math.max(0, ms) / 1000; return `${Math.floor(s / 60)}:${(Math.floor(s * 10 % 600) / 10).toFixed(1).padStart(4, '0')}`; }, clipOf = (id) => clips.find((c) => c.id === id);
 const beat = () => (song ? (song.lyrics ? { ...song.beat, lyrics: song.lyrics } : song.beat) : P.NO_SONG), seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 function say(text, bad, ms) { $('msg').textContent = text || ''; $('msg').classList.toggle('bad', !!bad); clearTimeout(say.t); if (text) say.t = setTimeout(() => { $('msg').textContent = ''; }, ms || (bad ? 9000 : 5000)); }
@@ -76,7 +76,8 @@ const pool = new Map(), slotClip = ['', ''];
 function player(i) {
   let p = pool.get(i); const s = reel.shots[i], c = clipOf(s.clip), pure = reel.fx.clean && c.clean, url = pure ? pure.url : c.url;
   if (p && p.url !== url) { drop(i); p = null; }
-  if (!p) { const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.crossOrigin = 'anonymous'; v.src = url; p = { v, url, bad: false, late: pure ? P.SHOWS_LATE + pure.offMs : 0 }; v.onerror = () => { p.bad = true; say(`"${s.title}" can't be shown. Take it out of the reel.`, true); }; v.onseeked = v.onloadeddata = () => { if (!playing) still(); }; pool.set(i, p); const kick = (n) => setTimeout(() => { if (p.v.src && pool.get(i) === p && !p.bad && !v.readyState) { if (v.networkState !== 2) v.load(); if (n) kick(n - 1); } }, 1200); kick(5); }        // (a video asked for while the window is still opening is sometimes left waiting)
+  if (!p) { const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.crossOrigin = 'anonymous'; v.src = url; p = { v, url, bad: false, late: pure ? P.SHOWS_LATE + pure.offMs : 0 }; v.onerror = () => { p.bad = true; say(`"${s.title}" can't be shown. Take it out of the reel.`, true); }; v.onseeked = v.onloadeddata = () => { if (playing) return; still(); let once = true; const again = () => { if (once && pool.get(i) === p && !playing) still(); once = false; }; if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(again); setTimeout(again, 250); };        // (the new picture can come a moment after "seeked")
+    pool.set(i, p); const kick = (n) => setTimeout(() => { if (p.v.src && pool.get(i) === p && !p.bad && !v.readyState) { if (v.networkState !== 2) v.load(); if (n) kick(n - 1); } }, 1200); kick(5); }        // (a video asked for while the window is still opening is sometimes left waiting)
   return p;
 }
 function drop(i) { const p = pool.get(i); if (!p) return; pool.delete(i); p.v.onerror = p.v.onseeked = p.v.onloadeddata = null; p.v.pause(); p.v.removeAttribute('src'); p.v.load(); }
@@ -360,7 +361,7 @@ async function save() {
 $('save').onclick = save; $('oShow').onclick = () => app.call('show'); $('oCredit').onclick = async () => { await app.call('credit', song); $('oCredit').textContent = 'Copied'; setTimeout(() => { $('oCredit').textContent = 'Copy song credit'; }, 1500); };
 $('oStop').onclick = () => app.call('close'); $('oClose').onclick = () => { if (asking) { asking = false; over('Making the video…', '', { bar: true, close: 'Cancel' }); } else if (saving) app.call('cancel'); else $('over').hidden = true; };
 app.on((what, x) => {
-  if (what === 'progress') progress(x); else if (what === 'aim') { if (x.aim) aims[x.id] = x.aim; } else if (what === 'hear') { if (hearing) lySay(x); } else if (what === 'closing') { asking = true; over('The reel is still being saved.', 'Closing the window now stops it, and nothing is kept of the video.', { bar: true, oStop: true, close: 'Keep saving' }); }
+  if (what === 'progress') progress(x); else if (what === 'aim') { if (x.aim) { aims[x.id] = x.aim; clearTimeout(aimed); aimed = setTimeout(() => { if (ready && reel) refresh(); }, 250); } } else if (what === 'hear') { if (hearing) lySay(x); } else if (what === 'closing') { asking = true; over('The reel is still being saved.', 'Closing the window now stops it, and nothing is kept of the video.', { bar: true, oStop: true, close: 'Keep saving' }); }
   else if (what === 'match' && playing) { stop(); say('Paused, because your match started.'); }
 });
 addEventListener('keydown', (e) => {
