@@ -254,6 +254,7 @@ function pageTweaks(cfg, napSync) {
   // In capped mode the game skips some browser frames. A skipped frame draws
   // nothing, and Chromium then idles its frame clock back to ~60 FPS. Changing
   // one nearly invisible pixel on those frames keeps the uncapped clock going.
+  const DIRECT = cfg.directToScreen === true;   // as this page was loaded: a change needs a reload
   let poke = null;
   let pokeOn = false;
   function keepClockRunning() {
@@ -763,6 +764,10 @@ function pageTweaks(cfg, napSync) {
         // runs thousands of times a second with FPS unlock).
         const hooks = window[FRAME_HOOKS];
         if (hooks) for (const h of hooks) { try { h(t); } catch (e) { /* never break the game loop */ } }
+        // Direct to Screen: the game's picture goes past the engine, which then
+        // takes this for an empty frame and drops its clock to 60 FPS (found
+        // 2026-12-31: 71-87 FPS at a 144 cap). So these get the poke as well.
+        if (DIRECT) keepClockRunning();
         diag.hookSum += performance.now() - t1;
         diag.frames++;
       } else if (!auto && wait > SLEEP_OVER_MS && !(wait <= HOLD_WAIT_MAX && holding())) {
