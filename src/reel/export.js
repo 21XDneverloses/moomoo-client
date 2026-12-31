@@ -54,7 +54,7 @@ async function encoderFor(w, h, fps, hw) {
 }
 async function attempt(job, sound, L, hw) {
   const { reel, width: W, height: H, fps } = job, conf = await encoderFor(W, H, fps, hw); if (!conf) throw new Error('no H.264 encoder');
-  const frames = Math.max(2, Math.round(L.total / 1000 * fps)), canvas = new OffscreenCanvas(W, H), fx = new ReelFx(canvas, true); await fx.ready();
+  const frames = Math.max(2, Math.round(L.total / 1000 * fps)), canvas = new OffscreenCanvas(W, H), fx = new ReelFx(canvas, true); fx.scene = (i) => { const a = reel.shots[i] && (job.aims || {})[reel.shots[i].clip]; return a ? a.scene : null; }; await fx.ready();
   const out = [], order = [], part = job.to + '.data', w = await fs.promises.open(part, 'w'), open = new Map();
   let err = null, description = null, chain = Promise.resolve(), ai = 0, at = 0, queued = 0;
   const write = (b) => { queued += b.length; chain = chain.then(() => w.write(b)).then(() => { queued -= b.length; }).catch((e) => { err = err || e; }); };

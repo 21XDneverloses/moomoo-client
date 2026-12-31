@@ -24,9 +24,11 @@
     ['impact', 'Hits you can hear', 'Sound', true, 'A deep hit on each kill, small ones on your other hits'], ['swings', 'Weapon swings', 'Sound', true, 'Needs clips with match data'], ['riser', 'Rise before the drop', 'Sound', true, 'And a rush of air on transitions'],
     ['lyrics', 'Lyrics', 'Lyrics', true, 'Written from the song by itself'], ['roam', 'Lyrics move around', 'Lyrics', true, 'Another place on the screen each time'], ['inkAuto', 'Colours change by themselves', 'Ink', true, 'Another colour with each line. Picking a colour below switches it off'],
     ['layer', 'Lyrics behind the players', 'Layers', true, 'Players, trees and buildings pass in front of the words'], ['layerKill', 'Kill text behind the players', 'Layers', false, ''], ['frame', 'Clip on a blurred copy', 'Layers', false, 'The clip a little smaller, over itself'],
+    ['overKeep', 'Words stay fully on the screen', 'Lyrics', true, 'Also when it zooms or shakes. Off: they move and zoom with the ground'],
+    ['overPlayers', 'Players', 'Over', true, ''], ['overTraps', 'Traps', 'Over', true, ''], ['overSpikes', 'Spikes', 'Over', true, ''], ['overBuilds', 'Other buildings', 'Over', true, ''], ['overTrees', 'Trees', 'Over', true, ''], ['overBushes', 'Bushes', 'Over', true, ''], ['overStones', 'Stones and gold', 'Over', true, ''], ['overAnimals', 'Animals', 'Over', true, ''],
     ['backAuto', 'Automatic', 'Back', true, 'Changes with the song'], ['backBoth', 'Readable line in front too', 'Back', false, 'The big words behind, a small line in front'], ['backEcho', 'Stacked copies', 'Back', false, 'The line again above and below, fading out'], ['backWall', 'Wall of words', 'Back', false, 'The line all over the ground'],
     ['backDeep', '3D letters', 'Back', false, ''], ['backShade', 'Shadow on the ground', 'Back', false, ''], ['backTilt', 'Lie on the ground', 'Back', false, 'Leans away from you'],
-    ['backPin', 'Move with the camera', 'Back', false, 'Zooms and moves like the ground does'], ['backDrift', 'Drift slowly', 'Back', false, ''], ['backBeat', 'Pulse on the beat', 'Back', false, ''],
+    ['backPin', 'Move with the camera', 'Back', false, 'Goes a little with the ground'], ['backDrift', 'Drift slowly', 'Back', false, ''], ['backBeat', 'Pulse on the beat', 'Back', false, ''],
   ];
   const LOOKS = [['punchy', 'Punchy'], ['film', 'Film'], ['warm', 'Warm'], ['cold', 'Cold'], ['neon', 'Neon'], ['grey', 'Black and white'], ['none', 'As recorded']];
   const SHAPES = [['wide', 'Like your clips'], ['tall', 'Vertical 9:16 (TikTok, Shorts)'], ['square', 'Square']];
@@ -35,7 +37,15 @@
   const FILLS = [['solid', 'Solid'], ['outline', 'Outline'], ['glass', 'See-through'], ['fade', 'Fading down'], ['neon', 'Neon'], ['cut', 'Cut out of the dark']];
   const BACKS = [['Simple', 'solid', []], ['Outline', 'outline', ['backBeat']], ['On the ground', 'solid', ['backTilt', 'backShade', 'backPin']], ['3D', 'solid', ['backDeep', 'backShade', 'backPin']], ['Neon', 'neon', ['backBeat', 'backPin']], ['Stacked', 'fade', ['backEcho', 'backDrift']], ['Wall', 'outline', ['backWall', 'backDrift']], ['Cut out', 'cut', ['backPin']], ['Two layers', 'glass', ['backBoth', 'backDrift'], { size: 1.35 }]];
   const isBack = (k) => k.startsWith('back');
-  const cleanBack = (b) => ({ fill: pick(FILLS, b && b.fill), alpha: clamp(num(b && b.alpha, 1), 0.2, 1), size: clamp(num(b && b.size, 1), 0.5, 1.8), y: clamp(num(b && b.y, 0), -0.25, 0.4) });
+  // What can pass in front of the words behind the players, in the order of aim.js KINDS
+  const OVERS = ['overPlayers', 'overAnimals', 'overTraps', 'overSpikes', 'overBuilds', 'overTrees', 'overBushes', 'overStones'];
+  // Show more of the lyrics, a step at a time: the whole line, less in front of it, what is hidden shines through, in front of everything. -> what was done, or '' when all of it shows
+  function showMore(reel) {
+    const b = reel.back = cleanBack(reel.back), fx = reel.fx, did = []; if (reel.lyric === 'word') reel.lyric = 'karaoke', did.push('the whole line shows, not one word at a time'); b.whole = true; if (!fx.layer) return did.join(', ');
+    if (b.show < 0.35) { b.show = 0.35; for (const k of OVERS) fx[k] = k === 'overPlayers'; did.push('only players pass in front of the lyrics, and what they hide shines through'); } else if (b.show < 0.7) { b.show = 0.7; did.push('hidden parts of the lyrics show even more'); } else { fx.layer = false; did.push('the lyrics are in front of everything'); }
+    return did.join(', ');
+  }
+  const cleanBack = (b) => ({ fill: pick(FILLS, b && b.fill), alpha: clamp(num(b && b.alpha, 1), 0.2, 1), size: clamp(num(b && b.size, 1), 0.5, 1.8), y: clamp(num(b && b.y, 0), -0.25, 0.4), show: clamp(num(b && b.show, 0), 0, 1), whole: !!(b && b.whole) });
   function backed(reel, name) { const s = BACKS.find((x) => x[0] === name); if (s) { for (const [k] of FX) if (isBack(k)) reel.fx[k] = s[2].includes(k); reel.fx.layer = true; const b = reel.back || {}; reel.back = cleanBack({ ...b, size: 1, ...s[3], fill: s[1] }); } return reel; }
   // Automatic: each part of the song gets a look that fits how loud it is there, never the same one twice in a row. The line on the drop is cut out of the dark, the next one big and word by word.
   const MOODS = [['Simple', 'On the ground', 'Outline', 'Two layers'], ['3D', 'Stacked', 'On the ground', 'Two layers', 'Outline'], ['Neon', 'Wall', '3D', 'Stacked']];
@@ -58,7 +68,7 @@
     return lines;
   }
   // The reel as it is during a line: with the look the line got, at the size, height and strength you chose
-  function during(reel, line) { if (!reel.fx.backAuto || !reel.fx.layer || !line || !line.look) return reel; const b = cleanBack(reel.back), r = backed({ ...reel, fx: { ...reel.fx }, back: b }, line.look); r.back = cleanBack({ ...r.back, size: r.back.size * b.size }); if (line.word && reel.lyric === 'karaoke') r.lyric = 'word'; return r; }
+  function during(reel, line) { if (!reel.fx.backAuto || !reel.fx.layer || !line || !line.look) return reel; const b = cleanBack(reel.back), r = backed({ ...reel, fx: { ...reel.fx }, back: b }, line.look); r.back = cleanBack({ ...r.back, size: r.back.size * b.size }); if (line.word && reel.lyric === 'karaoke' && !b.whole) r.lyric = 'word'; return r; }
   // Where the words are, each line and each word somewhere else: never where the last one was, not on you in
   // the middle, not where the enemy is on a kill, not on the kill text. busy(from, to) -> [[x, y, how near is too near]]
   const SPOTS = { wide: [[0.31, 0.2], [0.5, 0.18], [0.72, 0.26], [0.28, 0.46], [0.77, 0.5], [0.29, 0.74], [0.5, 0.8], [0.75, 0.76]], tall: [[0.5, 0.2], [0.42, 0.3], [0.58, 0.36], [0.42, 0.62], [0.58, 0.68], [0.5, 0.78]] };
@@ -71,7 +81,7 @@
     return lines;
   }
   // What a ready-made style leaves as it is: the lyrics and how they are layered
-  const kept = (fx) => Object.fromEntries(Object.entries(fx).filter(([k]) => ['lyrics', 'lyricHit', 'roam', 'inkAuto', 'smart', 'match', 'flow', 'impact', 'swings', 'riser'].includes(k) || k === 'layer' || isBack(k)));
+  const kept = (fx) => Object.fromEntries(Object.entries(fx).filter(([k]) => ['lyrics', 'lyricHit', 'roam', 'inkAuto', 'smart', 'match', 'flow', 'impact', 'swings', 'riser'].includes(k) || k === 'layer' || k.startsWith('over') || isBack(k)));
   // Ready-made styles: what differs from what is on at first
   const STYLES = [
     ['balanced', 'Balanced', {}, { look: 'punchy', power: 1 }], ['hype', 'Hype', {}, { look: 'neon', power: 1.45 }],
@@ -542,6 +552,6 @@
     for (const x of l) { t[x.of][x.name] = clamp(num(t[x.of][x.name], 0) + d * (x.of === 'clips' && l.length > 1 ? 0.5 : d < 0 ? 1.5 : 1), -3, 3); if (x.of !== 'clips' && d < 0 && t[x.of][x.name] <= -3) t[x.of][x.name] = NEVER; if (x.of === 'trans' && d < 0) { const by = [reel.shots[x.shot - 1], reel.shots[x.shot + 1]].map((s) => s && s.trans), free = TRANS.map((q) => q[0]).filter((q) => q !== 'cut' && q !== x.name && !by.includes(q)); reel.shots[x.shot].trans = choose(free, random(reel.seed ^ (x.shot + 1) * 7919), t.trans); } }
     return l.map((x) => x.say);
   }
-  const api = { songParts, usePart, sizeAll, reorder, unused, tidy, place, takeOut, fitTo, bigDrops, NEVER, never, namesOf, handLook, leaveOut, taleOf, matchCuts, sing, choose, cleanTaste, cleanDose, seenAt, judge, clipKey, SWUNG, TREATS, TINTS, rising, FILLS, BACKS, backed, during, isBack, cleanBack, kept, TEXTS, INKS, SETS, FONTS, inkSet, sayOf, killText, cleanText, TRANS, FX, LOOKS, SHAPES, LYRICS, STYLES, fxOf, styled, setStory, rank, own, best, dropsOf, loudness, reword, cleanLyrics, whenAt, foeAt, camera, freezeOf, NO_SONG, SHOWS_LATE, MAX_SHOTS, momentsOf, shotOf, make, shuffle, refit, mix, moveKill, trim, beatMs, heavy, beatsOf, length, clock, layout, srcAt, shotAt, look, clean, clamp };
+  const api = { OVERS, showMore, songParts, usePart, sizeAll, reorder, unused, tidy, place, takeOut, fitTo, bigDrops, NEVER, never, namesOf, handLook, leaveOut, taleOf, matchCuts, sing, choose, cleanTaste, cleanDose, seenAt, judge, clipKey, SWUNG, TREATS, TINTS, rising, FILLS, BACKS, backed, during, isBack, cleanBack, kept, TEXTS, INKS, SETS, FONTS, inkSet, sayOf, killText, cleanText, TRANS, FX, LOOKS, SHAPES, LYRICS, STYLES, fxOf, styled, setStory, rank, own, best, dropsOf, loudness, reword, cleanLyrics, whenAt, foeAt, camera, freezeOf, NO_SONG, SHOWS_LATE, MAX_SHOTS, momentsOf, shotOf, make, shuffle, refit, mix, moveKill, trim, beatMs, heavy, beatsOf, length, clock, layout, srcAt, shotAt, look, clean, clamp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.ReelPlan = api;
 })(typeof window !== 'undefined' ? window : globalThis);

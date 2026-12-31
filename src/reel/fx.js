@@ -46,7 +46,7 @@ vec3 scene(vec2 q){
 }
 void main(){o=vec4(scene(v),1);}`;
   // S: the picture so far, r and s: where it is in its clip
-  const POST = HEAD + 'uniform sampler2D S,U,V;uniform vec2 shake,spotA,spotB,s;uniform vec4 r;uniform vec3 ground,ground2,blur;uniform vec4 back;uniform vec3 lie;uniform float cut,loose;uniform int look;uniform float seed,turn,split,flash,fade,dark,dim,glow,bars;uniform bool behind,front;\n' + PLACE + `float h2(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7))+seed)*43758.5453);}
+  const POST = HEAD + 'uniform sampler2D S,U,V,M;uniform float show;uniform bool kinds;uniform vec2 shake,spotA,spotB,s;uniform vec4 r;uniform vec3 ground,ground2,blur;uniform vec4 back;uniform vec3 lie;uniform float cut,loose;uniform int look;uniform float seed,turn,split,flash,fade,dark,dim,glow,bars;uniform bool behind,front;\n' + PLACE + `float h2(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7))+seed)*43758.5453);}
 vec2 rot(vec2 q,float r){float c=cos(r),s=sin(r),w=res.x/res.y;q=(q-.5)*vec2(w,1.);q=mat2(c,-s,s,c)*q;return q/vec2(w,1.)+.5;}
 vec3 a(vec2 q){return textureLod(S,q,0.).rgb;}
 // 1 on bare ground: words behind the players show only there. Told by the colour: grid lines are 0.02 away from the grass, the inside of a tree 0.05.
@@ -76,7 +76,7 @@ void main(){
   if(length(m)>.0012){c=vec3(0);float j=h2(v*res)-.5;for(int i=0;i<8;i++)c+=a(q+m*((float(i)+j)/8.-.5));c/=8.;}
   if(split>.0004){vec2 d=(v-.5)*split*2.+vec2(split,0);c.r=a(q+d).r;c.b=a(q-d).b;}
   if(behind||dark>0.){vec2 cover,box;vec3 w=place(s,r,q,cover,box);bool on=w.z>.5||min(box.x,box.y)>.99;
-    if(behind){vec4 t=written(q);float n=on&&(cut>0.||t.a>0.)?bare(q,g):0.;if(cut>0.)c*=1.-cut*n*(1.-t.a);else if(t.a>0.)c=mix(c,t.rgb/max(t.a,.001),t.a*n);}
+    if(behind){vec4 t=written(q);float n=0.;if(on&&(cut>0.||t.a>0.)){vec2 z=kinds?textureLod(M,w.xy,0.).rg:vec2(0);n=z.r*(1.-z.g);if(n<.99)n=max(n,bare(q,g));n=mix(n,1.,show);}if(cut>0.)c*=1.-cut*n*(1.-t.a);else if(t.a>0.)c=mix(c,t.rgb/max(t.a,.001),t.a*n);}
     if(dark>0.){vec2 z=vec2(s.x/s.y,1.);float d=min(length((w.xy-spotA)*z),length((w.xy-spotB)*z));c*=1.-dark*(on?smoothstep(.1,.36,d):1.);}}
   if(glow>0.){vec3 h=vec3(0);for(int i=0;i<12;i++){float e=float(i)*2.4,d=.035*sqrt((float(i)+.5)/12.);vec3 x=textureLod(S,q+vec2(cos(e),sin(e)*res.x/res.y)*d,4.).rgb;h+=x*smoothstep(.62,.95,max(x.r,max(x.g,x.b)));}c+=h/12.*glow*(1.-c*.6);}
   c=graded(c);
@@ -101,7 +101,7 @@ void main(){
       this.done = (x, block) => { if (x.ok) return true; if (!block && soon && !gl.getProgramParameter(x.p, soon.COMPLETION_STATUS_KHR)) return false; if (!gl.getProgramParameter(x.p, gl.LINK_STATUS)) throw new Error('WebGL: ' + (gl.getShaderInfoLog(x.f) || gl.getProgramInfoLog(x.p))); x.u = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (t[k] = gl.getUniformLocation(x.p, k))) }); return x.ok = true; };
       this.clip = this.start(CLIP); this.post = this.start(POST); this.mixes = null;
       const tex = (mips, wrap) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255])); return t; };
-      this.tex = [0, 1, 2, 3, 4].map((i) => tex(i < 3, gl.CLAMP_TO_EDGE)); this.steps = [0, 1, 2].map(() => ({ t: tex(true, gl.MIRRORED_REPEAT), f: gl.createFramebuffer(), w: 0, h: 0 }));      // clip A, clip B, the transition
+      this.tex = [0, 1, 2, 3, 4, 5].map((i) => tex(i < 3, gl.CLAMP_TO_EDGE)); this.steps = [0, 1, 2].map(() => ({ t: tex(true, gl.MIRRORED_REPEAT), f: gl.createFramebuffer(), w: 0, h: 0 }));      // clip A, clip B, the transition
       this.size = [[16, 9], [16, 9], [16, 9]]; this.ground = [null, null]; this.seen = [0, 0]; this.keys = ['', '']; this.pens = [null, null];
       this.small = new OffscreenCanvas(48, 27).getContext('2d', { willReadFrequently: true });
     }
@@ -127,8 +127,21 @@ void main(){
     // what is written: list = ReelPlan.look().words. -> is there any
     write(slot, list, behind) {
       if (!list.length) return false; const { gl, canvas: c } = this, k = Math.min(1, 1920 / Math.max(c.width, c.height)), W = Math.round(c.width * k), H = Math.round(c.height * k), key = W + 'x' + H + ReelText.keyOf(list); if (key === this.keys[slot]) return true; this.keys[slot] = key;
-      let g = this.pens[slot]; if (!g || g.canvas.width !== W || g.canvas.height !== H) g = this.pens[slot] = new OffscreenCanvas(W, H).getContext('2d'); ReelText.draw(g, W, H, list, behind);
+      let g = this.pens[slot]; if (!g || g.canvas.width !== W || g.canvas.height !== H) g = this.pens[slot] = new OffscreenCanvas(W, H).getContext('2d'); { const b = ReelText.draw(g, W, H, list, behind); if (behind) this.box = b; }
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex[3 + slot]); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.canvas); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); return true;
+    }
+    // Which parts of the clip belong to things the words cover (red) and to things that pass in front of them (green), from the match data (aim.js: scene). Around them the colour decides (bare()).
+    mark(z, src, on) {
+      if (!z || on.every((v) => v)) return false; const at = (src - z.t0) / z.step, n = z.cam.length / 2; if (at < 0 || at > n - 1) return false; const i = Math.min(n - 2, Math.floor(at)), u = at - i, mid = (l, j) => l[j * 2] + ((l[j * 2 + 2] ?? l[j * 2]) - l[j * 2]) * u, mid2 = (l, j) => l[j * 2 + 1] + ((l[j * 2 + 3] ?? l[j * 2 + 1]) - l[j * 2 + 1]) * u, cx = mid(z.cam, i), cy = mid2(z.cam, i);
+      const W = 512, H = 288, g = this.map = this.map || new OffscreenCanvas(W, H).getContext('2d', { alpha: false }), kx = z.sx * W, ky = z.sy * H; g.globalCompositeOperation = 'source-over'; g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'lighter';
+      const spot = (kind, x, y, r) => { const X = (x - cx) * kx + W / 2, Y = (y - cy) * ky + H / 2, a = on[kind], q = kind < 2 ? (a ? r * 1.3 : r * 2.3) : a ? r + 4 : r * 1.12 + 8, rx = q * kx, ry = q * ky; if (X < -rx || Y < -ry - 40 || X > W + rx || Y > H + ry) return; g.fillStyle = a ? '#0f0' : '#f00'; g.beginPath(); g.ellipse(X, Y, rx, ry, 0, 0, 7); g.fill(); if (kind < 2 && !a) g.fillRect(X - 150 * kx, Y - (r + 75) * ky, 300 * kx, 62 * ky); };
+      for (const [k, x, y, r, a, b] of z.things) if (a <= src && b > src) spot(k, x, y, r); for (const [k, r, from, l] of z.walk) { const j = i - from; if (j >= 0 && j < l.length / 2) spot(k, mid(l, j), mid2(l, j), r); }
+      const gl = this.gl; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex[5]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.canvas); return true;
+    }
+    // The words stay whole on the screen: moved and made smaller as much as it takes. at: [x, y, size] of the picture of the words, box: where they are in it, lie: how far they lean around which height
+    static keep([x, y, z], box, lie, mid, bars) {
+      if (!box) return [x, y, z]; const e = 0.03, ex = 0.5 - e, ey = 0.5 - e - bars, tall = Math.max(Math.abs(box[1] - 0.5 - mid), Math.abs(box[3] - 0.5 - mid)), f = lie ? 1 + lie * tall : 1, l = (box[0] - 0.5) * f, r = (box[2] - 0.5) * f, t = box[1] - 0.5, b = box[3] - 0.5; z = Math.max(z, (r - l) / (2 * ex), (b - t) / (2 * ey));
+      return [Math.max(r - z * ex, Math.min(l + z * ex, x)), Math.max(b - z * ey, Math.min(t + z * ey, y)), z];
     }
     // The part of a clip the camera shows, never past its edge. Upright and square pictures show the middle part of the clip.
     rect(cam, size) { const c = this.canvas, shape = c.width / c.height, clip = size[0] / size[1], part = shape < clip * 0.8 ? Math.min(1, Math.max(shape / clip, 0.56)) : 1, h = 1 / Math.max(1, cam.z), w = part * h, foe = part < 1 && cam.foe ? 0.5 + (cam.foe[0] - 0.5) * 0.6 : cam.x, x = part < 1 ? Math.max(cam.x < 0.5 ? cam.x : 0.5, Math.min(Math.max(cam.x, 0.5), foe)) : cam.x, fit = (v, s) => Math.max(s / 2, Math.min(1 - s / 2, v)); return [fit(x, w), fit(cam.y, h), w, h]; }
@@ -142,18 +155,20 @@ void main(){
     draw(k, reel, mix = 0) {
       reel = k.as || reel;        // (with the look the lyrics have now)
       const { gl, canvas: c, steps } = this, fx = reel.fx, words = k.words || [], back = words.filter((w) => ReelText.BEHIND(w, reel)), front = words.filter((w) => !ReelText.BEHIND(w, reel) || (w.kind === 'lyric' && fx.backBoth)), want = k.b < 0 ? 0 : KIND[k.kind] || 0, mixer = want && (this.waits && this.prepare(), this.trans(want)), kind = mixer ? want : 0, two = want > 0 && k.p > 0.5, inset = fx.frame ? 0.14 : 0;
-      const known = this.ground[two ? 1 : 0] || this.ground[0], behind = back.length && known && this.write(1, back, true), over = this.write(0, front, false), rects = [this.rect(k.camA, this.size[0]), this.rect(k.camB, this.size[1])], cur = two ? 1 : 0;
+      const known = this.ground[two ? 1 : 0] || this.ground[0], behind = back.length && known && this.write(1, back, true), ahead = this.write(0, front, false), rects = [this.rect(k.camA, this.size[0]), this.rect(k.camB, this.size[1])], cur = two ? 1 : 0;
       if (this.deep) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.deep); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 0); this.deep = null; }
       for (const i of kind ? [0, 1] : [cur]) this.pass(this.clip, steps[i], { T: !i && this.made || this.tex[i], N: this.tex[2] }, (u) => { gl.uniform2f(u.s, ...this.size[i]); gl.uniform4f(u.r, ...rects[i]); gl.uniform1f(u.mixN, i ? 0 : mix); gl.uniform1f(u.inset, inset); });
       this.made = null; if (kind) this.pass(mixer, steps[2], { T: steps[0].t, N: steps[1].t }, (u) => { gl.uniform2f(u.dir, ...k.dir); gl.uniform1f(u.p, k.p); gl.uniform1f(u.seed, k.seed); });
       const S = steps[kind ? 2 : cur].t; { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, fx.glow ? 5 : 0); if (fx.glow) { gl.generateMipmap(gl.TEXTURE_2D); this.deep = S; } }
-      this.pass(this.post, null, { S, U: this.tex[3], V: this.tex[4] }, (u) => {
-        gl.uniform1i(u.behind, behind ? 1 : 0); gl.uniform1i(u.front, over ? 1 : 0); gl.uniform3f(u.ground, ...(known ? known[0] : [0, 0, 0])); gl.uniform3f(u.ground2, ...(known ? known[1] : [0, 0, 0]));
-        const m = k.back || { x: 0, y: 0, z: 1 }, r = rects[cur], b = this.rect({ x: 0.5, y: 0.5, z: 1 }, this.size[cur]), word = back.find((w) => w.kind === 'lyric'), pin = fx.backPin ? (word && word.place ? 0.15 : 0.6) : 0, tall = c.height > c.width, song = word, mid = song && song.place ? song.place[1] - 0.5 : (tall ? 0.42 : 0.36) + (song && song.back ? song.back.y : 0) - 0.5;
-        gl.uniform4f(u.back, pin * (r[0] - 0.5) / b[2] - m.x, pin * (r[1] - 0.5) / b[3] - m.y + (1 - 1 / m.z) * mid, (1 + pin * (r[2] / b[2] - 1)) / m.z, pin ? 1 : 0); gl.uniform3f(u.lie, fx.backTilt ? 1.5 : 0, mid, 1.35);
+      const over = root.ReelPlan.OVERS.map((n) => fx[n] !== false), none = over.every((v) => !v), z = behind && !none && this.scene ? this.scene(cur ? k.b : k.a) : null, kinds = !!z && this.mark(z, cur ? k.srcB : k.srcA, over);
+      this.pass(this.post, null, { S, U: this.tex[3], V: this.tex[4], M: this.tex[5] }, (u) => {
+        gl.uniform1i(u.kinds, kinds ? 1 : 0); gl.uniform1f(u.show, none ? 1 : (reel.back && reel.back.show) || 0); const bars = fx.bars && c.width > c.height * 1.2 ? Math.max(0, (1 - c.width / c.height / 2.39) / 2) : 0;
+        gl.uniform1i(u.behind, behind ? 1 : 0); gl.uniform1i(u.front, ahead ? 1 : 0); gl.uniform3f(u.ground, ...(known ? known[0] : [0, 0, 0])); gl.uniform3f(u.ground2, ...(known ? known[1] : [0, 0, 0]));
+        const m = k.back || { x: 0, y: 0, z: 1 }, r = rects[cur], b = this.rect({ x: 0.5, y: 0.5, z: 1 }, this.size[cur]), word = back.find((w) => w.kind === 'lyric'), hold = fx.overKeep !== false, pin = !hold ? 0.6 : fx.backPin ? (word && word.place ? 0.15 : 0.6) : 0, tall = c.height > c.width, song = word, mid = song && song.place ? song.place[1] - 0.5 : (tall ? 0.42 : 0.36) + (song && song.back ? song.back.y : 0) - 0.5;
+        const to = [pin * (r[0] - 0.5) / b[2] - m.x, pin * (r[1] - 0.5) / b[3] - m.y + (1 - 1 / m.z) * mid, (hold ? 1 : 1 + pin * (r[2] / b[2] - 1)) / m.z]; gl.uniform4f(u.back, ...(hold ? ReelFx.keep(to, this.box, fx.backTilt ? 1.5 : 0, mid, bars) : to), pin ? (hold ? 0.3 : 1) : 0); gl.uniform3f(u.lie, fx.backTilt ? 1.5 : 0, mid, 1.35);
         gl.uniform1f(u.loose, known ? known[2] : 1); gl.uniform1f(u.cut, behind && ReelText.CUT(reel) && song ? 0.62 * song.back.alpha * Math.max(0, Math.min(1, song.age / 250, song.left / 200)) : 0);
         gl.uniform2f(u.s, ...this.size[cur]); gl.uniform4f(u.r, ...rects[cur]); gl.uniform1f(u.inset, inset); gl.uniform2f(u.shake, k.x, k.y); gl.uniform3f(u.blur, ...(want ? [0, 0, 0] : k.blur));
-        gl.uniform2f(u.spotA, 0.5, 0.5); gl.uniform2f(u.spotB, ...((two ? k.camB : k.camA).foe || [0.5, 0.5])); gl.uniform1i(u.look, LOOK[reel.look] || 0); gl.uniform1f(u.glow, fx.glow ? 0.75 : 0); gl.uniform1f(u.bars, fx.bars && c.width > c.height * 1.2 ? Math.max(0, (1 - c.width / c.height / 2.39) / 2) : 0);
+        gl.uniform2f(u.spotA, 0.5, 0.5); gl.uniform2f(u.spotB, ...((two ? k.camB : k.camA).foe || [0.5, 0.5])); gl.uniform1i(u.look, LOOK[reel.look] || 0); gl.uniform1f(u.glow, fx.glow ? 0.75 : 0); gl.uniform1f(u.bars, bars);
         for (const n of ['seed', 'turn', 'split', 'flash', 'fade', 'dark', 'dim']) gl.uniform1f(u[n], k[n]);
       });
       this.prepare();

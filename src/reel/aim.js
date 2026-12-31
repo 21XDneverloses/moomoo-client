@@ -9,9 +9,23 @@ const E = require('../replay/engine');
 const { unpackFile } = require('../replay/compact');
 const LATE = 38, STEP = 80, BEFORE = 7000, W = 1920, H = 1080;       // (the video shows a moment LATE ms after the data has it)
 
+// What stands and walks around, and where the camera was: so the words behind the players know a trap from a tree.
+//   { sx, sy (world -> part of the picture), t0, step, cam: [x, y, ...], walk: [[kind, size, first step, [x, y, ...]]], things: [[kind, x, y, size, from, to]] }   (kinds: KINDS)
+const KINDS = ['players', 'animals', 'traps', 'spikes', 'builds', 'trees', 'bushes', 'stones'];
+const kindOf = (o) => (o.id < 0 ? [5, 6, 7, 7][o.type] : o.id === 15 ? 2 : o.id >= 6 && o.id <= 9 ? 3 : o.id === 14 ? 5 : o.id === 13 ? 7 : 4);
+function sceneOf(R, me, { fromMs, kills, w, h }, scale) {
+  if (!kills.length) return null; const t0 = Math.max(0, Math.min(...kills) - 14000), t1 = Math.max(...kills) + 5000, data = (t) => fromMs + t - LATE, p = { x: 0, y: 0, d: 0 }, cam = [], halfW = w / scale / 2, halfH = h / scale / 2; let cx = null, cy = null, box = [1e9, 1e9, -1e9, -1e9];
+  for (let t = t0 - 1500; t <= t1; t += 20) { if (me.track.seenAt(data(t))) { me.track.at(data(t), p); if (cx === null) { cx = p.x; cy = p.y; } else { const f = 1 - Math.exp(-0.2); cx += (p.x - cx) * f; cy += (p.y - cy) * f; } } if (t >= t0 && Math.round((t - t0) / 20) % (STEP / 20) === 0) { cam.push(Math.round((cx || 0) * 10) / 10, Math.round((cy || 0) * 10) / 10); if (cx !== null) box = [Math.min(box[0], cx - halfW), Math.min(box[1], cy - halfH), Math.max(box[2], cx + halfW), Math.max(box[3], cy + halfH)]; } }
+  if (cx === null) return null; const inside = (x, y, r) => x > box[0] - r && x < box[2] + r && y > box[1] - r && y < box[3] + r, walk = [], things = [], n = cam.length / 2;
+  const follow = (q, kind, size) => { let l = null, from = 0; const end = () => { if (l && l.length > 2) walk.push([kind, size, from, l]); l = null; }; for (let i = 0; i < n; i++) { const t = data(t0 + i * STEP); if (t < 0 || !q.track.seenAt(t) || (q.hp.t.length && !(q.hp.at(t) > 0))) { end(); continue; } q.track.at(t, p); if (!inside(p.x, p.y, 200)) { end(); continue; } if (!l) { l = []; from = i; } l.push(Math.round(p.x), Math.round(p.y)); } end(); };
+  for (const q of R.players) follow(q, 0, q.scale || 35); for (const b of R.animals) follow(b, 1, (R.kinds.get(b.type) || {}).scale || 60);
+  for (const o of R.objects) { const a = Math.round(o.from - fromMs + LATE), b = o.to === Infinity ? 1e9 : Math.round(o.to - fromMs + LATE), k = kindOf(o); if (k !== undefined && b > t0 && a < t1 && inside(o.x, o.y, o.scale)) things.push([k, Math.round(o.x), Math.round(o.y), Math.round(o.scale), a, b]); }
+  return { sx: scale / w, sy: scale / h, t0, step: STEP, cam, walk, things: things.slice(0, 1500) };
+}
+
 function aimOf(bytes, { fromMs, kills, w, h }) {
   const R = E.build(E.parse(bytes)), me = R.me, out = { at: {}, fight: {}, hits: [], swings: [], go: {}, come: {}, tale: {}, foes: {}, name: (me && me.name) || '' }; if (!me || !me.track.t.length) return out;
-  const p = { x: 0, y: 0, d: 0 }, v = { x: 0, y: 0, d: 0 }, scale = Math.max(w / W, h / H) || 1, dealt = E.hitsOf(R), hits = dealt.get(me) || [], team = (q, t) => q.look.at(t).team || '';
+  const p = { x: 0, y: 0, d: 0 }, v = { x: 0, y: 0, d: 0 }, scale = Math.max(w / W, h / H) || 1; out.scene = sceneOf(R, me, { fromMs, kills, w, h }, scale); const dealt = E.hitsOf(R), hits = dealt.get(me) || [], team = (q, t) => q.look.at(t).team || '';
   const data = (t) => fromMs + t - LATE, events = R.events.filter((e) => e.type === 'kill');
   const end = Math.max(0, ...kills) + 6000; for (const x of R.texts) { const t = x.t - fromMs + LATE; if (x.v > 0 && t >= 0 && t <= end) out.hits.push(Math.round(t)); }
   for (const x of me.hits.t) { const t = x - fromMs + LATE; if (t >= 0 && t <= end) out.swings.push(Math.round(t)); }
@@ -45,4 +59,4 @@ function aimOf(bytes, { fromMs, kills, w, h }) {
 if (!isMainThread && workerData && workerData.mmcReel) {
   for (const job of workerData.jobs) { let aim = null; try { aim = aimOf(unpackFile(fs.readFileSync(job.file)), job); } catch { /* no data: the reel does without */ } parentPort.postMessage({ id: job.id, aim }); }
 }
-module.exports = { aimOf };
+module.exports = { aimOf, sceneOf, KINDS };

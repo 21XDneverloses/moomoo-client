@@ -174,7 +174,7 @@ function paintShot() {
 // Every switch, in its group. Intro, replay and ending are shots, so they come and go with their switch.
 {
   let group = ''; const put = (to, [k, name, , , note]) => { const l = el('label'), i = el('input'), t = el('span', '', name); i.type = 'checkbox'; i.dataset.fx = k; i.onchange = () => { stop(); change(() => { P.setStory(reel, { ...reel.fx, [k]: i.checked, ...(P.isBack(k) ? { backAuto: false, ...(i.checked ? { layer: true } : {}) } : {}) }); sel = Math.min(sel, reel.shots.length - 1); }); }; if (note) t.append(el('small', '', note)); l.append(i, t); to.append(l); };
-  for (const f of P.FX) { if (f[2] === 'Lyrics' || f[0] === 'layer') { put($('lyFx'), f); continue; } if (f[0] === 'backAuto') continue; if (f[2] === 'Ink') { put($('inkFx'), f); continue; } if (P.isBack(f[0])) { put($('backFx'), f); continue; } if (f[2] !== group) { group = f[2]; $('fx').append(el('h3', '', group)); } put($('fx'), f); }
+  for (const f of P.FX) { if (f[2] === 'Lyrics' || f[0] === 'layer') { put($('lyFx'), f); continue; } if (f[0] === 'backAuto') continue; if (f[2] === 'Over') { put($('overFx'), f); continue; } if (f[2] === 'Ink') { put($('inkFx'), f); continue; } if (P.isBack(f[0])) { put($('backFx'), f); continue; } if (f[2] !== group) { group = f[2]; $('fx').append(el('h3', '', group)); } put($('fx'), f); }
   for (const [id, list] of [['look', P.LOOKS], ['shape', P.SHAPES], ['lyric', P.LYRICS]]) { for (const [k, n] of list) { const x = el('option', '', n); x.value = k; $(id).append(x); } $(id).onchange = (e) => { change(() => { reel[id] = e.target.value; }); if (id === 'shape') { fit(); still(); } }; }
   for (const [k, name] of P.STYLES) { const b = btn(name, () => { stop(); change(() => { P.styled(reel, k); sel = Math.min(sel, reel.shots.length - 1); }); say(name + ' is on. Every switch below can still be changed.'); }); b.dataset.style = k; $('styles').append(b); }
   for (const k of ['end', 'intro', 'text', 'count', 'replay']) put($('textFx'), [k, P.FX.find((f) => f[0] === k)[1]]);
@@ -184,7 +184,7 @@ function paintShot() {
   for (const [k] of P.BACKS) { const b = btn(k, () => setBack(() => P.backed(reel, k))); b.dataset.back = k; $('backs').append(b); }
   for (const [k] of P.BACKS) { const b = btn(k, () => { const off = P.never(reel.taste && reel.taste.back, k); if (!off && P.BACKS.filter(([n]) => !P.never(reel.taste && reel.taste.back, n)).length < 2) return say('Automatic needs at least one look.'); change(() => { P.leaveOut(reel, 'back', k, !off); }); say(off ? `"${k}" can be used again.` : `Automatic never uses "${k}" now.`); }); b.dataset.use = k; $('uses').append(b); }
   $('fill').onchange = (e) => setBack(() => { reel.fx.backAuto = false; reel.back = { ...reel.back, fill: e.target.value }; });
-  for (const [id, k] of [['backSize', 'size'], ['backY', 'y'], ['backAlpha', 'alpha']]) { $(id).oninput = (e) => { e.target.nextElementSibling.textContent = backText(k, Number(e.target.value)); }; $(id).onchange = (e) => setBack(() => { if (k === 'y') reel.fx.roam = false; reel.back = { ...reel.back, [k]: Number(e.target.value) }; }); }
+  for (const [id, k] of [['backSize', 'size'], ['backY', 'y'], ['backAlpha', 'alpha'], ['backShow', 'show']]) { $(id).oninput = (e) => { e.target.nextElementSibling.textContent = backText(k, Number(e.target.value)); }; $(id).onchange = (e) => setBack(() => { if (k === 'y') reel.fx.roam = false; reel.back = { ...reel.back, [k]: Number(e.target.value) }; }); }
   $('name').onchange = (e) => change(() => { named = true; reel.name = e.target.value.trim(); }); $('name').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
 }
 // ---- what is written, and its colours ----
@@ -200,7 +200,7 @@ const textOf = () => (reel.text = reel.text || P.cleanText(null)), setText = (fn
 }
 const backText = (k, v) => (k === 'y' ? (Math.abs(v) < 0.005 ? 'Normal' : Math.round(Math.abs(v) * 100) + '% ' + (v < 0 ? 'higher' : 'lower')) : Math.round(v * 100) + '%');
 function paintBack() {
-  const b = P.cleanBack(reel.back); $('fill').value = b.fill; for (const [id, k] of [['backSize', 'size'], ['backY', 'y'], ['backAlpha', 'alpha']]) { $(id).value = String(b[k]); $(id).nextElementSibling.textContent = backText(k, b[k]); }
+  const b = P.cleanBack(reel.back); $('fill').value = b.fill; for (const [id, k] of [['backSize', 'size'], ['backY', 'y'], ['backAlpha', 'alpha'], ['backShow', 'show']]) { $(id).value = String(b[k]); $(id).nextElementSibling.textContent = backText(k, b[k]); }
   document.querySelectorAll('[data-use]').forEach((x) => x.setAttribute('aria-pressed', String(!P.never(reel.taste && reel.taste.back, x.dataset.use)))); $('backUse').hidden = !(reel.fx.backAuto && reel.fx.layer);
   $('backAuto').classList.toggle('on', reel.fx.backAuto && reel.fx.layer);
   document.querySelectorAll('[data-back]').forEach((x) => { const want = P.backed({ fx: { ...reel.fx }, back: b }, x.dataset.back); x.classList.toggle('on', P.FX.every(([k]) => want.fx[k] === reel.fx[k]) && JSON.stringify(want.back) === JSON.stringify(b)); });
@@ -375,7 +375,7 @@ let info = null;
   if (info.theme && info.theme.on && /^#[0-9a-f]{6}$/i.test(info.theme.accent || '')) document.documentElement.style.setProperty('--accent', info.theme.accent);
   info.base = info.base || ''; clips = info.clips; song = info.song; if (song) { songs.set(song.file, song); loadBuffer(song); }
   noHint = 'No clips yet. Switch Killclipper on and play: your kills are saved as clips, and this makes a video of them.';
-  try { fx = new ReelFx($('view')); await fx.ready(); } catch (e) { $('load').textContent = 'The preview needs a graphics card that can draw it (' + e.message + ').'; return; }
+  try { fx = new ReelFx($('view')); fx.scene = (i) => { const a = reel.shots[i] && aims[reel.shots[i].clip]; return a ? a.scene : null; }; await fx.ready(); } catch (e) { $('load').textContent = 'The preview needs a graphics card that can draw it (' + e.message + ').'; return; }
   took.graphics = performance.now(); info.lyrics = info.lyrics || { have: false, mb: 0 }; const seen = app.call('aims', info.reel ? info.reel.shots.map((x) => x.clip) : []), fresh = !info.reel || (!info.reel.shots.length && !info.lost);
   reel = info.reel; if (!reel || (!reel.shots.length && !info.lost)) { reel = null; reel = auto(); }
   ready = true; fit(); refresh(); remember(); took.ready = performance.now(); app.call('took', Object.entries(took).map(([k, v]) => k + ' ' + Math.round(v)).join(', ') + ' ms, ' + clips.length + ' clips');
