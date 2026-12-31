@@ -2,6 +2,9 @@
 // messages into the game's own handlers, about nine updates a second. Nothing
 // is sent anywhere. From the console: __fake.start(), then e.g.
 //   __fake.hit(7, 45)  __fake.kill(7)  __fake.place(6, 120, 0, 7)  __fake.at(x, y)
+// (a hidden tab gets no animation frames: 30 a second from a timer instead)
+window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 33);
+window.cancelAnimationFrame = (n) => clearTimeout(n);
 window.__fake = (() => {
   const ME = 5, F = { errs: [], me: { x: 7000, y: 6300 }, inv: [3, 6, 0], tick: 0, unit: {}, sid: 1000, hp: { 5: 100, 7: 100, 9: 100, 11: 100 } };
   const run = (k, ...a) => { try { window.__fakeGame.h[k].apply(undefined, a); } catch (e) { if (F.errs.length < 20) F.errs.push(k + ': ' + (e && e.stack || e).toString().slice(0, 300)); } };
@@ -20,9 +23,12 @@ window.__fake = (() => {
     if (F.walk) F.me.x += F.walk;
     F.tick++;
   };
+  F.kinds = [[0, 'cow_1', 'Cow', 72, 500], [1, 'pig_1', 'Pig', 72, 500], [2, 'bull_2', 'Bull', 78, 1800], [3, 'wolf_1', 'Wolf', 84, 300], [4, 'chicken_1', 'Quack', 70, 300], [6, 'enemy', 'MOOSTAFA', 50, 18000, true]]
+    .map(([id, src, name, scale, health, boss]) => ({ id, src, name, scale, health, boss: !!boss, spriteMlt: boss ? 1.8 : 1 }));
+  F.sleep = (ms) => new Promise((r) => { const c = new MessageChannel(), t = performance.now(); c.port1.onmessage = () => (performance.now() - t >= ms ? r() : c.port2.postMessage(0)); c.port2.postMessage(0); });
   F.animals = [[1, 0, -360, -190, 300], [2, 3, 330, -240, 200]];
   F.start = () => {
-    if (!window.__fakeGame) return 'not ready';
+    if (!window.__fakeGame || !document.getElementById('actionBarItem3')) return 'not ready';
     run('A', { teams: [{ sid: 'MOO', owner: 5 }], animals: F.kinds });
     run('C', ME);
     for (const u of F.units) run('D', ['id' + u[0], u[0], u[1], F.me.x + u[2], F.me.y + u[3], 0, 100, 100, 35, u[0] % 6], u[0] === ME);
@@ -30,10 +36,11 @@ window.__fake = (() => {
     run('V', [5, 9], true); run('V', [0, 3, 6, 10, 15, 17]);
     for (const [k, v] of [['wood', 1200], ['food', 800], ['stone', 640], ['points', 5210], ['kills', 3]]) run('N', k, v, 1);
     run('T', 60, 100, 12); run('S', 3, 2); run('S', 1, 6);
-    run('G', [5, '21xd', 5210, 7, 'enemy', 3300, 9, 'friend', 900, 11, 'archer', 120], [], [], 4, [], [], []);
+    run('G', [5, '21xd', 5210, 7, 'enemy', 3300, 9, 'friend', 900, 11, 'archer', 120], [], [], [], [], [], []);
     // nature: tree, bush, rock, gold; buildings of all kinds around, three owners
     F.objects([[1, 6700, 6000, 0, 150, 0, null, -1], [2, 7300, 6620, 0, 85, 1, null, -1], [3, 6600, 6560, 0, 90, 2, null, -1], [4, 7420, 6010, 0, 90, 3, null, -1]]);
     [[3, -120, -160, 5], [6, 0, -180, 5], [9, 110, -170, 7], [10, -150, 260, 5], [12, 0, 270, 9], [15, 150, 230, 7], [16, 260, 150, 5], [17, -330, 20, 5], [17, 330, 90, 7], [18, -420, 170, 9], [19, -300, -90, 5], [21, 560, -60, 5], [22, -520, -40, 9]].forEach(([i, x, y, o]) => F.place(i, x, y, o));
+    document.getElementById('mainMenu').style.display = 'none'; document.getElementById('menuCardHolder') && (document.getElementById('menuCardHolder').style.display = 'none');
     F.move(); clearInterval(F.timer); F.timer = setInterval(F.move, 111);
     return 'started';
   };
