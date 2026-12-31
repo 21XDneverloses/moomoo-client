@@ -432,8 +432,8 @@ module.exports = function hudModsPage(initial) {
     dots.length = 0;
     let drawn = false;
     // ownership: ring, dot in the middle, or both (1.0.59)
-    const ownStyle = cfg.ownStyle || 'ring', ringOn = ownStyle !== 'dot', dotOn = ownStyle !== 'ring';
-    const dotR = Math.max(2, Math.min(40, Number(cfg.ownDotSize) || 10));
+    const ownStyle = cfg.ownStyle || 'dot', ringOn = ownStyle !== 'dot', dotOn = ownStyle !== 'ring';
+    const dotR = Math.max(2, Math.min(40, Number(cfg.ownDotSize) || 6));
     const ownCol = { self: cfg.ownSelfColor || '#8bc34a', tribe: cfg.ownTribeColor || '#5a9fd4', enemy: cfg.ownEnemyColor || '#eb4d3d' };
     // the structure you hold: where it would go, and (Placement Check) whether it can
     let held = null;

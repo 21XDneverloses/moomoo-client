@@ -38,7 +38,7 @@ for (const k of used) {
   ok(k in DEFAULTS, 'menu setting ' + k + ' missing from DEFAULTS');
 }
 const NEW = ['structAnim', 'spinMills', 'spinMillsSpeed', 'spinSpikes', 'spinSpikesSpeed', 'spinTurrets', 'spinTurretsSpeed', 'spinOther', 'spinOtherSpeed',
-  'weaponXp', 'wxpMode', 'wxpColor', 'buildCounts', 'bcFormat', 'bcLayout', 'bcHide', 'ownRings', 'ownFilter', 'ownSelfColor', 'ownTribeColor', 'ownEnemyColor', 'ownOpacity',
+  'weaponXp', 'wxpMode', 'wxpColor', 'buildCounts', 'bcFormat', 'bcLayout', 'bcHide', 'ownRings', 'ownFilter', 'hoverInfo', 'ownSelfColor', 'ownTribeColor', 'ownEnemyColor', 'ownOpacity',
   'hitboxes', 'hbSelf', 'hbTribe', 'hbEnemy', 'hbBuild', 'hbHeld', 'hbRes', 'hbAi', 'hbSelfColor', 'hbTribeColor', 'hbEnemyColor', 'hbBuildColor', 'hbResColor', 'hbAiColor',
   'hbPlayerOpacity', 'hbBuildOpacity', 'hbResOpacity', 'turretHatBar', 'turretDots', 'turretColor', 'turretHatStyle', 'mapDetail', 'mapBosses', 'mapGold', 'mapTrees', 'mapRocks', 'mapBushes', 'mapCacti', 'mapExpand', 'mapKey',
   'mapKeyMode', 'mapSize', 'mapBuild', 'mapBuildHide',

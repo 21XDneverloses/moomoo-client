@@ -989,22 +989,28 @@ function pageTweaks(cfg, napSync) {
   // Hide Leaderboard (live): the game's own leaderboard box, CSS only.
   const boardStyle = document.createElement('style');
   boardStyle.textContent = '#leaderboard{display:none!important}';
+  // Hover Info off (live): no info box, top left, for hats and items under the
+  // mouse (shop, item bar, upgrades). Only the box: hovering and clicks are as before.
+  const infoStyle = document.createElement('style');
+  infoStyle.textContent = '#itemInfoHolder{display:none!important}';
   const applyStyles = () => {
     lightStyle.disabled = !cfg.lightUI;
     adStyle.disabled = !cfg.blockAds;
     boardStyle.disabled = !cfg.hideLeaderboard;
+    infoStyle.disabled = !!cfg.hoverInfo;
   };
   const addStyles = () => {
     const parent = document.head || document.documentElement;
     parent.appendChild(lightStyle);
     parent.appendChild(adStyle);
     parent.appendChild(boardStyle);
+    parent.appendChild(infoStyle);
     applyStyles();
   };
   if (document.documentElement) addStyles();
   else document.addEventListener('DOMContentLoaded', addStyles, { once: true });
   window.addEventListener('message', (e) => {
-    if (e.source === window && e.data && e.data.__mmc === 'cfg' && (e.data.key === 'lightUI' || e.data.key === 'blockAds' || e.data.key === 'hideLeaderboard')) applyStyles();
+    if (e.source === window && e.data && e.data.__mmc === 'cfg' && (e.data.key === 'lightUI' || e.data.key === 'blockAds' || e.data.key === 'hideLeaderboard' || e.data.key === 'hoverInfo')) applyStyles();
   });
 }
 
