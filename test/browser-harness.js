@@ -28,7 +28,7 @@
   const { MOTION_KEYS } = req('./motionblur');
   const opts = { hp: true, mode: cfg.hpMode, fx: true, reloadDots: cfg.reloadDots, damageNumbers: cfg.damageNumbers, skip: true, skipOn: !!cfg.skipIdle, smooth: true, smoothOn: !!cfg.smoothNet,
     names: true, chatColor: true, nameColor: true, nameAlpha: true, mapColor: true, shots: true, keepShots: cfg.keepShots, world: true, bars: true, light: true, spin: true,
-    structAnim: cfg.structAnim, native: true, grid: true, tex: true, direct: false, motion: true, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, cfg[k]])) };
+    structAnim: cfg.structAnim, native: true, grid: true, tex: true, motion: true, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, cfg[k]])) };
   const origin = location.origin;
   let html = await fetch(origin + '/?t=' + Date.now()).then((r) => r.text());
   const m = /<script type="module" crossorigin src="\.\/(assets\/index-[\w]+\.js)"><\/script>/.exec(html);

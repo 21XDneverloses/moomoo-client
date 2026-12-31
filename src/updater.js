@@ -311,8 +311,9 @@ async function check(manual) {
 
 // Install one exact version (newer or older). Pins unless it is the stable latest.
 async function installVersion(tag, opts = {}) {
-  if (busy) return;
+  if (busy) { send(state); return; }
   busy = true;
+  const before = cfg().updatePin || null;
   try {
     const version = String(tag).replace(/^v/, '');
     if (version === app.getVersion()) { setState({ state: 'none', latest: version }); return; }
@@ -324,9 +325,14 @@ async function installVersion(tag, opts = {}) {
     } catch (e) { /* keep pin */ }
     setCfg('updatePin', pin);
     macReady = null; portableReady = null;
+    // A copy that isn't installed (a test version, the zip) has no update file.
+    if (IS_WIN && !IS_PORTABLE && app.isPackaged && !fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'))) {
+      throw new Error('this copy isn\'t installed, so it can\'t change. Use your installed MooMoo Client');
+    }
     await runUpdate(tagFeed(tag.startsWith('v') ? tag : 'v' + tag), true);
   } catch (e) {
-    setState({ state: 'error', error: String((e && e.message) || e).slice(0, 120) });
+    setCfg('updatePin', before);   // nothing was installed: follow what was followed before
+    setState({ state: 'error', error: String((e && e.message) || e).slice(0, 120), install: true });
   } finally {
     busy = false;
   }

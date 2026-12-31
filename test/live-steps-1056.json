@@ -1,5 +1,5 @@
 [
- {"wait":3000,"js":"({native: typeof window.__mmcNative, nativeHooked: !!window.__mmcNativeHooked, skip: typeof window.__mmcSkip, win: window.__mmcWin, mb: !!window.__mmcMB, dpr: devicePixelRatio, canvasW: (document.getElementById('gameCanvas')||{}).width, innerW: innerWidth})","as":"hooks"},
+ {"wait":3000,"js":"({native: typeof window.__mmcNative, nativeHooked: !!window.__mmcNativeHooked, skip: typeof window.__mmcSkip, glide: window.__mmcGlideOn, mb: !!window.__mmcMB, dpr: devicePixelRatio, canvasW: (document.getElementById('gameCanvas')||{}).width, innerW: innerWidth})","as":"hooks"},
  {"set":[["renderPct",50]]},
  {"wait":800,"js":"({dpr: devicePixelRatio, canvasW: (document.getElementById('gameCanvas')||{}).width, innerW: innerWidth})","as":"render50"},
  {"set":[["renderPct",100]]},
@@ -12,9 +12,9 @@
  {"set":[["hideGrid",true]]},
  {"wait":300,"js":"document.getElementById('showGrid').checked","as":"gridHiddenChecked"},
  {"set":[["skipIdle",true],["smoothNet",true],["motionBlur",true]]},
- {"wait":300,"js":"({skipOn: window.__mmcSkipOn, win: window.__mmcWin, ext: window.__mmcExt})","as":"liveOn"},
+ {"wait":300,"js":"({skipOn: window.__mmcSkipOn, glide: window.__mmcGlideOn})","as":"liveOn"},
  {"set":[["skipIdle",false],["smoothNet",false],["motionBlur",false]]},
- {"wait":300,"js":"({skipOn: window.__mmcSkipOn, win: window.__mmcWin, ext: window.__mmcExt})","as":"liveOff"},
+ {"wait":300,"js":"({skipOn: window.__mmcSkipOn, glide: window.__mmcGlideOn})","as":"liveOff"},
  {"cdpKey":{"code":"ShiftRight","key":"Shift","vk":16,"location":2}},
  {"js":"document.querySelector('#mmc-settings-host').hasAttribute('data-open')","as":"menuOpens"},
  {"shot":"menu-open"},

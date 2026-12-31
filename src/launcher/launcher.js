@@ -262,7 +262,7 @@ function updLine(u) {
     case 'available': return ['ok', 'Version ' + u.latest + ' is available'];
     case 'beta': return ['warn', 'Beta ' + u.latest + ' available'];
     case 'pinned': return ['warn', 'Pinned to v' + u.version + ' · automatic updates paused'];
-    case 'error': return ['warn', 'Couldn\'t check for updates (' + (u.error || 'error') + ')'];
+    case 'error': return ['warn', (u.install ? 'Couldn\'t switch the version (' : 'Couldn\'t check for updates (') + (u.error || 'error') + ')'];
     default: return ['', 'v' + (u.version || info.version)];
   }
 }
@@ -276,7 +276,7 @@ function paintUpdate() {
 }
 $('#updBtn').onclick = () => mmc.installUpdate();
 $('#updCheck').onclick = () => mmc.checkUpdate();
-mmc.onUpdate((u) => { upd = u; paintUpdate(); if (u.state === 'none' || u.state === 'ready') loadVersions(true); });
+mmc.onUpdate((u) => { upd = u; paintUpdate(); if (u.state === 'none' || u.state === 'ready' || (u.state === 'error' && $$('[data-install]').some((b) => b.disabled))) loadVersions(true); });
 paintUpdate();
 
 // ---- versions + news (from the public releases) ----

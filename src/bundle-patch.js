@@ -5,8 +5,7 @@
 // found (the game was updated), changes nothing and the client keeps working
 // normally. Since 1.0.56 every hook is put in whatever the settings are, and
 // each one asks a live switch, so turning a feature on or off never needs a
-// reload or restart (only Direct to Screen, which changes how the game's
-// canvas is made, applies at the next page load).
+// reload or restart.
 //
 //  native  Render Scaling / Zoom live: window.__mmcNative(on) runs the game's
 //          own resolution function again (it re-reads devicePixelRatio).
@@ -174,13 +173,16 @@ function preamble(o, applied) {
     // live switch (Skip Redraws When Idle): off = the game draws every frame as usual
     s += 'window.__mmcSkipOn=' + (o.skipOn ? 'true' : 'false') + ';' +
       "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='cfg'&&d.key==='skipIdle')window.__mmcSkipOn=!!d.value;});";
-    // anything the player does, or the server sends, counts as activity
-    s += 'var act=performance.now(),st=window.__mmcSkipStats={skipped:0,drawn:0};' +
+    // anything the player does, or the server sends, counts as activity.
+    // Server messages are reported every 250 ms, so only 0.6 s without one is a
+    // pause (0.3 s dropped frames in the middle of play). None at all for 3 s =
+    // nobody counts them (Network Monitor off): then nothing is skipped.
+    s += 'var act=performance.now(),net=-1e9,st=window.__mmcSkipStats={skipped:0,drawn:0};' +
       "var bump=function(){act=performance.now();};['keydown','keyup','mousedown','mouseup','mousemove','wheel','touchstart','touchmove'].forEach(function(t){addEventListener(t,bump,{capture:true,passive:true});});" +
-      "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='net'&&d.count>0)bump();});" +
+      "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='net'&&d.count>0){bump();net=act;}});" +
       'window.__mmcSkip=function(ve){if(!window.__mmcSkipOn)return false;var n=performance.now();' +
       // (falling rain or snow is something that changes: lighting.js)
-      "if(ve>=100||n-act<300||window.__mmcMoving||!document.body||!document.body.classList.contains('hud')){st.drawn++;return false;}" +
+      "if(ve>=100||n-act<600||n-net>3000||window.__mmcMoving||!document.body||!document.body.classList.contains('hud')){st.drawn++;return false;}" +
       'st.skipped++;return true;};';
   }
   if (applied.shots) {
@@ -208,7 +210,10 @@ function preamble(o, applied) {
   if (applied.motion) s += require('./motionblur').motionPreamble(o);
   if (applied.smooth) {
     // live switch (Smooth Over Server Pauses): off = the game's own 170 ms / 1.7x
-    s += 'window.__mmcSelfSid=null;var sm=function(on){window.__mmcWin=on?260:170;window.__mmcExt=on?1.5:1.7;};sm(' + (o.smoothOn ? 'true' : 'false') + ');' +
+    // On: the same as the game while updates are on time (every ~0.11 s). When one
+    // is late, the glide slows down gently instead of stopping dead after 0.29 s.
+    // (Until 1.0.74 every update was stretched to 0.26 s: ~90 ms more delay.)
+    s += 'window.__mmcSelfSid=null;window.__mmcGlide=function(d){d/=170;return d<=1?d:2-Math.exp(1-d);};var sm=function(on){window.__mmcGlideOn=on;};sm(' + (o.smoothOn ? 'true' : 'false') + ');' +
       "addEventListener('message',function(e){var d=e.data;if(e.source===window&&d&&d.__mmc==='cfg'&&d.key==='smoothNet')sm(!!d.value);});";
   }
   if (applied.native) {
@@ -239,18 +244,8 @@ function findBox(text, A, fillAt) {
 }
 
 // o: { hp, mode, fx, reloadDots, damageNumbers, skip, smooth, names, chatColor, nameColor, shots, spin (+ the spin settings), motion (+ the motionBlur* settings) } -> { text, patched, applied: {hp, boss, fx, skip, smooth, names, chat, shots, spin} }
-// Direct to Screen (1.0.46, opt-in, restart): the game's WebGL renderer
-// factory asks for its context with
-//   o=e.getContext("webgl",{alpha:!!t.overlay,antialias:!1,...})
-// (t = its options; t.overlay is the see-through text layer). Adding
-// desynchronized:!t.overlay makes Chromium hand the world canvas straight to
-// the screen (low-latency canvas) instead of combining it with the page
-// first. Only the game's own options object is edited: no browser function
-// is wrapped or replaced.
-const DIRECT = /([\w$]+)=([\w$]+)\.getContext\("webgl",\{(?=alpha:!!([\w$]+)\.overlay,)/g;
-
 function patchBundle(text, o) {
-  const applied = { native: false, grid: false, tex: false, direct: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, nameAlpha: false, mapColor: false, shots: false, spin: false, world: false, bars: false, clean: false, light: false, effects: false, motion: false };
+  const applied = { native: false, grid: false, tex: false, hp: false, boss: false, fx: false, skip: false, smooth: false, names: false, chat: false, chatColor: false, nameColor: false, nameAlpha: false, mapColor: false, shots: false, spin: false, world: false, bars: false, clean: false, light: false, effects: false, motion: false };
   if (typeof text !== 'string' || text.indexOf('healthBarWidth') < 0) return { text, patched: false, applied };
   o = o || {};
   // collect edits as [index, deleteLength, insertText], applied from the end
@@ -299,7 +294,7 @@ function patchBundle(text, o) {
     const m = [...text.matchAll(INTERP)];
     if (m.length === 1) {
       const p = m[0][1];
-      edits.push([m[0].index, m[0][0].length, p + '.settle?1:(' + p + '.sid===window.__mmcSelfSid?1.7:window.__mmcExt),' + p + '.dt/(' + p + '.sid===window.__mmcSelfSid?170:window.__mmcWin)']);
+      edits.push([m[0].index, m[0][0].length, p + '.settle?1:1.7+(window.__mmcGlideOn&&' + p + '.sid!==window.__mmcSelfSid?.3:0),window.__mmcGlideOn&&' + p + '.sid!==window.__mmcSelfSid?window.__mmcGlide(' + p + '.dt):' + p + '.dt/170']);
       applied.smooth = true;
     }
   }
@@ -492,14 +487,6 @@ function patchBundle(text, o) {
       edits.push([m[0].index + full.length, 0, ',addEventListener("message",function(e){var d=e.data;e.source===window&&d&&d.__mmc==="cfg"&&d.key==="hideGrid"&&(' + G + '=!d.value,' + box + '.checked=' + G + ')})']);
       applied.grid = true;
     }
-  }
-  if (o.direct) {
-    // all or nothing: exactly one renderer factory
-    const m = [...text.matchAll(DIRECT)];
-    if (m.length === 1) {
-      edits.push([m[0].index + m[0][0].length, 0, 'desynchronized:!' + m[0][3] + '.overlay,']);
-      applied.direct = true;
-    } else applied.directFound = m.length;
   }
   if (o.tex) {
     // Texture Packs (texpatch.js): only asks the client's page script first

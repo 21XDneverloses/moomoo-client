@@ -21,7 +21,7 @@ body{margin:0;background:#b6db66;overflow:hidden;font-family:sans-serif}
 const CFG = {
   hudLayout: {}, hudSnap: true, hpMode: 'none', reloadDots: true, damageNumbers: false,
   weaponXp: true, wxpMode: 'both', wxpColor: '#8bc34a', buildCounts: true, bcFormat: 'max', bcHide: 'blockers,teleporters,spawn',
-  ownRings: true, ownFilter: 'all', ownSelfColor: '#8bc34a', ownTribeColor: '#5a9fd4', ownEnemyColor: '#eb4d3d', ownOpacity: 70,
+  ownRings: true, ownStyle: 'ring', ownFilter: 'all', ownSelfColor: '#8bc34a', ownTribeColor: '#5a9fd4', ownEnemyColor: '#eb4d3d', ownOpacity: 70,
   hitboxes: true, hbSelf: true, hbTribe: true, hbEnemy: true, hbBuild: true, hbRes: true, hbAi: true,
   turretHatBar: true, turretDots: true, turretColor: '#f0932b',
   hurtFlash: true, hurtStyle: 'edges', hurtColor: '#ff0000', hurtStrength: 60, hurtSize: 25, hurtDuration: 2, hurtScale: true, hurtMin: 0, hurtLow: false, hurtLowPct: 30,

@@ -203,7 +203,6 @@ const DEFAULTS = {
   altCap: 60,         // what F8 switches to
   bgCap: 60,          // cap while another app is focused (the game window is in the background); 0 = keep the normal cap
   hiddenCap: 30,      // cap while the game window is minimized or hidden; 0 = keep the normal cap
-  directToScreen: false, // OPT-IN (restart): the game's world canvas goes straight to the screen (desynchronized WebGL, bundle-patch.js)
   cpuSaver: true,     // the frame loop rests between game frames instead of spinning (preload.js nap)
   renderPct: 100,     // render scaling, % of the screen's full resolution
   hideGrid: true,
@@ -600,7 +599,6 @@ async function loadBlocker() {
 // normal browser. (1.0.14 used protocol.handle('https'), which re-sent EVERY
 // https request from the app process; that broke Cloudflare's check.)
 const patchedBundles = new Map();
-let directState = 'off';   // Direct to Screen: off / applied / not-found(n), logged at match-start
 const bundlePatchWanted = () => {
   if (config.plainMode) return false;
   // Always: the Texture Packs hooks must already be in the game's script so that
@@ -613,9 +611,8 @@ const GAME_SCRIPT_PATTERNS = [
   { urlPattern: 'https://sandbox.moomoo.io/assets/index-*.js*', resourceType: 'Script', requestStage: 'Response' },
 ];
 // Everything the patch needs from today's settings. The edits themselves are
-// the same for every setting (each hook asks a live switch), except Direct to
-// Screen (the game's WebGL context is made once), so the edited script is kept
-// per game file and Direct to Screen; the preamble (the starting values of the
+// the same for every setting (each hook asks a live switch), so the edited
+// script is kept per game file; the preamble (the starting values of the
 // live switches) is built fresh each time, so a reload never brings back
 // yesterday's values.
 function patchOpts() {
@@ -626,12 +623,12 @@ function patchOpts() {
     names: canvasFx, chatColor: canvasFx, nameColor: canvasFx, nameAlpha: canvasFx, mapColor: canvasFx, shots: canvasFx, keepShots: config.keepShots,
     world: canvasFx, bars: canvasFx, clean: true, light: canvasFx, effects: canvasFx, spin: canvasFx, structAnim: config.structAnim, spinMills: config.spinMills, spinMillsSpeed: config.spinMillsSpeed, spinSpikes: config.spinSpikes, spinSpikesSpeed: config.spinSpikesSpeed,
     spinTurrets: config.spinTurrets, spinTurretsSpeed: config.spinTurretsSpeed, spinOther: config.spinOther, spinOtherSpeed: config.spinOtherSpeed,
-    native: true, grid: true, tex: true, direct: !!config.directToScreen, motion: true, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) };
+    native: true, grid: true, tex: true, motion: true, ...Object.fromEntries(MOTION_KEYS.map((k) => [k, config[k]])) };
 }
 let lastApplied = null;   // what the last patched game script got (the menu asks: live or reload?)
 function patchGameScript(url, text) {
   const o = patchOpts();
-  const id = url + '|' + (o.direct ? 'd' : '');
+  const id = url;
   let hit = patchedBundles.get(id);
   if (!hit) {
     const { patchBundle } = require('./bundle-patch');
@@ -640,8 +637,6 @@ function patchGameScript(url, text) {
     logLine(`hp-in-canvas ${new URL(url).pathname} ${hit.patched ? 'patched ' + JSON.stringify(hit.applied) : 'not patched (code not found or not the game script)'}`);
   }
   lastApplied = hit.patched ? hit.applied : {};
-  directState = !config.directToScreen ? 'off' : hit.applied.direct ? 'applied' : 'not-found(' + (hit.applied.directFound ?? 'no-patch') + ')';
-  if (config.directToScreen && !hit.applied.direct) logLine(`direct-to-screen not applied: the game's WebGL setup was found ${hit.applied.directFound ?? 0} times (needs exactly 1)`);
   if (!hit.patched) return hit;
   return { ...hit, text: require('./bundle-patch').preamble(o, hit.applied) + hit.body };
 }
@@ -1289,7 +1284,6 @@ const PANEL_KEYS = {
   bgCap: { type: 'number', min: 0, max: 2000 },
   hiddenCap: { type: 'number', min: 0, max: 2000 },
   cpuSaver: { type: 'boolean' },
-  directToScreen: { type: 'boolean' },
   renderPct: { type: 'number', min: 25, max: 100 },
   hideGrid: { type: 'boolean' },
   lightUI: { type: 'boolean' },
@@ -1707,11 +1701,10 @@ const NOT_IN_PROFILE = new Set(['autoUpdate', 'betaChannel', 'showLauncher', 'pi
   'killclipper', 'kcMode', 'kcClips', 'kcKey', 'kcLength', 'kcAfter', 'kcRes', 'kcFps', 'kcMbps', 'kcCodec', 'kcDiskGB', 'kcToast', 'kcMods', 'replayOn', 'replayMarkKey', 'replayDiskMB', 'replayAuto', 'replayAutoWho', 'replayAutoHide',
   'reelOn']);
 const PROFILE_KEYS = () => Object.keys(PANEL_KEYS).filter((k) => !NOT_IN_PROFILE.has(k));
-// Everything else applies live. FPS Unlock is an engine switch (app restart);
-// Direct to Screen is how the game's canvas is made (page reload). Render
+// Everything else applies live. FPS Unlock is an engine switch (app restart). Render
 // Scaling and the grid are live once the game script has the hooks for them.
 const RESTART_KEYS = ['fpsUnlock'];
-const RELOAD_KEYS = ['visualsOn', 'directToScreen'];
+const RELOAD_KEYS = ['visualsOn'];
 const reloadKeys = () => [...RELOAD_KEYS, ...(lastApplied && lastApplied.native ? [] : ['renderPct']), ...(lastApplied && lastApplied.grid ? [] : ['hideGrid'])];
 const PRESETS = {
   Default: { label: 'Client Defaults', desc: 'Every setting back to how the client starts.', values: () => Object.fromEntries(PROFILE_KEYS().map((k) => [k, DEFAULTS[k]])) },
@@ -1863,7 +1856,7 @@ ipcMain.on('mmc:in-match', (_e, value) => {
     inMatch = next;
     pushCap();
     if (next) logLine('settings ' + changedSettings());
-    if (next) logLine(`match-start ${groupsLine()} fpsCap=${config.fpsCap} lobbyCap=${config.lobbyCap} altCap=${config.altCap}${usingAltCap ? ' (F8 cap in use)' : ''} refreshHz=${refreshHz()} directToScreen=${config.directToScreen ? directState : 'off'}`);
+    if (next) logLine(`match-start ${groupsLine()} fpsCap=${config.fpsCap} lobbyCap=${config.lobbyCap} altCap=${config.altCap}${usingAltCap ? ' (F8 cap in use)' : ''} refreshHz=${refreshHz()}`);
   }
 });
 ipcMain.on('mmc:fps', (_e, fps) => {

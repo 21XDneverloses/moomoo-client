@@ -71,11 +71,11 @@ ok('Skip Redraws When Idle switches live', () => {
 });
 ok('Smooth Over Server Pauses switches live (off = the game\'s own 170 ms / 1.7)', () => {
   const { w, send } = runPreamble({ smoothOn: false }, { smooth: true });
-  assert.deepStrictEqual([w.__mmcWin, w.__mmcExt], [170, 1.7]);
+  assert.strictEqual(w.__mmcGlideOn, false);
   send('smoothNet', true);
-  assert.deepStrictEqual([w.__mmcWin, w.__mmcExt], [260, 1.5]);
+  assert.strictEqual(w.__mmcGlideOn, true);
   send('smoothNet', false);
-  assert.deepStrictEqual([w.__mmcWin, w.__mmcExt], [170, 1.7]);
+  assert.strictEqual(w.__mmcGlideOn, false);
 });
 ok('the preamble is built from today\'s settings, the body is kept', () => {
   const r = patchBundle(SRC, { native: true, grid: true });
