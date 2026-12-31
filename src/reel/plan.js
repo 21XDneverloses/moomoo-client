@@ -61,7 +61,7 @@
   function during(reel, line) { if (!reel.fx.backAuto || !reel.fx.layer || !line || !line.look) return reel; const b = cleanBack(reel.back), r = backed({ ...reel, fx: { ...reel.fx }, back: b }, line.look); r.back = cleanBack({ ...r.back, size: r.back.size * b.size }); if (line.word && reel.lyric === 'karaoke') r.lyric = 'word'; return r; }
   // Where the words are, each line and each word somewhere else: never where the last one was, not on you in
   // the middle, not where the enemy is on a kill, not on the kill text. busy(from, to) -> [[x, y, how near is too near]]
-  const SPOTS = { wide: [[0.27, 0.2], [0.5, 0.18], [0.72, 0.26], [0.24, 0.46], [0.77, 0.5], [0.25, 0.74], [0.5, 0.8], [0.75, 0.76]], tall: [[0.5, 0.2], [0.42, 0.3], [0.58, 0.36], [0.42, 0.62], [0.58, 0.68], [0.5, 0.78]] };
+  const SPOTS = { wide: [[0.31, 0.2], [0.5, 0.18], [0.72, 0.26], [0.28, 0.46], [0.77, 0.5], [0.29, 0.74], [0.5, 0.8], [0.75, 0.76]], tall: [[0.5, 0.2], [0.42, 0.3], [0.58, 0.36], [0.42, 0.62], [0.58, 0.68], [0.5, 0.78]] };
   function roam(lines, seed, shape, busy) {
     const rnd = random(seed ^ 0x3c6ef), all = SPOTS[shape === 'wide' ? 'wide' : 'tall']; let last = [];
     for (const l of lines) l.spots = l.at.map((t, i) => {
