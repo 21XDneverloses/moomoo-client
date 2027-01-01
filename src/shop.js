@@ -251,19 +251,22 @@ module.exports = function shopModules(initial) {
   let sizeObs = null;
   const watched = new WeakSet();
   const sizes = new WeakMap();
+  const heightOf = (it) => it.offsetHeight;
   function observeSizes() {
     if (typeof ResizeObserver !== 'function' || !holder) return;
     if (!sizeObs) {
       sizeObs = new ResizeObserver((entries) => {
         let changed = false;
         for (const en of entries) {
-          const h = Math.round(en.contentRect.height * 4), was = sizes.get(en.target);
+          const h = heightOf(en.target), was = sizes.get(en.target);
           if (was !== h) { sizes.set(en.target, h); if (was != null) changed = true; }
         }
         if (changed) refit();
       });
     }
-    for (const it of holder.querySelectorAll('.storeItem')) if (!watched.has(it)) { watched.add(it); sizeObs.observe(it); }
+    // The height it was fitted with, so a picture that loads before the
+    // observer first looks counts as a change too.
+    for (const it of holder.querySelectorAll('.storeItem')) if (!watched.has(it)) { watched.add(it); sizes.set(it, heightOf(it)); sizeObs.observe(it); }
   }
   // Hats only partly inside the list are hidden (mm-cut): with the list fitted
   // that only happens between row stops (while the scroll bar is dragged).
@@ -329,15 +332,16 @@ module.exports = function shopModules(initial) {
   function attach(h) {
     if (holder === h) return;
     if (observer) observer.disconnect();
-    if (holder) { unfit(); holder.removeEventListener('scroll', onScroll); holder.removeEventListener('scrollend', onScrollEnd); holder.removeEventListener('load', refit, true); }
+    if (holder) { unfit(); holder.removeEventListener('scroll', onScroll); holder.removeEventListener('scrollend', onScrollEnd); }
     lastSig = ''; lastTop = 0; page = 0;
     holder = h;
     holder.addEventListener('scroll', onScroll, { passive: true });
     holder.addEventListener('scrollend', onScrollEnd, { passive: true });
     observer = new MutationObserver(refit);
     observer.observe(holder, { childList: true, characterData: true, subtree: true });
-    // a hat picture finishing loading changes its row's height
-    holder.addEventListener('load', refit, true);
+    // (A picture that loads and changes its row's height is seen by observeSizes.
+    // Until 1.0.77 every picture's load refitted the whole list: about 50 refits
+    // of 5-8 ms each time the shop opened, a 100-280 ms freeze on the owner's PC.)
     // the shop opening / closing (the game shows #storeMenu with display:block)
     if (menuObserver) menuObserver.disconnect();
     const menu = document.getElementById('storeMenu');
