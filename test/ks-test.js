@@ -29,6 +29,11 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   // Cmd held: Meta keyup releases letters
   ev('keyup', { code: 'MetaLeft', key: 'Meta' }); await sleep(20); tick();
   ok(lit().length === 0, 'Meta keyup releases stuck letters: ' + lit());
+  // keyboard software that sends Right Shift without a code
+  ev('keydown', { code: '', key: 'Shift', shiftKey: true, location: 2 }); await sleep(20); tick();
+  ok(lit().includes('SHIFT'), 'Right Shift without a key code lights Shift: ' + lit());
+  ev('keyup', { code: '', key: 'Shift', shiftKey: false, location: 2 }); await sleep(20); tick();
+  ok(!lit().length, 'and goes out: ' + lit());
   // mouse button stuck, browser says not held
   w.dispatchEvent(new w.MouseEvent('mousedown', { button: 0, bubbles: true })); INPUT.buttons = 1; await sleep(20); tick();
   ok(lit().includes('LB'), 'LB lit');

@@ -2141,8 +2141,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       if (e.repeat) return;
       const b = binding;
       binding = null;
-      if (b.onClear && (e.code === 'Backspace' || e.code === 'Delete')) b.onClear();
-      else if (e.code !== 'Escape' && /^[A-Za-z0-9]{1,24}$/.test(e.code)) { if (b.onKey) b.onKey(e.code); else if (!menuKeyRefused(b, e.code)) setMenuKey(e.code); }
+      // a Shift without a key code (see isMenuKey): the side it reports, Right if none
+      const code = e.code || (e.key === 'Shift' ? (e.location === 1 ? 'ShiftLeft' : 'ShiftRight') : '');
+      if (b.onClear && (code === 'Backspace' || code === 'Delete')) b.onClear();
+      else if (code !== 'Escape' && /^[A-Za-z0-9]{1,24}$/.test(code)) { if (b.onKey) b.onKey(code); else if (!menuKeyRefused(b, code)) setMenuKey(code); }
       else b.paint();
       if (b.classList.contains('kb')) for (const c of bindChips) c.paint();
       return;

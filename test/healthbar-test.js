@@ -98,6 +98,14 @@ send('hbarSide', 'left');
 f = frame([me], me);
 ok(near(f.rects[1][0], 500 - 57.5 - 8), 'upright left: on the left');
 
+// F1 (hide visuals): the game's own bar and nothing of the client's on it
+send('hbarColors', true);
+window[Symbol.for('mmc.visualsShown')] = false; f = frame([me], me);
+ok(f.texts.length === 0 && near(f.rects[0][2], 109) && f.rects[0][3] === 17, 'F1: no HP label, the game\'s own bar');
+const A1 = { fillRoundRect() {}, fillStyle: 'game' }; window.__mmcBarRR(A1, me, null, 1, 0, 0, 10, 8, 7); ok(A1.fillStyle === 'game', 'F1: the game\'s own bar colour');
+window[Symbol.for('mmc.visualsShown')] = true; f = frame([me], me); ok(f.texts.length === 1, 'F1 again: the label is back');
+send('hbarColors', false);
+
 send('hbarVertical', false); send('hbarWho', 'self');
 f = frame([me, cow], me);
 ok(near(f.rects[0][2], 209) && near(f.rects[2][2], 109) && f.rects[2][3] === 17, 'Only Mine: yours changes, the cow keeps the game\'s bar');

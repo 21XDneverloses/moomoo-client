@@ -84,6 +84,14 @@ R.log.length = 0; window.__mmcFloating[0].at = performance.now() - 480; window._
 const tx = R.log.find((e) => e[0] === 'text'); ok(tx && tx[2] < 0.3 && R.globalAlpha === 1, 'in-canvas: Fade Out draws faded (' + (tx && tx[2].toFixed(2)) + ') then restores');
 const R2 = { globalAlpha: 1, log: [], text(...a) { this.log.push(a); } };   // a renderer without rotate: no crash, still drawn
 window.__mmcFloating[0].at = performance.now() - 50; window.__mmcFloatDraw(R2, 0, 0); ok(R2.log.length === 1, 'in-canvas: a renderer without rotate still draws');
+// F1 (hide visuals) hides what is drawn inside the game's frame too
+window[Symbol.for('mmc.visualsShown')] = false; R2.log.length = 0; window.__mmcFloatDraw(R2, 0, 0);
+const hid = []; window.__mmcSelf = { sid: 1, alive: true, weapons: [0, 9], reloads: {}, reloadAt: 0, weaponIndex: 0, buildIndex: -1 }; window.__mmcRel = true;
+send('reloadDots', true); send('reloadStyle', 'bars'); const HA = { globalAlpha: 1, fillRoundRect: () => hid.push(1) };
+window.__mmcDotsDraw(HA, () => hid.push(1), { sid: 1, isPlayer: true }, 0, 0);
+ok(!R2.log.length && !hid.length, 'F1: no damage numbers, no reload bars and no classic dots in their place');
+window[Symbol.for('mmc.visualsShown')] = true; send('reloadStyle', 'dots'); window.__mmcRel = true;
+window.__mmcDotsDraw(HA, () => hid.push(1), { sid: 1, isPlayer: true }, 0, 0); ok(hid.length === 2, 'F1 again: the dots are back');
 send('dmgEffect', 'float'); send('dmgFade', false); send('dmgPrefix', 'none');
 
 // ---- Reload Bars (hudmods.js __mmcReloadDraw) ----

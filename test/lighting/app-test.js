@@ -60,7 +60,7 @@ async function main() {
   await set({ lightTime: 'cycle', lightCycle: 2 }); ok(await js(L + '.busy'), 'Day And Night runs');
 
   // ---- glow ----
-  await set({ lightTime: 'night', glowOn: true }); const spots = '[[0.545,0.5],[0.7219,0.389],[0.352,0.6574],[0.1614,0.202]]';
+  await set({ lightTime: 'night', glowOn: true }, 2200); const spots = '[[0.545,0.5],[0.7219,0.389],[0.352,0.6574],[0.1614,0.202]]';
   const lit = await js(`pick(${spots})`); await shot('05-night-glow');
   await set({ glowOn: false }); const unlit = await js(`pick(${spots})`);
   ok([0, 1, 2].every((i) => lum(lit[i]) > lum(unlit[i]) + 12), 'glow lights the ground at you, a tribe mate and an enemy');

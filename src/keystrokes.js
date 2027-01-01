@@ -40,6 +40,16 @@ module.exports = function keystrokesPage(initial) {
   for (const [c, l] of [...MODS, ...MOUSE]) LABELS[c] = l;
   const normalize = (code) => /^(Shift|Alt)(Left|Right)$/.test(code) ? code.replace(/(Left|Right)$/, '') : code;
 
+  // Some keyboard software on Windows sends keys with no code (Right Shift
+  // often): read which key it was from the rest of the event.
+  const codeOf = (e) => {
+    if (e.code) return normalize(e.code);
+    if (e.key === 'Shift' || e.key === 'Alt' || e.key === 'Tab') return e.key;
+    if (e.key === ' ') return 'Space';
+    const n = e.keyCode;
+    return n >= 65 && n <= 90 ? 'Key' + String.fromCharCode(n) : n >= 48 && n <= 57 ? 'Digit' + (n - 48) : '';
+  };
+
   // ---- styles -------------------------------------------------------------
   const css = `
   #mmks{position:fixed;left:8px;top:90px;z-index:101;pointer-events:none;user-select:none;
@@ -151,7 +161,7 @@ module.exports = function keystrokesPage(initial) {
 
   // ---- input (passive listeners only) -----------------------------------
   function press(code, now) {
-    if (held.has(code)) return;
+    if (!code || held.has(code)) return;
     held.add(code);
     const k = keyEls.get(code); if (k) k.classList.add('on');
     const label = LABELS[code];
@@ -179,10 +189,10 @@ module.exports = function keystrokesPage(initial) {
     if ((e.code === 'F2' || (e.code === 'KeyK' && e.shiftKey && (e.metaKey || e.ctrlKey))) && !e.repeat && !typing(e.target)) { setSelf(!selfEnabled); return; }
     syncMods(e);
     if (e.repeat || typing(e.target) || editing()) return;
-    press(normalize(e.code), performance.now());
+    press(codeOf(e), performance.now());
   }, opts);
   addEventListener('keyup', (e) => {
-    release(normalize(e.code));
+    release(codeOf(e));
     syncMods(e);
     if (e.key === 'Meta' || e.code === 'MetaLeft' || e.code === 'MetaRight') { for (const c of [...held]) if (c[0] !== 'M' || c.length > 2) release(c); }
   }, opts);

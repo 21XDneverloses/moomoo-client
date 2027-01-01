@@ -956,7 +956,7 @@ module.exports = function hudModsPage(initial) {
   // colours for you / tribe / enemies / animals, and a Low Health colour
   function barColor(A, p) {
     try {
-      if (!cfg.hbarOn || !cfg.hbarColors || !p) return;
+      if (!cfg.hbarOn || !cfg.hbarColors || !p || !visualsShown()) return;
       const G = gd(), me = G && G.self;
       const f = p.maxHealth > 0 ? p.health / p.maxHealth : 1;
       let c;
