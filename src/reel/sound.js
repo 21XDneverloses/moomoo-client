@@ -8,7 +8,10 @@
   const RATE = 48000, FADE = 1.4;
   // buffer: the song (or null)  L: ReelPlan.layout()  -> an AudioBuffer as long as the reel
   function render(buffer, L, reel) {
-    const secs = L.total / 1000, ctx = new OfflineAudioContext(2, Math.max(1, Math.round(secs * RATE)), RATE), g = ctx.createGain(), duck = ctx.createGain(), step = ctx.createGain(); g.connect(ctx.destination); duck.connect(step); step.connect(g);
+    const secs = L.total / 1000, ctx = new OfflineAudioContext(2, Math.max(1, Math.round(secs * RATE)), RATE), g = ctx.createGain(), duck = ctx.createGain(), step = ctx.createGain(); g.connect(ctx.destination); const mix = ReelPlan.cleanPro(reel || {}).mix || {}, marks = (reel && reel.marks) || [], own = ctx.createGain(); let tail = step; duck.connect(step);
+    if (mix.bass) { const b = ctx.createBiquadFilter(); b.type = 'lowshelf'; b.frequency.value = 130; b.gain.value = mix.bass; tail.connect(b); tail = b; }
+    { const l = marks.filter((m) => m.kind === 'muffle' && m.a < L.total); if (l.length) { const b = ctx.createBiquadFilter(); b.type = 'lowpass'; b.Q.value = 0.8; b.frequency.setValueAtTime(20000, 0); for (const m of l) { const a = m.a / 1000, z = Math.min(secs, m.b / 1000), e = Math.min(0.12, (z - a) / 3); b.frequency.setValueAtTime(20000, a); b.frequency.exponentialRampToValueAtTime(420, a + e); b.frequency.setValueAtTime(420, z - e); b.frequency.exponentialRampToValueAtTime(20000, z); } tail.connect(b); tail = b; } }
+    { const v = mix.song === undefined ? 1 : mix.song; own.gain.setValueAtTime(v, 0); for (const m of marks.filter((q) => q.kind === 'song' && q.a < L.total)) { const a = m.a / 1000, z = Math.min(secs, m.b / 1000), e = Math.min(0.06, (z - a) / 3); own.gain.setValueAtTime(v, a); own.gain.linearRampToValueAtTime(m.v, a + e); own.gain.setValueAtTime(m.v, Math.max(a + e, z - e)); own.gain.linearRampToValueAtTime(v, z); } tail.connect(own); own.connect(g); }
     const loop = L.loop / 1000, from = L.from / 1000;
     if (buffer) for (let t = 0; t < secs - 0.001; t += loop) {
       const s = ctx.createBufferSource(), e = ctx.createGain(), len = Math.min(loop, secs - t); s.buffer = buffer; s.connect(e); e.connect(duck);
@@ -21,12 +24,12 @@
     if (all.length && much) {
       const fx = ctx.createGain(), air = noise(ctx); fx.gain.value = much; fx.connect(g); let was = -1;
       for (const h of all) {
-        const t = h.t / 1000; SOUND[h.kind](ctx, fx, air, t, h);
+        const t = h.t / 1000; if (marks.some((m) => m.kind === 'sfx' && h.t >= m.a && h.t < m.b)) continue; SOUND[h.kind](ctx, fx, air, t, h);
         // the song steps back for a moment, so a kill feels heavy
-        if (h.kind === 'kill' && t > was) { const low = 1 - Math.min(0.6, h.v * 0.75 * Math.min(1, much)); step.gain.setValueAtTime(1, Math.max(0, t - 0.004)); step.gain.linearRampToValueAtTime(low, t + 0.004); step.gain.setTargetAtTime(1, t + 0.05, 0.07); was = t + 0.35; step.gain.setValueAtTime(1, was); }
+        if (h.kind === 'kill' && t > was) { const low = 1 - Math.min(0.85, h.v * 0.75 * Math.min(1, much) * (mix.duck === undefined ? 1 : mix.duck)); step.gain.setValueAtTime(1, Math.max(0, t - 0.004)); step.gain.linearRampToValueAtTime(low, t + 0.004); step.gain.setTargetAtTime(1, t + 0.05, 0.07); was = t + 0.35; step.gain.setValueAtTime(1, was); }
       }
     }
-    const f = Math.min(FADE, secs / 3); g.gain.setValueAtTime(1, secs - f); g.gain.linearRampToValueAtTime(0, secs);
+    if (mix.in) { const a = Math.min(mix.in / 1000, secs / 2); g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(1, a); } const f = Math.max(0.01, Math.min(mix.out === undefined ? FADE : mix.out / 1000, secs / (mix.in ? 2 : mix.out === undefined ? 3 : 1))); g.gain.setValueAtTime(1, secs - f); g.gain.linearRampToValueAtTime(0, secs);
     return ctx.startRendering();
   }
   // What is heard besides the song, in order: [{ t, kind: kill | hit | swing | air | rise, v (how loud), to (rise: until when), ms, side (-1..1) }]

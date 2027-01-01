@@ -29,7 +29,7 @@
   // Another style: its own colours and places, but your words and your moment
   const styled = (t, name) => { const { kill, off, idea, focus } = clean(t); return clean({ style: name, kill, off, idea, focus, ...(t && typeof t.text === 'string' ? { text: t.text } : {}), ...(t && typeof t.sub === 'string' ? { sub: t.sub } : {}) }); };
 
-  const killsOf = (L) => { const l = []; for (const x of L.shots) if (!x.shot.role && !x.shot.none) for (const q of x.kills) l.push({ x, q, n: l.length + 1 }); return l; };
+  const killsOf = (L) => { const l = []; for (const x of L.shots) if (!x.shot.role && !x.shot.none && !x.shot.again) for (const q of x.kills) l.push({ x, q, n: l.length + 1 }); return l; };
   // How good a kill is for a picture: a strong one, the enemy near but not on top of you, a clean copy without the mods
   // mess: Map of clip|kill -> how much writing (a shop list, a chat) lies over the fight, 0 to 1; need: the style shows where the enemy is
   const keyOf = (y) => y.x.shot.clip + '|' + Math.round(y.x.shot.kills[y.q.k]);

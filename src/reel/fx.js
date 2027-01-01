@@ -4,7 +4,7 @@
 // what is written (text.js), in front of everything or behind the players.
 /* global ReelText */
 (function (root) {
-  const KIND = { cut: 0, whip: 1, zoom: 2, spin: 3, glitch: 4, slices: 5, ink: 6, ripple: 7, blade: 8, flash: 9 };
+  const KIND = { cut: 0, whip: 1, zoom: 2, spin: 3, glitch: 4, slices: 5, ink: 6, ripple: 7, blade: 8, flash: 9, crossfade: 10, dip: 11, slide: 12 };
   // Three small programs instead of one big one: Windows (Direct3D) needs many seconds to prepare a program with loops in loops.
   //   CLIP: a clip as its camera shows it   MIX: a transition between two of those   POST: everything over it
   const VERT = '#version 300 es\nuniform bool up;out vec2 v;void main(){vec2 p=vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.;v=p*.5+.5;if(!up)v.y=1.-v.y;gl_Position=vec4(p,0,1);}';
@@ -14,7 +14,7 @@
   const PLACE = `uniform float inset;uniform vec2 res;
 vec2 in4(vec4 r,vec2 q){return r.xy+(q-.5)*r.zw;}
 vec3 place(vec2 s,vec4 r,vec2 uv,out vec2 cover,out vec2 box){
-  float f=(s.x*r.z)/(s.y*r.w)/(res.x/res.y); bool wide=f>1.; float k=wide?1./f:f; cover=wide?vec2(k,1.):vec2(1.,k); box=(k>.8?vec2(1):wide?vec2(1.,k):vec2(k,1.))*(1.-inset);
+  float f=(s.x*abs(r.z))/(s.y*r.w)/(res.x/res.y); bool wide=f>1.; float k=wide?1./f:f; cover=wide?vec2(k,1.):vec2(1.,k); box=(k>.8?vec2(1):wide?vec2(1.,k):vec2(k,1.))*(1.-inset);
   vec2 q=(uv-.5)/box+.5; bool on=q.x>=0.&&q.x<=1.&&q.y>=0.&&q.y<=1.; return vec3(in4(r,k>.8?(q-.5)*cover+.5:q),on?1.:0.);
 }
 `;
@@ -42,6 +42,9 @@ vec3 scene(vec2 q){
   if(kind==6){ float n=fbm(q*vec2(res.x/res.y,1.)*4.),k=e*1.3-.15,d=k-n; vec3 x=mix(a(q),b(q),smoothstep(-.02,.02,d)); return x+vec3(1.,.93,.8)*exp(-abs(d)*38.)*.8*speed; }
   if(kind==7){ vec2 d=(q-.5)*vec2(res.x/res.y,1.); float l=length(d)+1e-4; vec2 w=q+d/l*sin(l*34.-p*22.)*.035*speed; return mix(a(w),b(w),smoothstep(-.12,.12,e*1.2-.1-l)); }
   if(kind==8){ vec2 n=normalize(dir+vec2(dir.y,dir.x)*.6); float l=dot((q-.5)*vec2(res.x/res.y,1.),n),k=(e*2.-1.)*1.3; vec2 g=n*.05*speed; return (l<k?b(q-g):a(q+g))+vec3(1)*exp(-abs(l-k)*60.)*.9*speed; }
+  if(kind==10)return mix(a(q),b(q),e);
+  if(kind==11)return p<.5?a(q)*(1.-smoothstep(0.,.42,p)):b(q)*smoothstep(.58,1.,p);
+  if(kind==12){vec2 w=q+dir*e;return all(greaterThanEqual(w,vec2(0)))&&all(lessThanEqual(w,vec2(1)))?a(w):b(w-dir);}
   return mix(a(q),b(q),smoothstep(.35,.65,p))+speed*speed*.8;
 }
 void main(){o=vec4(scene(v),1);}`;
@@ -72,7 +75,7 @@ vec3 graded(vec3 c){
   return clamp(c,0.,1.);
 }
 void main(){
-  vec2 q=rot(v,turn)+shake,m=(blur.xy/max(r.zw,.05)+(v-.5)*blur.z)*1.4; vec3 g=a(q),c=g;
+  vec2 q=rot(v,turn)+shake,m=(blur.xy/max(abs(r.zw),.05)+(v-.5)*blur.z)*1.4; vec3 g=a(q),c=g;
   if(length(m)>.0012){c=vec3(0);float j=h2(v*res)-.5;for(int i=0;i<8;i++)c+=a(q+m*((float(i)+j)/8.-.5));c/=8.;}
   if(split>.0004){vec2 d=(v-.5)*split*2.+vec2(split,0);c.r=a(q+d).r;c.b=a(q-d).b;}
   if(behind||dark>0.){vec2 cover,box;vec3 w=place(s,r,q,cover,box);bool on=w.z>.5||min(box.x,box.y)>.99;
@@ -86,6 +89,29 @@ void main(){
   if(front){vec4 t=textureLod(U,v,0.);c=c*(1.-t.a)+t.rgb;}
   o=vec4(c*fade,1);
 }`;
+  // What an editor sets by hand (plan.js GRADE), over the finished picture. Only prepared and only drawn when something is set.
+  const GRADE = HEAD + `uniform sampler2D T;uniform vec2 res;uniform float time,bright,contrast,sat,temp,tint,grain,vig,blur,sharp,pixel,vhs,sepia,invert;
+float h2(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7))+time)*43758.5453);}
+vec3 at(vec2 q){return textureLod(T,clamp(q,.001,.999),0.).rgb;}
+void main(){
+  vec2 q=v,px=vec2(res.y/res.x,1.);
+  if(pixel>0.){float n=mix(160.,22.,pixel);q=(floor(q*n/px)+.5)/n*px;}
+  if(vhs>0.){float y=floor(v.y*240.);q.x+=vhs*((h2(vec2(y,1.))-.5)*.004+step(.985,h2(vec2(floor(v.y*14.),2.)))*.03*(h2(vec2(y,3.))-.5)+.0015*sin(v.y*40.+time*3.));}
+  vec3 c=at(q);
+  if(vhs>0.){vec2 d=vec2(.0045*vhs,0);c=vec3(at(q+d).r,c.g,at(q-d).b);}
+  if(blur>0.){c=vec3(0);for(int i=0;i<20;i++){float a=float(i)*2.4,d=.028*blur*sqrt((float(i)+.5)/20.);c+=at(q+vec2(cos(a),sin(a))*d*px);}c/=20.;}
+  if(sharp>0.){vec2 e=1./res;c+=(c*4.-at(q+vec2(e.x,0))-at(q-vec2(e.x,0))-at(q+vec2(0,e.y))-at(q-vec2(0,e.y)))*.55*sharp;}
+  c=max(c,0.)*exp2(bright*1.6);c=(c-.5)*(1.+contrast)+.5;
+  float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,1.+sat);
+  c*=vec3(1.+.2*temp+.08*tint,1.-.14*tint,1.-.22*temp+.08*tint);
+  if(sepia>0.)c=mix(c,l*vec3(1.16,.96,.7),sepia);
+  if(invert>0.)c=mix(c,1.-clamp(c,0.,1.),invert);
+  if(vhs>0.)c=mix(c,c*(.9+.1*sin(v.y*res.y*1.2))+vec3(.02,0.,.03),vhs)+(h2(v*res)-.5)*.1*vhs;
+  if(grain>0.)c+=(h2(floor(v*res/1.5))-.5)*.28*grain;
+  if(vig>0.)c*=1.-vig*smoothstep(.28,.8,length((v-.5)*vec2(1.,.9)));
+  o=vec4(clamp(c,0.,1.),1);
+}`;
+  const COPY = HEAD + 'uniform sampler2D T;void main(){o=vec4(textureLod(T,vec2(v.x,v.y),4.).rgb,1);}';
   const LOOK = { none: 0, punchy: 1, film: 2, warm: 3, cold: 4, neon: 5, grey: 6 };
   // how different two colours are, as the program below tells bare ground (like())
   const far = (a, b) => { const l = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 + 0.02, x = l(a), y = l(b); return Math.hypot(...a.map((v, i) => v / x - b[i] / y)) * 0.42 + Math.abs(Math.log(x / y)) * 0.3; };
@@ -101,8 +127,8 @@ void main(){
       this.done = (x, block) => { if (x.ok) return true; if (!block && soon && !gl.getProgramParameter(x.p, soon.COMPLETION_STATUS_KHR)) return false; if (!gl.getProgramParameter(x.p, gl.LINK_STATUS)) throw new Error('WebGL: ' + (gl.getShaderInfoLog(x.f) || gl.getProgramInfoLog(x.p))); x.u = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (t[k] = gl.getUniformLocation(x.p, k))) }); return x.ok = true; };
       this.clip = this.start(CLIP); this.post = this.start(POST); this.mixes = null;
       const tex = (mips, wrap) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255])); return t; };
-      this.tex = [0, 1, 2, 3, 4, 5].map((i) => tex(i < 3, gl.CLAMP_TO_EDGE)); this.steps = [0, 1, 2].map(() => ({ t: tex(true, gl.MIRRORED_REPEAT), f: gl.createFramebuffer(), w: 0, h: 0 }));      // clip A, clip B, the transition
-      this.size = [[16, 9], [16, 9], [16, 9]]; this.ground = [null, null]; this.seen = [0, 0]; this.at = []; this.keys = ['', '']; this.pens = [null, null];
+      this.tex = [0, 1, 2, 3, 4, 5].map((i) => tex(i < 3, gl.CLAMP_TO_EDGE)); this.steps = [0, 1, 2, 3].map(() => ({ t: tex(true, gl.MIRRORED_REPEAT), f: gl.createFramebuffer(), w: 0, h: 0 }));      // clip A, clip B, the transition
+      this.size = [[16, 9], [16, 9], [16, 9]]; this.ground = [null, null]; this.seen = [0, 0]; this.asked = [null, null]; this.turns = [0, 0, 0]; this.at = []; this.keys = ['', '']; this.pens = [null, null];
       this.small = new OffscreenCanvas(48, 54).getContext('2d', { willReadFrequently: true });
     }
     // The page stays alive meanwhile. -> when pictures can be drawn
@@ -111,10 +137,22 @@ void main(){
     trans(kind) { const x = this.mixes && this.mixes[kind]; return x && this.done(x, this.waits) ? x : null; }
     prepare() { if (!this.mixes) this.mixes = Object.fromEntries(Object.values(KIND).filter((k) => k).map((k) => [k, this.start(MIX(k))])); }
     // the picture of the first (0) or second (1) clip, or the first one's next picture (2): a <video> or a VideoFrame. n: its number, to look at the ground now and then
-    put(i, img, wantGround) { const gl = this.gl, w = img.videoWidth || img.displayWidth, h = img.videoHeight || img.displayHeight; if (!w || !h) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); if (i < 3) gl.generateMipmap(gl.TEXTURE_2D); this.size[i] = [w, h]; if (i < 2 && wantGround && (this.seen[i]++ % 12 === 0 || wantGround === 'now')) this.look(i, img); }
+    put(i, img, wantGround) { const gl = this.gl, w = img.videoWidth || img.displayWidth, h = img.videoHeight || img.displayHeight; if (!w || !h) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); if (i < 3) gl.generateMipmap(gl.TEXTURE_2D); this.size[i] = [w, h]; if (i < 2 && wantGround && (this.seen[i]++ % 12 === 0 || wantGround === 'now')) { if (this.waits || wantGround === 'now') this.look(i, img); else this.peek(i); } }
+    // The same while it plays: the small picture is fetched a little later, so nothing waits for the graphics card
+    peek(i) {
+      const { gl } = this, W = 48, H = 54; if (this.asked[i]) return; if (!this.tiny) { this.tiny = { t: gl.createTexture(), f: gl.createFramebuffer() }; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tiny.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.bindFramebuffer(gl.FRAMEBUFFER, this.tiny.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tiny.t, 0); this.copy = this.start(COPY); }
+      if (!this.done(this.copy)) { this.seen[i] = 0; return; } gl.useProgram(this.copy.p); gl.bindFramebuffer(gl.FRAMEBUFFER, this.tiny.f); gl.viewport(0, 0, W, H); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex[i]); gl.uniform1i(this.copy.u.T, 0); gl.uniform1i(this.copy.u.up, 1); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      const b = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.bufferData(gl.PIXEL_PACK_BUFFER, W * H * 4, gl.STREAM_READ); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.asked[i] = { b, sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), n: this.turns[i] }; gl.flush();
+    }
+    peeked() {
+      const { gl } = this; for (const i of [0, 1]) { const q = this.asked[i]; if (!q) continue; const st = gl.getSyncParameter(q.sync, gl.SYNC_STATUS); if (st !== gl.SIGNALED) continue; const d = new Uint8Array(48 * 54 * 4); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, q.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, d); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.deleteBuffer(q.b); gl.deleteSync(q.sync); this.asked[i] = null; if (q.n === this.turns[i]) this.grounds(i, d); else this.seen[i] = 0; }
+    }
     // The grounds in the picture: the colour that is there most, and each one that fills most of a row (land, sand banks and the river lie across the whole map; a tree or a base never fills a row).
     look(i, img) {
-      const W = 48, H = 54, g = this.small; g.drawImage(img, 0, 0, W, H); const d = g.getImageData(0, 0, W, H).data, at = (k) => [d[k] / 255, d[k + 1] / 255, d[k + 2] / 255], most = (from, to) => { const n = new Map(); let top = null; for (let k = from; k < to; k += 4) { const key = (d[k] >> 4) << 8 | (d[k + 1] >> 4) << 4 | d[k + 2] >> 4; let c = n.get(key); if (!c) n.set(key, c = [0, 0, 0, 0]); c[0]++; c[1] += d[k]; c[2] += d[k + 1]; c[3] += d[k + 2]; if (!top || c[0] > top[0]) top = c; } return [top[1] / top[0] / 255, top[2] / top[0] / 255, top[3] / top[0] / 255]; };
+      const g = this.small; g.drawImage(img, 0, 0, 48, 54); this.grounds(i, g.getImageData(0, 0, 48, 54).data);
+    }
+    grounds(i, d) {
+      const W = 48, H = 54, at = (k) => [d[k] / 255, d[k + 1] / 255, d[k + 2] / 255], most = (from, to) => { const n = new Map(); let top = null; for (let k = from; k < to; k += 4) { const key = (d[k] >> 4) << 8 | (d[k + 1] >> 4) << 4 | d[k + 2] >> 4; let c = n.get(key); if (!c) n.set(key, c = [0, 0, 0, 0]); c[0]++; c[1] += d[k]; c[2] += d[k + 1]; c[3] += d[k + 2]; if (!top || c[0] > top[0]) top = c; } return [top[1] / top[0] / 255, top[2] / top[0] / 255, top[3] / top[0] / 255]; };
       const one = pure(d, most(0, d.length)), list = [one], was = this.ground[i], add = (c) => { if (list.length < 6 && list.every((x) => far(x, c) > 0.045)) list.push(c); };
       for (let y = 0; y < H; y++) { const a = y * W * 4, b = a + W * 4, c = most(a, b); if (list.some((x) => far(x, c) < 0.03)) continue; let n = 0; for (let k = a; k < b; k += 4) if (far(at(k), c) < 0.05) n++; if (n > W * 0.45) add(pure(d.subarray(a, b), c)); }
       if (was) for (const c of was.list) add(c);        // (still there, only just hidden or a sliver at the edge)
@@ -123,7 +161,7 @@ void main(){
     }
     // The picture between the first one and the next (slot 2), instead of the first (flow.js). -> false: it can't be made here
     between(u, next) { try { this.flow = this.flow || new root.ReelFlow(this.gl); this.made = this.flow.between(this.tex[0], this.tex[2], this.size[0][0], this.size[0][1], u, next); return true; } catch (e) { this.made = null; this.noFlow = e.message; return false; } }
-    forget(i) { this.seen[i] = 0; this.ground[i] = null; }
+    forget(i) { this.seen[i] = 0; this.ground[i] = null; this.turns[i]++; }
     // what is written: list = ReelPlan.look().words. -> is there any
     write(slot, list, behind) {
       if (!list.length) return false; const { gl, canvas: c } = this, k = Math.min(1, 1920 / Math.max(c.width, c.height)), W = Math.round(c.width * k), H = Math.round(c.height * k), key = W + 'x' + H + ReelText.keyOf(list); if (key === this.keys[slot]) return true; this.keys[slot] = key;
@@ -144,7 +182,7 @@ void main(){
       return [Math.max(r - z * ex, Math.min(l + z * ex, x)), Math.max(b - z * ey, Math.min(t + z * ey, y)), z];
     }
     // The part of a clip the camera shows, never past its edge. Upright and square pictures show the middle part of the clip.
-    rect(cam, size) { const c = this.canvas, shape = c.width / c.height, clip = size[0] / size[1], part = shape < clip * 0.8 ? Math.min(1, Math.max(shape / clip, 0.56)) : 1, h = 1 / Math.max(1, cam.z), w = part * h, foe = part < 1 && cam.foe ? 0.5 + (cam.foe[0] - 0.5) * 0.6 : cam.x, x = part < 1 ? Math.max(cam.x < 0.5 ? cam.x : 0.5, Math.min(Math.max(cam.x, 0.5), foe)) : cam.x, fit = (v, s) => Math.max(s / 2, Math.min(1 - s / 2, v)); return [fit(x, w), fit(cam.y, h), w, h]; }
+    rect(cam, size) { const c = this.canvas, side = cam.flip ? -1 : 1, shape = c.width / c.height, clip = size[0] / size[1], part = shape < clip * 0.8 ? Math.min(1, Math.max(shape / clip, 0.56)) : 1, h = 1 / Math.max(1, cam.z), w = part * h, foe = part < 1 && cam.foe ? 0.5 + (cam.foe[0] - 0.5) * 0.6 : cam.x, x = part < 1 ? Math.max(cam.x < 0.5 ? cam.x : 0.5, Math.min(Math.max(cam.x, 0.5), foe)) : cam.x, fit = (v, s) => Math.max(s / 2, Math.min(1 - s / 2, v)); return [fit(x, w), fit(cam.y, h), w * side, h]; }
     // One program over the whole picture. to: a step, or null for the canvas. texs: { name: texture }
     pass(prog, to, texs, set) {
       const { gl, canvas: c } = this; if (to && (to.w !== c.width || to.h !== c.height)) { to.w = c.width; to.h = c.height; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, to.t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 0); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, c.width, c.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.bindFramebuffer(gl.FRAMEBUFFER, to.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to.t, 0); }
@@ -154,25 +192,29 @@ void main(){
     // k: ReelPlan.look()  reel: its look and layers  mix: how much of the next picture (slot 2) is in the first
     draw(k, reel, mix = 0) {
       reel = k.as || reel;        // (with the look the lyrics have now)
-      const { gl, canvas: c, steps } = this, fx = reel.fx, words = k.words || [], back = words.filter((w) => ReelText.BEHIND(w, reel)), front = words.filter((w) => !ReelText.BEHIND(w, reel) || (w.kind === 'lyric' && fx.backBoth)), want = k.b < 0 ? 0 : KIND[k.kind] || 0, mixer = want && (this.waits && this.prepare(), this.trans(want)), kind = mixer ? want : 0, two = want > 0 && k.p > 0.5, inset = fx.frame ? 0.14 : 0;
+      const { gl, canvas: c, steps } = this, fx = reel.fx, words = k.words || [], back = words.filter((w) => ReelText.BEHIND(w, reel)), front = words.filter((w) => !ReelText.BEHIND(w, reel) || (w.kind === 'lyric' && fx.backBoth)), want = k.b < 0 ? 0 : KIND[k.kind] || 0, mixer = want && (this.waits && this.prepare(), this.trans(want)), kind = mixer ? want : 0, two = want > 0 && k.p > 0.5, ins = [k.camA, k.camB].map((q) => Math.max(fx.frame ? 0.14 : 0, q.z < 1 ? 1 - q.z : 0)), g = k.grade && this.grader(), inset = ins[two ? 1 : 0];
+      if (!this.waits) this.peeked();
       const known = this.ground[two ? 1 : 0] || this.ground[0], behind = back.length && known && this.write(1, back, true), ahead = this.write(0, front, false), rects = [this.rect(k.camA, this.size[0]), this.rect(k.camB, this.size[1])], cur = two ? 1 : 0;
       if (this.deep) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.deep); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 0); this.deep = null; }
-      for (const i of kind ? [0, 1] : [cur]) this.pass(this.clip, steps[i], { T: !i && this.made || this.tex[i], N: this.tex[2] }, (u) => { gl.uniform2f(u.s, ...this.size[i]); gl.uniform4f(u.r, ...rects[i]); gl.uniform1f(u.mixN, i ? 0 : mix); gl.uniform1f(u.inset, inset); });
+      for (const i of kind ? [0, 1] : [cur]) this.pass(this.clip, steps[i], { T: !i && this.made || this.tex[i], N: this.tex[2] }, (u) => { gl.uniform2f(u.s, ...this.size[i]); gl.uniform4f(u.r, ...rects[i]); gl.uniform1f(u.mixN, i ? 0 : mix); gl.uniform1f(u.inset, ins[i]); });
       this.made = null; if (kind) this.pass(mixer, steps[2], { T: steps[0].t, N: steps[1].t }, (u) => { gl.uniform2f(u.dir, ...k.dir); gl.uniform1f(u.p, k.p); gl.uniform1f(u.seed, k.seed); });
       const S = steps[kind ? 2 : cur].t; { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, fx.glow ? 5 : 0); if (fx.glow) { gl.generateMipmap(gl.TEXTURE_2D); this.deep = S; } }
       const over = root.ReelPlan.OVERS.map((n) => fx[n] !== false), none = over.every((v) => !v), z = behind && !none && this.scene ? this.scene(cur ? k.b : k.a) : null, kinds = !!z && this.mark(z, this.at[cur] ?? (cur ? k.srcB : k.srcA), over);        // (at: the moment the picture really shows, where that is known: a preview can run a little behind)
-      this.pass(this.post, null, { S, U: this.tex[3], V: this.tex[4], M: this.tex[5] }, (u) => {
+      this.pass(this.post, g ? steps[3] : null, { S, U: this.tex[3], V: this.tex[4], M: this.tex[5] }, (u) => {
         gl.uniform1i(u.kinds, kinds ? 1 : 0); gl.uniform1f(u.show, none ? 1 : (reel.back && reel.back.show) || 0); const bars = fx.bars && c.width > c.height * 1.2 ? Math.max(0, (1 - c.width / c.height / 2.39) / 2) : 0;
         gl.uniform1i(u.behind, behind ? 1 : 0); gl.uniform1i(u.front, ahead ? 1 : 0); gl.uniform1i(u.lands, known ? known.list.length : 0); if (known) gl.uniform3fv(u['land[0]'], new Float32Array(known.list.flat()));
         const m = k.back || { x: 0, y: 0, z: 1 }, r = rects[cur], b = this.rect({ x: 0.5, y: 0.5, z: 1 }, this.size[cur]), word = back.find((w) => w.kind === 'lyric'), hold = fx.overKeep !== false, pin = !hold ? 0.3 : fx.backPin ? (word && word.place ? 0.15 : 0.6) : 0, tall = c.height > c.width, song = word, mid = song && song.place ? song.place[1] - 0.5 : (tall ? 0.42 : 0.36) + (song && song.back ? song.back.y : 0) - 0.5;
-        const to = [pin * (r[0] - 0.5) / b[2] - m.x, pin * (r[1] - 0.5) / b[3] - m.y + (1 - 1 / m.z) * mid, (hold ? 1 : 1 + pin * (r[2] / b[2] - 1)) / m.z]; gl.uniform4f(u.back, ...(hold ? ReelFx.keep(to, this.box, fx.backTilt ? 1.5 : 0, mid, bars) : to), pin ? (hold ? 0.3 : 1) : 0); gl.uniform3f(u.lie, fx.backTilt ? 1.5 : 0, mid, 1.35);
+        const to = [pin * Math.sign(r[2]) * (r[0] - 0.5) / b[2] - m.x, pin * (r[1] - 0.5) / b[3] - m.y + (1 - 1 / m.z) * mid, (hold ? 1 : 1 + pin * (Math.abs(r[2]) / b[2] - 1)) / m.z]; gl.uniform4f(u.back, ...(hold ? ReelFx.keep(to, this.box, fx.backTilt ? 1.5 : 0, mid, bars) : to), pin ? (hold ? 0.3 : 1) : 0); gl.uniform3f(u.lie, fx.backTilt ? 1.5 : 0, mid, 1.35);
         gl.uniform1f(u.loose, known ? known.loose : 1); gl.uniform1f(u.cut, behind && ReelText.CUT(reel) && song ? 0.62 * song.back.alpha * Math.max(0, Math.min(1, song.age / 250, song.left / 200)) : 0);
         gl.uniform2f(u.s, ...this.size[cur]); gl.uniform4f(u.r, ...rects[cur]); gl.uniform1f(u.inset, inset); gl.uniform2f(u.shake, k.x, k.y); gl.uniform3f(u.blur, ...(want ? [0, 0, 0] : k.blur));
         gl.uniform2f(u.spotA, 0.5, 0.5); gl.uniform2f(u.spotB, ...((two ? k.camB : k.camA).foe || [0.5, 0.5])); gl.uniform1i(u.look, LOOK[reel.look] || 0); gl.uniform1f(u.glow, fx.glow ? 0.75 : 0); gl.uniform1f(u.bars, bars);
         for (const n of ['seed', 'turn', 'split', 'flash', 'fade', 'dark', 'dim']) gl.uniform1f(u[n], k[n]);
       });
+      if (g) this.pass(g, null, { T: steps[3].t }, (u) => { gl.uniform1f(u.time, (Math.round((k.T || 0) / 42) * 0.37) % 97); for (const n of Object.keys(root.ReelPlan.GRADE)) if (n !== 'split') gl.uniform1f(u[n], k.grade[n] || 0); });
       this.prepare();
     }
+    // (until it is prepared the picture is shown without; the file waits for it)
+    grader() { const x = this.graded = this.graded || this.start(GRADE); return this.done(x, this.waits) ? x : null; }
     end() { const x = this.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); }
   }
   root.ReelFx = ReelFx;
