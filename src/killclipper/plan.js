@@ -72,8 +72,12 @@ function bestFormats(tests) {
 // The clip rate a tested encoder can hold with room to spare. Near its limit the
 // game itself gets small stutters (RTX 3060: H.265 137-219 a second; 23 late
 // frames in 10 s when recording 144, none at 72).
+// Above FAST frames a second the test has to be twice as fast as the clip: it runs
+// before the game loads the PC, and the same card's result moves a lot (that 3060
+// later gave 258, recorded 144 and the game fell below 130 FPS seven times as often).
+const FAST = 90, FAST_ROOM = 2;
 const roomFps = (fps, cap, speed) => {
-  const most = speed / ROOM;
+  const most = Math.max(Math.min(FAST, speed / ROOM), speed / FAST_ROOM);
   if (!(speed > 0) || fps <= most) return fps;
   return Math.max(30, cap > 0 ? evenFps(most, cap, true) : most);
 };
