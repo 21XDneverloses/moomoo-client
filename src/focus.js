@@ -56,6 +56,7 @@ module.exports = function focusPage(initial) {
 
   // Called by the game's patched drawing, once per player / animal per frame.
   window.__mmcNameAs = function (p, me) {
+    if (me) window.__mmcMe = p;   // your own player: what you wear and own (quickhats.js, shop.js)
     if (!cfg.focusOn || !p) return undefined;
     if (!p.isPlayer) return cfg.focusAnimalNames ? '' : undefined;
     if (me && cfg.focusKeepOwn) return undefined;

@@ -31,6 +31,8 @@
 //                     closed (left clicks still use the shop's hats and buttons)
 //   shopMiddleUnequip middle-click the equipped hat / accessory (anywhere on its card) to unequip it; while on,
 //                     this is the only way: a left click on the Unequip button does nothing
+//   shopEmptyOff      a left click on empty space in the shop (between hats, or the card of the one you wear)
+//                     takes it off: 'acc' = accessories only, 'both' = hats too, 'none' = off (as the game)
 //   shopScrollAnywhere while the shop is open, the mouse wheel scrolls it wherever the mouse is
 //                     (off: only with the mouse over the shop, as before)
 //   shopScrollLines   Scroll Speed: rows of hats per mouse-wheel step (1-10, default 4). Every wheel step
@@ -456,6 +458,34 @@ module.exports = function shopModules(initial) {
     schedule();
     return true;
   }
+  // Hat (0) or accessory (1), by the card's picture (a texture pack's picture is a blob: address).
+  function kindOf(item) {
+    const img = item.querySelector('img'), src = (img && img.getAttribute('src')) || '';
+    if (/accessories\//.test(src)) return 1;
+    if (/hats\//.test(src)) return 0;
+    const p = window.__mmcMe;
+    try { if (p && p.tailIndex && window.__mmcTexUrl && window.__mmcTexUrl('accessories/access_' + p.tailIndex + '.png') === src) return 1; } catch (e) { /* a hat */ }
+    return 0;
+  }
+  // What a click on empty space at (x, y) takes off: the worn one whose own card (not its button)
+  // is there, or between cards the worn one in the list. null = nothing, the click is as usual.
+  function emptyOff(x, y) {
+    if (cfg.shopEmptyOff !== 'acc' && cfg.shopEmptyOff !== 'both') return null;
+    const allowed = (it) => !!it && !!unequipButton(it) && (cfg.shopEmptyOff === 'both' || kindOf(it) === 1);
+    const card = cardAt(x, y, cardOnly);
+    if (card) {
+      if (!allowed(card.item)) return null;
+      const hit = cardAt(x, y, unequipButton);
+      return hit && !hit.onButton ? hit : null;
+    }
+    const all = [...holder.querySelectorAll('.storeItem')].filter(allowed);
+    const it = all.find((i) => kindOf(i) === 1) || all[0];
+    return it ? { item: it, button: unequipButton(it) } : null;
+  }
+  // The game ignores its button's click for 0.7 s after the last one, so its own equip function is asked first.
+  function takeOff(hit, e) {
+    if (typeof window.storeEquip === 'function') { window.storeEquip(0, kindOf(hit.item)); schedule(); } else press(hit, e);
+  }
   // After we handle a press ourselves, the rest of that click (mouseup,
   // click, auxclick, contextmenu) must not reach the game either.
   // Cleared by the next mousedown.
@@ -490,6 +520,11 @@ module.exports = function shopModules(initial) {
     // Middle-Click Unequip on: it is the only way to unequip, so the Unequip
     // button does nothing on a left click.
     const middleOnly = (hit) => !!(cfg.shopMiddleUnequip && hit && hit.onButton && /^unequip$/i.test(hit.button.textContent.trim()));
+    // Empty space takes off what you wear. Not with Middle-Click Unequip (then that is the only way).
+    if (!cfg.shopMiddleUnequip && inShop(x, y)) {
+      const off = emptyOff(x, y);
+      if (off) { take(e, 0); takeOff(off, e); return; }
+    }
     if (!rightOnly()) {
       // The game's own shop (or Click-Through's CSS) takes the click; only block the Unequip button if needed.
       // (With Click-Through the worn hat is see-through, so its click goes to the game anyway.)

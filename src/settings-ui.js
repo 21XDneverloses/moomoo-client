@@ -1037,7 +1037,18 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Hats Shown', 'How many rows of hats the list shows. Auto = as many whole hats as the game\'s own box holds.', choice('shopRows', [['0', 'Auto'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5'], ['6', '6'], ['7', '7'], ['8', '8']])),
         row('Click-Through Shop', 'On: clicking a hat you own equips it and Buy still buys, without hitting. Clicking anywhere on the hat you wear, or between hats, hits in the game. Your aim never turns while the mouse is over the shop.', toggle('shopClickThrough')),
         row('Right-Click Through', 'While Click-Through is off: right-clicks go to the game as if the shop were closed. Left clicks still use the shop.', toggle('shopRightThrough')),
+        row('Click Empty Space To Take Off', 'A click on empty space in the shop, or on the card of what you wear, takes it off. Not used while Middle-Click Unequip is on.', choice('shopEmptyOff', EMPTY_OFF)),
         row('Middle-Click Unequip', 'Middle-click anywhere on your equipped hat or accessory to take it off. While this is on, it is the only way: the Unequip button does nothing.', toggle('shopMiddleUnequip'))] },
+
+    { id: 'quickhats', name: 'Quick Hats', icon: 'hat', cats: ['shop', 'combat'], desc: 'Hold a key and your favourite hats show around the mouse. Click one to put it on, without hitting.',
+      key: 'quickHats',
+      options: () => [
+        el('div', { class: 'info' }, 'Hold the key in a match. Click a hat to wear it, or hold the click and slide to switch to every hat you touch. Your aim keeps following the mouse, and right-click still hits. Only the ones you own show.'),
+        row('Hold Key', 'Click, then press a key or a side / middle mouse button (Escape cancels).', keyPick('quickHatKey', 'KeyF', true)),
+        row('Your Hats', 'Up to 8, in the order you pick them, clockwise from the top. Click one to add or remove it.', hatPick('quickHatList')),
+        row('Click In The Middle', 'What a click in the middle of the circle takes off.', choice('quickEmpty', EMPTY_OFF)),
+        row('Size', '', slider('quickHatSize', 28, 80, 2, (v) => v + ' px')),
+        row('Opacity', '', slider('quickHatOpacity', 20, 100, 5, (v) => v + ' %'))] },
 
     { id: 'structanim', name: 'Structure Animation', icon: 'gauge', cats: ['visual'], desc: 'How fast windmills and spinning spikes turn (only the picture).',
       key: 'structAnim',
@@ -1385,6 +1396,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     if ((m = /^Digit(\d)$/.exec(code))) return m[1];
     if ((m = /^Numpad(.+)$/.exec(code))) return 'Numpad ' + m[1];
     if ((m = /^Arrow(.+)$/.exec(code))) return m[1] + ' Arrow';
+    if (code === 'Mouse1') return 'Middle Mouse';
+    if ((m = /^Mouse([34])$/.exec(code))) return 'Mouse Side ' + (m[1] === '3' ? 1 : 2);
     const named = { Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';',
       Quote: "'", Comma: ',', Period: '.', Slash: '/', Space: 'Space', CapsLock: 'Caps Lock', Enter: 'Enter', Tab: 'Tab',
       Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'Page Up', PageDown: 'Page Down' };
@@ -1415,12 +1428,18 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     return true;
   }
   // The same, for another key setting (Expanded Map hotkey).
-  function keyPick(key, def) {
+  // (mouse: the middle and side mouse buttons can be picked too, saved as Mouse1 / Mouse3 / Mouse4)
+  function keyPick(key, def, mouse) {
     const b = el('button', { class: 'tog keybind' });
     const paint = () => { b.textContent = binding === b ? 'PRESS A KEY…' : keyName(state[key]).toUpperCase(); b.classList.toggle('on', binding !== b); b.classList.toggle('wait', binding === b); };
     b.addEventListener('click', () => { binding = binding === b ? null : b; paint(); });
     b.paint = paint;
-    b.onKey = (code) => { set(key, code); paint(); };
+    b.mouse = !!mouse;
+    b.onKey = (code) => {
+      const taken = mouse && !/^Mouse/.test(code) ? keyTaken(code) || (Object.values(curBinds()).includes(code) ? 'one of your toggle keys' : '') : '';
+      if (taken) { b.textContent = 'IN USE'; flashBind(keyName(code) + ' is ' + taken + ': pick another key', false); setTimeout(paint, 1500); return; }
+      set(key, code); paint();
+    };
     paint();
     const reset = el('button', { class: 'mini', title: 'Back to ' + keyName(def), onclick: () => { binding = null; set(key, def); paint(); } }, 'Reset');
     return el('div', { style: 'display:flex;gap:6px;align-items:center;width:100%' }, b, reset);
@@ -1556,6 +1575,31 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       chips.append(c);
     }
     return chips;
+  }
+  // Quick Hats: pictures of every hat and accessory, click to add / remove (up to 8, in the order picked).
+  const EMPTY_OFF = [['acc', 'Accessory'], ['both', 'Hat Too'], ['none', 'Nothing']];
+  const HAT_NAMES = '51 Moo Cap|50 Apple Cap|28 Moo Head|29 Pig Head|30 Fluff Head|36 Pandou Head|37 Bear Head|38 Monkey Head|44 Polar Head|35 Fez Hat|42 Enigma Hat|43 Blitz Hat|49 Bob XIII Hat|57 Pumpkin|8 Bummle Hat|2 Straw Hat|15 Winter Cap|5 Cowboy Hat|4 Ranger Hat|18 Explorer Hat|31 Flipper Hat|1 Marksman Cap|10 Bush Gear|48 Halo|6 Soldier Helmet|59 Scout Hat|23 Anti Venom Gear|13 Medic Gear|9 Miners Helmet|32 Musketeer Hat|7 Bull Helmet|22 Emp Helmet|12 Booster Hat|26 Barbarian Armor|60 Frost Helm|61 Crab Shell|21 Plague Mask|46 Bull Mask|14 Windmill Hat|11 Spike Gear|53 Turret Gear|20 Samurai Armor|58 Dark Knight|27 Scavenger Gear|40 Tank Gear|52 Thief Gear|55 Bloodthirster|56 Assassin Gear';
+  const ACC_NAMES = '12 Snowball|9 Tree Cape|10 Stone Cape|3 Cookie Cape|8 Cow Cape|11 Monkey Tail|17 Apple Basket|6 Winter Cape|4 Skull Cape|5 Dash Cape|2 Dragon Cape|1 Super Cape|7 Troll Cape|14 Thorns|15 Blockades|20 Devils Tail|16 Sawblade|13 Angel Wings|19 Shadow Wings|18 Blood Wings|21 Corrupt X Wings';
+  function hatPick(key) {
+    const box = el('div', { class: 'chips', style: 'flex-wrap:wrap;justify-content:flex-start;max-height:230px;overflow-y:auto' });
+    const cur = () => String(state[key] || '').split(',').filter(Boolean);
+    for (const [k, names] of [['h', HAT_NAMES], ['a', ACC_NAMES]]) for (const n of names.split('|')) {
+      const i = n.indexOf(' '), id = k + n.slice(0, i), num = el('span', { style: 'position:absolute;right:3px;top:1px;font-size:11px;font-weight:700' });
+      const c = el('button', { class: 'chip', title: n.slice(i + 1), style: 'position:relative;width:42px;height:42px;padding:4px' },
+        el('img', { src: './img/' + (k === 'a' ? 'accessories/access_' : 'hats/hat_') + n.slice(0, i) + (/^h(11|14|53)$/.test(id) ? '_p' : '') + '.png', alt: n.slice(i + 1), draggable: 'false', style: 'width:100%;height:100%;object-fit:contain' }), num);
+      c.paint = () => { const at = cur().indexOf(id); c.classList.toggle('on', at >= 0); num.textContent = at >= 0 ? at + 1 : ''; };
+      c.addEventListener('click', () => {
+        const list = cur(), at = list.indexOf(id);
+        if (at >= 0) list.splice(at, 1);
+        else if (list.length >= 8) { flashBind('8 quick hats at most: take one out first', false); return; }
+        else list.push(id);
+        set(key, list.join(','));
+        for (const x of box.children) x.paint();
+      });
+      c.paint();
+      box.append(c);
+    }
+    return box;
   }
   // Toggle + speed slider for one kind of structure.
   const lightHook = () => (hooked('light') ? '' : el('div', { class: 'info', style: 'color:#ffb74d' }, 'This version of the game could not be hooked for lighting, so this does nothing right now. The rest of the client works as usual.'));
@@ -1914,6 +1958,11 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     host = el('div', { id: 'mmc-settings-host' });
     root = host.attachShadow({ mode: 'closed' });
     // a click anywhere but the key button that is waiting for a key stops the wait
+    root.addEventListener('mousedown', (e) => {
+      if (!binding || !binding.mouse || ![1, 3, 4].includes(e.button)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      const b = binding; binding = null; b.onKey('Mouse' + e.button);
+    }, true);
     root.addEventListener('mousedown', (e) => { if (binding && !e.composedPath().includes(binding)) stopBinding(); }, true);
     const toastText = el('span', {});
     const toastBtn = el('button', { class: 'btn primary', onclick: () => ipcRenderer.send('mmc:update-install') }, 'Restart');
