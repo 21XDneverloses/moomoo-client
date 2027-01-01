@@ -11,7 +11,7 @@ const turn = () => new Promise((r) => { ticks.push(r); if (ticks.length === 1) c
 const room = (l) => new Promise((r) => { const t = setTimeout(go, 20); function go() { clearTimeout(t); for (const x of l) x.removeEventListener('dequeue', go); r(); } for (const x of l) x.addEventListener('dequeue', go); });
 async function index(file) { let r = known.get(file); if (!r) { r = read(file); known.set(file, r); if (known.size > 6) known.delete(known.keys().next().value); } return r; }
 async function config(w, h, fps) {
-  for (const hw of ways) for (const codec of codecs('h264', w, h, fps)) { const c = { codec, width: w, height: h, framerate: fps, bitrate: Math.round(Math.max(2.5, autoMbps(w, h, fps, false) * 0.6) * 1e6), bitrateMode: 'variable', latencyMode: 'realtime', hardwareAcceleration: hw, avc: { format: 'avc' } }; try { if ((await VideoEncoder.isConfigSupported(c)).supported) { c.way = hw; return c; } } catch { /* next */ } }
+  for (const hw of ways) for (const codec of codecs('h264', w, h, fps)) { const c = { codec, width: w, height: h, framerate: Math.min(120, fps), bitrate: Math.round(Math.max(2.5, autoMbps(w, h, fps, false) * 0.6) * 1e6), bitrateMode: 'variable', latencyMode: 'realtime', hardwareAcceleration: hw, avc: { format: 'avc' } }; try { if ((await VideoEncoder.isConfigSupported(c)).supported) { c.way = hw; return c; } } catch { /* next */ } }
   throw Object.assign(new Error('no H.264 encoder'), { never: true });
 }
 async function make(job) {

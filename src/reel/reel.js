@@ -91,7 +91,7 @@ function aim(i, src, rate) {
 // The small copies of the clips (pre.js, smooth.js): while it plays they are shown, the players above only until they are made
 const pureOf = (s) => { const c = clipOf(s.clip), on = !!(reel.fx.clean && c && c.clean); return { on, late: on ? P.SHOWS_LATE + c.clean.offMs : 0 }; };
 const SM = new ReelSmooth({ url: (name) => `${info.base}reel/pre/${name}`, pure: pureOf, fx: () => reel.fx }); let smT = 0, smKey = '', smLeft = 0, smAll = 0, held = false;
-function wantSmooth(now) { clearTimeout(smT); if (!SM.supported) return; smT = setTimeout(async () => { if (!L || !L.shots.length) return; const need = SM.need(L, T), key = JSON.stringify([...need].sort()); if (key === smKey && !now) return; smKey = key; const r = await app.call('smooth', { need, slow: playing }); if (r && r.have) { SM.set(r.have); smAll = smLeft = r.left; smSay(); if (!playing) still(); } }, now ? 0 : 500); }
+function wantSmooth(now) { clearTimeout(smT); if (!SM.supported) return; smT = setTimeout(async () => { if (!L || !L.shots.length) return; const need = SM.need(L, playing ? Math.min(L.total - 1, T + 700) : T), key = JSON.stringify([...need].sort()); if (key === smKey && !now) return; smKey = key; const r = await app.call('smooth', { need }); if (r && r.have) { SM.set(r.have); smAll = now ? Math.max(smAll, r.left) : r.left; smLeft = r.left; smSay(); if (!playing) still(); } }, now ? 0 : 500); }
 function smoothed(x) { SM.add(x.key, x.name); smLeft = x.left; smAll = Math.max(smAll, smLeft + 1); smSay(); if (!playing && x.name) still(); }
 function smSay() { const e = $('smooth'); e.hidden = smLeft < 1; e.textContent = `Making the preview smooth: ${Math.max(0, smAll - smLeft)} of ${smAll}`; }
 // The picture of shot i from its copy, into texture `slot`. -> how much of the next one is in it, or -1: there is no copy
@@ -125,9 +125,10 @@ function tick() {
   if (!playing) return; loop = requestAnimationFrame(tick); const now = performance.now(); if (now < due - 1.5) return; const gap = now - lastTick; due = now - due > pace ? now + pace : due + pace; lastTick = now;
   // The sound's clock moves in steps, the computer's doesn't: that one is followed, and drawn towards the sound
   const heard = startedT + (ctx.currentTime - (ctx.outputLatency || 0) - startedAt) * 1000; { T += Math.min(gap, 250); const off = heard - T; if (Math.abs(off) > 90) T = heard; else T += off * 0.06; }
+  if (smLeft > 0 && now - asked > 1500) { asked = now; wantSmooth(true); }        // (the copies ahead of the playhead first)
   if (T >= L.total) { stop(); T = 0; still(); return; } T = Math.max(0, T); stats.ticks++; if (gap > pace * 1.6) stats.late++; slowed = slowed * 0.97 + (gap > pace * 1.6 ? 0.03 : 0); if (slowed > 0.3 && quality > 0.5) { quality -= 0.25; slowed = 0; fit(); } render(); head();
 }
-let pace = 1000 / 60, due = 0, lastTick = 0, slowed = 0, quality = 1, refit = false; const paceOf = (hz) => { let d = 1; while (hz / d > 85) d++; return 1000 / (hz / d); };
+let pace = 1000 / 60, due = 0, asked = 0, lastTick = 0, slowed = 0, quality = 1, refit = false; const paceOf = (hz) => { let d = 1; while (hz / d > 85) d++; return 1000 / (hz / d); };
 // The reel's sound, made if something changed. What plays goes on until the new one is there. -> is it still wanted
 async function soundMade() {
   const mine = ++turn;
@@ -143,7 +144,9 @@ function start() {
 let soundT = 0; function soundSoon() { clearTimeout(soundT); soundT = setTimeout(() => { if (!playing && L && L.total > 0 && ready) soundMade().catch(() => {}); }, 700); }       // made ahead, so it starts at once
 async function play() {
   if (playing) return stop(); if (!reel.shots.length) return say('Add a clip first.', true); ctx = ctx || new AudioContext({ sampleRate: ReelSound.RATE }); if (T >= L.total - 50) T = 0;
-  playing = true; $('play').textContent = '❚❚'; $('play').setAttribute('aria-label', 'Pause'); play.on = false; app.call('gentle', true).then((r) => { if (r && r.hz) pace = paceOf(r.hz); }); Object.assign(stats, { ticks: 0, late: 0, pics: 0, video: 0 }); slowed = 0; const mine = {}; play.now = mine;
+  playing = true; $('play').textContent = '❚❚'; $('play').setAttribute('aria-label', 'Pause'); play.on = false; app.call('gentle', smLeft < 1).then((r) => { if (r && r.hz) pace = paceOf(r.hz); }); Object.assign(stats, { ticks: 0, late: 0, pics: 0, video: 0 }); slowed = 0; const mine = {}; play.now = mine;
+  // Copies still being made: those at the playhead come first, and it starts when they are there
+  if (smLeft > 0 && !SM.can(L, P.shotAt(L, T), T)) { wantSmooth(true); const t0 = performance.now(), near = () => { const i = P.shotAt(L, T); return SM.can(L, i, T) && (i + 1 >= L.shots.length || SM.can(L, i + 1)); }; say('Getting this part ready…'); while (playing && play.now === mine && smLeft > 0 && !near() && performance.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 40)); if (playing) say(''); if (play.now !== mine || !playing) return; }
   await Promise.all([soundMade(), SM.warm(L, T, 700)]); await ctx.resume(); cancelAnimationFrame(loop); if (playing && play.now === mine) { play.on = true; start(); lastTick = due = performance.now(); loop = requestAnimationFrame(tick); }        // (at the screen's pace: FPS Unlock runs this far more often, tick() waits for its turn)
 }
 function stop() { if (!playing) return; playing = false; turn++; cancelAnimationFrame(loop); app.call('gentle', false); SM.rest(); if (stats.ticks > 200) app.call('took', `preview: ${stats.ticks} pictures, ${stats.late} late, ${stats.video} without a copy, size ${quality}`); refit = quality < 1; if (node) { try { node.stop(); } catch { /* not started */ } node = null; } for (const p of pool.values()) p.v.pause(); if (ctx) ctx.suspend(); $('play').textContent = '▶'; $('play').setAttribute('aria-label', 'Play'); still(); }
