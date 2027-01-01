@@ -202,6 +202,7 @@ module.exports = function gameDataPage(initial) {
       else if (/\.disableBySid\(/.test(text)) kind = 'objectKilled';
       else if (/\.removeAllItems\(/.test(text)) kind = 'objectsKilled';
       else if (/\.add\([\w$]+\[[\w$]+\]/.test(text) && /\{sid:/.test(text)) kind = 'objectsLoad';
+      else if (/\.weapons\s*=[^=]/.test(text) && /\.items\s*=[^=]/.test(text)) kind = 'loadout';
       else if (/gatherWiggle/.test(text) && /\.dir\s*=/.test(text)) kind = 'turretShoot';
       else if (/\.isOwner\s*=/.test(text) && /\.team\s*=/.test(text)) kind = 'team';
       else if (/^function\s*[\w$]*\([\w$]+\)\{[\w$]+=[\w$]+(?:,[^{}]*)?\}$/.test(text)) kind = 'assign';
@@ -287,6 +288,13 @@ module.exports = function gameDataPage(initial) {
         if (entity && speeds[weapon]) {
           startReload(entity, weapon, now);
           if (entity === player && b) { wxp.hitAt = now; wxp.hitWeapon = weapon; }
+        }
+      } else if (kind === 'loadout') {
+        // updateItems(list, isWeapons): your own weapons, sent when you pick one.
+        // Without it a new musket was only known after its first counted shot.
+        if (b && player && Array.isArray(a) && a.length && a.every(Number.isInteger)) {
+          player.weapons = [a.find((w) => w < 9), a.find((w) => w >= 9)];
+          player.armed = true;      // the list is the game's own: nothing else can be yours
         }
       } else if (kind === 'property' && player && typeof a === 'string' && ['weapons', 'buildIndex', 'weaponIndex', 'maxHealth', 'skinIndex', 'team'].includes(a)) {
         if (a === 'buildIndex' || a === 'weaponIndex') tickReload(player, now);
@@ -379,7 +387,7 @@ module.exports = function gameDataPage(initial) {
         if (weapon != null && p.weaponIndex !== weapon) {
           const second = p.weapons && p.weapons[1];
           if (second === weapon) pen = 20;
-          else if (second == null && p !== player && p.weaponIndex < 9) pen = 40;
+          else if ((p === player ? !p.armed : second == null) && p.weaponIndex < 9) pen = 40;
           else continue;
         } else if (weapon == null && p.skinIndex !== TURRET_HAT && p !== player) continue;
         sample(p, now);

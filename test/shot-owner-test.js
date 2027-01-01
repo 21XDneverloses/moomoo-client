@@ -68,5 +68,39 @@ for (const [name, theirs] of [['enemy with an unknown second weapon', [POLEARM]]
   now += TICK; fire(1110, 1000, Math.PI, 5);
   ok(left(e, MUSKET) > 1400 && left(G.self, MUSKET) < 1500, 'shooting back at once: each reload belongs to its shooter');
 }
+// very fast: shot and swap back before any update shows the musket in hand
+for (const order of ['shot first', 'update first']) for (const kick of [0, 60]) {
+  const e = start([POLEARM]);
+  for (let i = 0; i < 3; i++) tick([1000, 1000], [1110, 1000], KATANA, POLEARM);
+  now += TICK;
+  const back = () => run(move, [[5, 1000 - kick, 1000, 0], [...look(5, KATANA), ...look(6, POLEARM)], []]);
+  if (order === 'update first') back();
+  fire(1000, 1000, 0, 5); run(attack, [5, true, KATANA]);
+  if (order === 'shot first') back();
+  ok(left(G.self, MUSKET) > 1400 && left(e, MUSKET) === 0, `very fast insta (${order}, pushed ${kick}): the bar starts`);
+  tick([1000, 1000], [1110, 1000], KATANA, POLEARM);
+  const a = left(G.self, MUSKET); for (let i = 0; i < 5; i++) tick([1000, 1000], [1110, 1000], KATANA, POLEARM);
+  ok(left(G.self, MUSKET) === a && a > 1200, `and it waits at ${Math.round(a)} ms left while the katana is in hand`);
+  tick([1000, 1000], [1110, 1000], MUSKET, POLEARM); now += 300;
+  ok(Math.abs(left(G.self, MUSKET) - (a - 300)) < 1, 'and goes on once the musket is back in hand');
+}
+// the first insta of a life: the musket was never in hand in an update yet
+const loadout = function (e, t) { const k = {}; e && (t ? k.weapons = e : k.items = e); };
+for (const [name, told, had] of [['the game said so', true, null], ['the game did not say', false, null], ['it replaced a crossbow', true, 12]]) {
+  const e = start([POLEARM]);
+  G.self.weapons = []; G.self.armed = false;
+  if (had) run(loadout, [[KATANA, had], true]);
+  if (told) { run(loadout, [[KATANA, MUSKET], true]); run(loadout, [[1, 4, 6], undefined]); ok(G.self.weapons[0] === KATANA && G.self.weapons[1] === MUSKET, 'the new musket is known at once'); }
+  for (let i = 0; i < 3; i++) tick([1000, 1000], [1110, 1000], KATANA, POLEARM);
+  run(attack, [5, true, KATANA]); now += TICK; fire(1000, 1000, 0, 5);
+  ok(left(G.self, MUSKET) > 1400 && left(e, MUSKET) === 0, `first very fast insta (${name}): the bar starts`);
+}
+{ // I own a hammer: a musket shot next to me can't be mine
+  const e = start([POLEARM]);
+  run(loadout, [[KATANA, 10], true]);
+  for (let i = 0; i < 3; i++) tick([1000, 1000], [1060, 1000], KATANA, POLEARM);
+  fire(1060, 1000, 0, 5);
+  ok(G.self.weapons[1] === 10 && left(G.self, MUSKET) === 0 && left(e, MUSKET) > 1400, "a shot of a weapon I don't own is not mine");
+}
 console.log(bad ? bad + ' failed' : 'all passed');
 process.exit(bad ? 1 : 0);
