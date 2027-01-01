@@ -12,7 +12,7 @@
 (async () => {
   const BR = window.__mmcBranch || 'audit-1058';
   const base = 'https://raw.githubusercontent.com/21XDneverloses/moomoo-client/' + BR + '/';
-  const files = ['src/bundle-patch.js', 'src/texpatch.js', 'src/motionblur.js', 'src/hud.js', 'src/visuals.js', 'src/lighting.js', 'src/gamedata.js', 'src/hudmods.js', 'src/texpage.js', 'src/focus.js', 'src/effects.js', 'src/cursor.js', 'src/theme.js', 'src/stats.js', 'src/quickhats.js', 'src/shop.js', 'src/keystrokes.js', 'src/main.js', 'test/fake-match.js'];
+  const files = ['src/bundle-patch.js', 'src/texpatch.js', 'src/motionblur.js', 'src/hud.js', 'src/visuals.js', 'src/lighting.js', 'src/gamedata.js', 'src/hudmods.js', 'src/texpage.js', 'src/focus.js', 'src/effects.js', 'src/cursor.js', 'src/theme.js', 'src/stats.js', 'src/shop.js', 'src/keystrokes.js', 'src/main.js', 'test/fake-match.js'];
   const src = {};
   await Promise.all(files.map(async (f) => { const r = await fetch(base + f + '?t=' + Date.now()); if (!r.ok) throw new Error(f + ' ' + r.status); src[f] = await r.text(); }));
   const cache = {};
@@ -49,7 +49,7 @@
     r.text = r.text.slice(0, c[0].index) + 'window.__fakeNoConnect(' + r.text.slice(c[0].index + io.length + '.connect('.length) +
       '\n;window.__fakeGame={io:' + io + ',h:' + table + '};';
   }
-  const page = ['src/hud.js', 'src/stats.js', 'src/theme.js', 'src/focus.js', 'src/cursor.js', 'src/visuals.js', 'src/lighting.js', 'src/keystrokes.js', 'src/quickhats.js', 'src/shop.js', 'src/gamedata.js', 'src/hudmods.js', 'src/effects.js'].map((f) => '(' + req('./' + f.slice(4)).toString() + ')(window.__mmcCfg);').join('\n') +
+  const page = ['src/hud.js', 'src/stats.js', 'src/theme.js', 'src/focus.js', 'src/cursor.js', 'src/visuals.js', 'src/lighting.js', 'src/keystrokes.js', 'src/shop.js', 'src/gamedata.js', 'src/hudmods.js', 'src/effects.js'].map((f) => '(' + req('./' + f.slice(4)).toString() + ')(window.__mmcCfg);').join('\n') +
     '\n(' + req('./texpage').toString() + ')({files:{}});' +
     // the client's frame loop: every frame hook once per animation frame
     "\n(function(){var H=window[Symbol.for('mmc.frameHooks')]||(window[Symbol.for('mmc.frameHooks')]=new Set());(function loop(t){H.forEach(function(h){try{h(t)}catch(e){}});requestAnimationFrame(loop)})();})();" +

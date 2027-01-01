@@ -1040,16 +1040,6 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
         row('Click Empty Space To Take Off', 'A click on empty space in the shop, or on the card of what you wear, takes it off. Not used while Middle-Click Unequip is on.', choice('shopEmptyOff', EMPTY_OFF)),
         row('Middle-Click Unequip', 'Middle-click anywhere on your equipped hat or accessory to take it off. While this is on, it is the only way: the Unequip button does nothing.', toggle('shopMiddleUnequip'))] },
 
-    { id: 'quickhats', name: 'Quick Hats', icon: 'hat', cats: ['shop', 'combat'], desc: 'Hold a key and your favourite hats show around the mouse. Click one to put it on, without hitting.',
-      key: 'quickHats',
-      options: () => [
-        el('div', { class: 'info' }, 'Hold the key in a match. Click a hat to wear it, or hold the click and slide to switch to every hat you touch. Your aim keeps following the mouse, and right-click still hits. Only the ones you own show.'),
-        row('Hold Key', 'Click, then press a key or mouse button (Escape cancels).', keyPick('quickHatKey', 'KeyF')),
-        row('Your Hats', 'Up to 8, in the order you pick them, clockwise from the top. Click one to add or remove it.', hatPick('quickHatList')),
-        row('Click In The Middle', 'What a click in the middle of the circle takes off.', choice('quickEmpty', EMPTY_OFF)),
-        row('Size', '', slider('quickHatSize', 28, 80, 2, (v) => v + ' px')),
-        row('Opacity', '', slider('quickHatOpacity', 20, 100, 5, (v) => v + ' %'))] },
-
     { id: 'structanim', name: 'Structure Animation', icon: 'gauge', cats: ['visual'], desc: 'How fast windmills and spinning spikes turn (only the picture).',
       key: 'structAnim',
       options: () => [
@@ -1435,7 +1425,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     b.addEventListener('click', () => { binding = binding === b ? null : b; paint(); });
     b.paint = paint;
     b.onKey = (code) => {
-      const taken = key === 'quickHatKey' || /^Mouse/.test(code) ? keyTaken(code, key) || (Object.values(curBinds()).includes(code) ? 'one of your toggle keys' : '') : '';
+      const taken = /^Mouse/.test(code) ? keyTaken(code, key) || (Object.values(curBinds()).includes(code) ? 'one of your toggle keys' : '') : '';
       if (taken) { b.textContent = 'IN USE'; flashBind(keyName(code) + ' is ' + taken + ': pick another key', false); setTimeout(paint, 1500); return; }
       set(key, code); paint();
     };
@@ -1481,7 +1471,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     if (/^Mouse/.test(code)) for (const [k, label] of Object.entries(PICK_KEYS)) if (k !== self && c[k] === code) return 'your ' + label;
     return '';
   }
-  const PICK_KEYS = { mapKey: 'Map Key', kcKey: 'Save Clip key', replayMarkKey: 'replay Marker Key', quickHatKey: 'Quick Hats key' };
+  const PICK_KEYS = { mapKey: 'Map Key', kcKey: 'Save Clip key', replayMarkKey: 'replay Marker Key' };
   function setBind(id, code) {
     const next = {};
     for (const [k, v] of Object.entries(curBinds())) if (k !== id && v !== code) next[k] = v;   // one key = one switch
@@ -1579,31 +1569,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     }
     return chips;
   }
-  // Quick Hats: pictures of every hat and accessory, click to add / remove (up to 8, in the order picked).
+  // What a click on empty space in the shop takes off.
   const EMPTY_OFF = [['acc', 'Accessory'], ['both', 'Hat Too'], ['none', 'Nothing']];
-  const HAT_NAMES = '56 Assassin Gear|55 Bloodthirster|52 Thief Gear|40 Tank Gear|27 Scavenger Gear|58 Dark Knight|20 Samurai Armor|53 Turret Gear|11 Spike Gear|14 Windmill Hat|46 Bull Mask|21 Plague Mask|61 Crab Shell|60 Frost Helm|26 Barbarian Armor|12 Booster Hat|22 Emp Helmet|7 Bull Helmet|32 Musketeer Hat|9 Miners Helmet|13 Medic Gear|23 Anti Venom Gear|59 Scout Hat|6 Soldier Helmet|48 Halo|10 Bush Gear|1 Marksman Cap|31 Flipper Hat|18 Explorer Hat|4 Ranger Hat|5 Cowboy Hat|15 Winter Cap|2 Straw Hat|8 Bummle Hat|57 Pumpkin|51 Moo Cap|50 Apple Cap|28 Moo Head|29 Pig Head|30 Fluff Head|36 Pandou Head|37 Bear Head|38 Monkey Head|44 Polar Head|35 Fez Hat|42 Enigma Hat|43 Blitz Hat|49 Bob XIII Hat';
-  const ACC_NAMES = '21 Corrupt X Wings|18 Blood Wings|19 Shadow Wings|13 Angel Wings|16 Sawblade|20 Devils Tail|15 Blockades|14 Thorns|7 Troll Cape|1 Super Cape|2 Dragon Cape|5 Dash Cape|4 Skull Cape|6 Winter Cape|17 Apple Basket|11 Monkey Tail|8 Cow Cape|3 Cookie Cape|10 Stone Cape|9 Tree Cape|12 Snowball';
-  function hatPick(key) {
-    const box = el('div', { class: 'chips', style: 'flex-wrap:wrap;justify-content:flex-start;max-height:230px;overflow-y:auto' });
-    const cur = () => String(state[key] || '').split(',').filter(Boolean);
-    for (const [k, names] of [['h', HAT_NAMES], ['a', ACC_NAMES]]) for (const n of names.split('|')) {
-      const i = n.indexOf(' '), id = k + n.slice(0, i), num = el('span', { style: 'position:absolute;right:3px;top:1px;font-size:11px;font-weight:700' });
-      const c = el('button', { class: 'chip', title: n.slice(i + 1), 'aria-label': n.slice(i + 1), style: 'position:relative;width:42px;height:42px;padding:4px;overflow:hidden;font-size:9px;letter-spacing:0' },
-        el('img', { src: './img/' + (k === 'a' ? 'accessories/access_' : 'hats/hat_') + n.slice(0, i) + (/^h(11|14|53)$/.test(id) ? '_p' : '') + '.png', alt: '', draggable: 'false', style: 'width:100%;height:100%;object-fit:contain' }), num);
-      c.paint = () => { const at = cur().indexOf(id); c.classList.toggle('on', at >= 0); num.textContent = at >= 0 ? at + 1 : ''; };
-      c.addEventListener('click', () => {
-        const list = cur(), at = list.indexOf(id);
-        if (at >= 0) list.splice(at, 1);
-        else if (list.length >= 8) { flashBind('8 quick hats at most: take one out first', false); return; }
-        else list.push(id);
-        set(key, list.join(','));
-        for (const x of box.children) x.paint();
-      });
-      c.paint();
-      box.append(c);
-    }
-    return box;
-  }
   // Toggle + speed slider for one kind of structure.
   const lightHook = () => (hooked('light') ? '' : el('div', { class: 'info', style: 'color:#ffb74d' }, 'This version of the game could not be hooked for lighting, so this does nothing right now. The rest of the client works as usual.'));
   const spinRow = (name, sub, k) => [row(name, sub, toggle(k)), row(name + ' Speed', '1.0× = the game\'s own speed, 0 = stopped.', slider(k + 'Speed', 0, 5, 0.1, (v) => v.toFixed(1) + '×'))];

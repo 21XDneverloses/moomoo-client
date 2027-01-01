@@ -1037,8 +1037,6 @@ if (G.visuals) contextBridge.executeInMainWorld({ func: require('./visuals'), ar
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./lighting'), args: [config] });
 // Keystrokes overlay (passive input listeners only); every part is a live setting.
 if (G.visuals) contextBridge.executeInMainWorld({ func: require('./keystrokes'), args: [config] });
-// Quick Hats (hold a key: favourite hats around the mouse). Before the shop: its clicks come first.
-if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./quickhats'), args: [config] });
 // SHOP modules (the user's Invisible Hat Shop script), each a live setting.
 if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./shop'), args: [config] });
 // The user's game-data reader (see gamedata.js). It has to be there from page

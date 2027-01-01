@@ -307,8 +307,6 @@ const DEFAULTS = {
   shopClear: false, shopHide: false, shopScrollAnywhere: true, shopNoNames: false, shopPages: false, shopNoCut: true, shopRows: '0', shopClickThrough: false, shopMiddleUnequip: false,
   shopAimLock: false,     // no longer read: Lock Aim Over Shop is now simply Click-Through Shop off
   shopEmptyOff: 'acc',    // a click on empty space in the shop takes off: 'acc' (accessory) | 'both' | 'none'
-  // Quick Hats (quickhats.js, live): hold the key, favourites show around the mouse
-  quickHats: true, quickHatKey: 'KeyF', quickHatList: 'h6,h7,h40,h12,a11', quickHatSize: 44, quickHatOpacity: 75, quickEmpty: 'acc',
   shopRightThrough: true, // right-clicks go through the shop to the game, as if it were closed
   shopScrollLines: 4,     // hat shop: rows scrolled per mouse-wheel step, the same for everyone (no smooth scroll)
   shopZoom: 100,          // hat shop size, % (50-200), CSS zoom on the shop only (the Zoom card zooms the whole page)
@@ -1437,12 +1435,6 @@ const PANEL_KEYS = {
   shopMiddleUnequip: { type: 'boolean' },
   shopRightThrough: { type: 'boolean' },
   shopEmptyOff: { type: 'string', values: ['acc', 'both', 'none'] },
-  quickHats: { type: 'boolean' },
-  quickHatKey: { type: 'string', pattern: /^[A-Za-z0-9]{1,24}$/ },
-  quickHatList: { type: 'string', pattern: /^$|^[ha]\d{1,2}(,[ha]\d{1,2}){0,7}$/ },
-  quickHatSize: { type: 'number', min: 28, max: 80, int: true },
-  quickHatOpacity: { type: 'number', min: 20, max: 100, int: true },
-  quickEmpty: { type: 'string', values: ['acc', 'both', 'none'] },
   shopScrollLines: { type: 'number', min: 1, max: 10, int: true },
   shopZoom: { type: 'number', min: 50, max: 200, int: true },
   themeOn: { type: 'boolean' },

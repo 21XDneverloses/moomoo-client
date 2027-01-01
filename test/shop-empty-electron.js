@@ -1,11 +1,10 @@
-// Quick Hats and "Click Empty Space To Take Off" with real (trusted) input from Electron:
-//   xvfb-run -a npx electron --no-sandbox test/quickhats-electron.js [out-dir]
+// "Click Empty Space To Take Off" with real (trusted) input from Electron:
+//   xvfb-run -a npx electron --no-sandbox test/shop-empty-electron.js
 // A mock page with the game's shop markup, its storeEquip and its input layer.
 'use strict';
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs'), path = require('path');
 app.disableHardwareAcceleration();
-const out = process.argv.slice(2).find((a) => !a.startsWith('-') && !a.endsWith('.js'));
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -36,49 +35,15 @@ app.whenReady().then(async () => {
   async function page(cfg) {
     const w = new BrowserWindow({ width: 1000, height: 700, show: true, webPreferences: { contextIsolation: false, backgroundThrottling: false } });
     await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(HTML)); w.focus(); w.webContents.focus();
-    const js = (s) => w.webContents.executeJavaScript(s), c = JSON.stringify(Object.assign({ quickHats: true, quickHatKey: 'KeyF', quickHatList: 'h6,h7,h40,h12,a11,h53', quickHatSize: 44, quickHatOpacity: 75, quickEmpty: 'acc',
-      shopMods: true, shopEmptyOff: 'acc', shopRightThrough: true, shopNoCut: true }, cfg));
-    await js(GAME); await js(mod('quickhats.js', 'quickHats', '__qh') + ';__qh(' + c + ');' + mod('shop.js', 'shopModules', '__sh') + ';__sh(' + c + ');1'); await wait(80);
+    const js = (s) => w.webContents.executeJavaScript(s), c = JSON.stringify(Object.assign({ shopMods: true, shopEmptyOff: 'acc', shopRightThrough: true, shopNoCut: true }, cfg));
+    await js(GAME); await js(mod('shop.js', 'shopModules', '__sh') + ';__sh(' + c + ');1'); await wait(80);
     const ev = async (type, x, y, o) => { w.webContents.sendInputEvent(Object.assign({ type, x: Math.round(x), y: Math.round(y) }, o)); await wait(25); };
     const P = { w, js, move: (x, y, held) => ev('mouseMove', x, y, held ? { button: 'left', modifiers: ['leftButtonDown'] } : {}),
       down: (x, y, b = 'left') => ev('mouseDown', x, y, { button: b, clickCount: 1 }), up: (x, y, b = 'left') => ev('mouseUp', x, y, { button: b, clickCount: 1 }),
       key: async (type) => { w.webContents.sendInputEvent({ type, keyCode: 'F' }); await wait(40); },
-      take: () => js('(() => { const r = { eq: __eq.join(), game: __in.join(), keys: __keys.join(), aim: __aim, open: !!document.getElementById("mmc-quickhats") }; __eq.length = __in.length = __keys.length = 0; __aim = 0; return r; })()') };
+      take: () => js('(() => { const r = { eq: __eq.join(), game: __in.join(), keys: __keys.join(), aim: __aim }; __eq.length = __in.length = __keys.length = 0; __aim = 0; return r; })()') };
     P.click = async (x, y, b) => { await P.move(x, y); await P.down(x, y, b); await P.up(x, y, b); await wait(80); return P.take(); };
     return P;
-  }
-  {
-    const p = await page({});
-    const X = 600, Y = 300, n = 5, R = 55, spot = (i) => [X + Math.cos(-Math.PI / 2 + i * 2 * Math.PI / n) * R, Y + Math.sin(-Math.PI / 2 + i * 2 * Math.PI / n) * R];
-    await p.move(X, Y); await p.take();
-    await p.key('keyDown'); let s = await p.take();
-    ok(s.open && !s.keys, 'holding the key shows the hats; the game never sees the key');
-    ok(await p.js('document.querySelectorAll("#mmc-quickhats div:not(.off)").length') === 5, 'only the 5 owned ones show (Turret Gear is not owned)');
-    if (out) { fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, 'mock.png'), (await p.w.webContents.capturePage()).toPNG()); }
-    s = await p.click(...spot(0)); ok(s.eq === 'h6' && !s.game, 'click a hat: put on once, no hit: ' + s.eq + ' / ' + s.game);
-    ok(s.aim > 0, 'aim keeps following the mouse');
-    s = await p.click(...spot(0)); ok(!s.eq && !s.game, 'clicking the one you wear sends nothing');
-    await p.move(X, Y); await p.down(X, Y); for (const i of [0, 1, 2, 3]) await p.move(...spot(i), true); await p.up(...spot(3)); await wait(80);
-    s = await p.take(); ok(s.eq === 'h7,h40,h12' && !s.game, 'hold click and slide: every hat touched, once each, accessory kept: ' + s.eq);
-    s = await p.click(...spot(3), 'right'); ok(s.game === 'down2,up2' && !s.eq, 'right click still hits');
-    s = await p.click(X, Y); ok(s.eq === 'a0' && !s.game, 'click in the middle: accessory off, hat stays: ' + s.eq);
-    s = await p.click(X, Y); ok(!s.eq && !s.game, 'middle with nothing worn: nothing');
-    s = await p.click(...spot(4)); ok(s.eq === 'a11', 'Monkey Tail back on');
-    await p.move(800, 300); await p.move(801, 300);
-    const c = await p.js('document.getElementById("mmc-quickhats").style.transform'); ok(/^translate\(7[01]\d/.test(c), 'the circle follows the mouse: ' + c);
-    await p.down(801, 300); await p.key('keyUp'); await p.up(801, 300); s = await p.take(); ok(!s.open && !s.game && !s.keys, 'key let go mid-click: gone, and the game gets no stray release: ' + s.game + s.keys);
-    await wait(60); s = await p.click(800, 300); ok(s.game === 'down0,up0', 'closed: clicks hit as usual');
-    await p.down(800, 300); await p.key('keyDown'); await p.up(800, 300); s = await p.take(); ok(s.game === 'down0,up0' && !s.eq, 'a hit already held is not broken by opening'); await p.key('keyUp');
-    await p.js('document.getElementById("chat").focus()'); await p.take(); await p.key('keyDown'); s = await p.take(); ok(!s.open && /KeyF/.test(s.keys), 'typing in chat: the key types'); await p.key('keyUp');
-    p.w.destroy();
-  }
-  {
-    const p = await page({ quickHatKey: 'Mouse1' });
-    await p.move(600, 300); await p.take(); await p.down(600, 300, 'middle'); let s = await p.take(); ok(s.open && !s.game, 'middle mouse as the hold button');
-    await p.up(600, 300, 'middle'); s = await p.take(); ok(!s.open && !s.game, 'let go: gone');
-    await p.js('document.getElementById("touch-controls-fullscreen").addEventListener("mouseup",(e)=>{window.__btn=e.buttons})');
-    await p.down(600, 300); await p.down(600, 300, 'middle'); p.w.webContents.sendInputEvent({ type: 'mouseUp', x: 600, y: 300, button: 'left', clickCount: 1, modifiers: ['middleButtonDown'] }); await wait(40);
-    ok(await p.js('window.__btn') === 0, 'a hit held since before ends when left is let go, with the hold button still down'); await p.up(600, 300, 'middle'); p.w.destroy();
   }
   for (const mode of [{}, { shopRightThrough: false }, { shopClickThrough: true }]) {
     const name = 'shop ' + JSON.stringify(mode) + ': ';
@@ -92,6 +57,6 @@ app.whenReady().then(async () => {
     if (!mode.shopClickThrough) { await open(1); q = await pos(0); s = await p.click(q.bx, q.by); ok(s.eq === 'a0', name + 'Unequip button once: ' + s.eq); }
     p.w.destroy();
   }
-  console.log(fails ? fails + ' FAILED' : 'quick hats: all passed');
+  console.log(fails ? fails + ' FAILED' : 'shop empty space: all passed');
   app.exit(fails ? 1 : 0);
 });
