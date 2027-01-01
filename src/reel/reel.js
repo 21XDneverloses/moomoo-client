@@ -2,7 +2,7 @@
 // The highlight reel's window: the song, the timeline and the preview. What a
 // reel is and what it shows when is in plan.js, how it looks in fx.js, how it
 // sounds in sound.js; the file is made from the same three (export.js).
-/* global ReelBeat, ReelPlan, ReelSound, ReelFx, ReelTell, ReelIdeas, ReelThumb, app */
+/* global ReelBeat, ReelPlan, ReelSound, ReelFx, ReelTell, ReelPro, ReelIdeas, ReelThumb, ReelSmooth, app */
 const P = ReelPlan, $ = (id) => document.getElementById(id), el = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; };
 const btn = (text, fn, cls, title) => { const b = el('button', cls, text); b.type = 'button'; if (title) b.title = title; b.onclick = fn; return b; };
 let clips = [], song = null, buffer = null, reel = null, L = null, T = 0, sel = -1, tab = 'song', past = [], future = [], playing = false, fx = null, ready = false;
@@ -22,7 +22,7 @@ function step(from, to) {
   sel = Math.min(sel, reel.shots.length - 1); if (song && !buffer) loadBuffer(song); remember(); refresh(); if (reel.shape !== shape) { fit(); still(); }
 }
 let remT = 0; function remember() { clearTimeout(remT); remT = setTimeout(() => app.call('keep', { reel, song }), 250); }
-function refresh() { L = P.layout(reel, beat(), aims); T = Math.min(T, Math.max(0, L.total - 1)); if (playing) resound(); paint(); if (!playing) still(); }
+function refresh() { L = P.layout(reel, beat(), aims); T = Math.min(T, Math.max(0, L.total - 1)); SM.changed(); wantSmooth(); if (playing) resound(); else soundSoon(); paint(); if (!playing) still(); }
 
 // ---- the song ----
 async function bufferOf(s) {
@@ -62,7 +62,7 @@ function paintSongs() {
 
 // ---- the automatic edit ----
 const moments = () => clips.flatMap((c) => P.momentsOf(c, false));
-function auto(n) { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); const r = P.make(m, beat(), { seed: n || seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, late: reel && reel.late, back: reel && reel.back, text: reel && reel.text, taste: reel && reel.taste, dose: reel && reel.dose, pace: reel && reel.pace, sfx: reel ? reel.sfx : 1, name: reel ? reel.name : myName(), aims, thumb: reel && reel.thumb, exact: !!(reel && reel.exact), all: !!(reel && reel.all) }); if (r.exact || r.all) { const more = P.unused(r, clips, aims); P.fitTo(r, r.exact ? r.want : Math.max(r.want, (P.length(r) + more.length * 4) * P.beatMs(beat()) / 1000), beat(), aims, more); if (r.all) { P.mix(r.shots, r.seed, r.fx.vary, r.taste.trans, r.dose.trans); if (r.fx.match) P.matchCuts(r.shots, aims, P.beatMs(beat()), r.taste.trans); } } return r; }
+function auto(n) { let m = moments(); if (!m.length) m = clips.filter((c) => c.type !== 'death').flatMap((c) => P.momentsOf(c, true)); const r = P.make(m, beat(), { seed: n || seed(), want: reel ? reel.want : 30, fx: reel ? reel.fx : {}, power: reel ? reel.power : 1, look: reel && reel.look, shape: reel && reel.shape, lyric: reel && reel.lyric, late: reel && reel.late, back: reel && reel.back, text: reel && reel.text, taste: reel && reel.taste, dose: reel && reel.dose, pace: reel && reel.pace, sfx: reel ? reel.sfx : 1, name: reel ? reel.name : myName(), aims, thumb: reel && reel.thumb, exact: !!(reel && reel.exact), all: !!(reel && reel.all), ...(reel ? { full: reel.full, grade: reel.grade, mix: reel.mix, fade: reel.fade, sign: reel.sign, over: reel.over } : {}) }); if (r.exact || r.all) { const more = P.unused(r, clips, aims); P.fitTo(r, r.full ? P.goalOf(r, beat()) * P.beatMs(beat()) / 1000 : r.exact ? r.want : Math.max(r.want, (P.length(r) + more.length * 4) * P.beatMs(beat()) / 1000), beat(), aims, more); if (r.all) { P.mix(r.shots, r.seed, r.fx.vary, r.taste.trans, r.dose.trans); if (r.fx.match) P.matchCuts(r.shots, aims, P.beatMs(beat()), r.taste.trans); } } return r; }
 const myName = () => { const n = {}; for (const c of clips) { const a = aims[c.id]; if (a && a.name && a.name !== 'unknown') n[a.name] = (n[a.name] || 0) + 1; } return (Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [''])[0].slice(0, 24); };
 function toggle(c) {
   change(() => {
@@ -88,10 +88,32 @@ function aim(i, src, rate) {
   if (Math.abs(off) > 0.25) { if (!v.seeking && v.readyState >= 1) v.currentTime = want + 0.03 * rate; } else v.playbackRate = Math.max(0.0625, Math.min(8, rate * (1 + Math.max(-0.5, Math.min(0.5, off * 5)))));
   if (v.paused) v.play().catch(() => {}); return v;
 }
+// The small copies of the clips (pre.js, smooth.js): while it plays they are shown, the players above only until they are made
+const pureOf = (s) => { const c = clipOf(s.clip), on = !!(reel.fx.clean && c && c.clean); return { on, late: on ? P.SHOWS_LATE + c.clean.offMs : 0 }; };
+const SM = new ReelSmooth({ url: (name) => `${info.base}reel/pre/${name}`, pure: pureOf, fx: () => reel.fx }); let smT = 0, smKey = '', smLeft = 0, smAll = 0, held = false;
+function wantSmooth(now) { clearTimeout(smT); if (!SM.supported) return; smT = setTimeout(async () => { if (!L || !L.shots.length) return; const need = SM.need(L, T), key = JSON.stringify([...need].sort()); if (key === smKey && !now) return; smKey = key; const r = await app.call('smooth', { need, slow: playing }); if (r && r.have) { SM.set(r.have); smAll = smLeft = r.left; smSay(); if (!playing) still(); } }, now ? 0 : 500); }
+function smoothed(x) { SM.add(x.key, x.name); smLeft = x.left; smAll = Math.max(smAll, smLeft + 1); smSay(); if (!playing && x.name) still(); }
+function smSay() { const e = $('smooth'); e.hidden = smLeft < 1; e.textContent = `Making the preview smooth: ${Math.max(0, smAll - smLeft)} of ${smAll}`; }
+// The picture of shot i from its copy, into texture `slot`. -> how much of the next one is in it, or -1: there is no copy
+function copied(slot, i, src, r) {
+  const q = r || SM.at(i, src); if (!q) return SM.playing(i) ? 0 : -1; const id = 's' + i + reel.shots[i].clip; if (slotClip[slot] !== id) { const next = !slot && slotClip[1] === id; slotClip[slot] = id; fx.forget(slot, playing && (next ? 'next' : true)); shownAt[slot] = -1; } const f = q.cur, ground = (reel.fx.layer || reel.fx.layerKill) && (playing || 'now');
+  fx.at[slot] = f.timestamp / 1000 + q.late; if (shownAt[slot] !== f.timestamp) { fx.put(slot, f, ground); shownAt[slot] = f.timestamp; stats.pics++; } if (slot || !q.next || !(reel.fx.smooth || reel.fx.flow)) return 0;
+  const gap = (q.next.timestamp - f.timestamp) / 1000, u = (src - q.late - f.timestamp / 1000) / gap; if (gap > 60 || rateNow > 0.75 || u < 0.04) return 0; if (shownAt[2] !== q.next.timestamp) { fx.put(2, q.next); shownAt[2] = q.next.timestamp; } return Math.min(1, u);
+}
+const shownAt = [-1, -1, -1], stats = { ticks: 0, late: 0, pics: 0, video: 0 }; let rateNow = 1;
 function render() {
   const k = L && P.look(L, reel, T); if (!k) { fx.gl.clearColor(0, 0, 0, 1); fx.gl.clear(fx.gl.COLOR_BUFFER_BIT); near(-9, -9); return; }
-  near(k.a, k.b); const rate = (i) => (P.srcAt(L.shots[i], T + 8, reel.fx) - P.srcAt(L.shots[i], T - 8, reel.fx)) / 16;
-  const a = aim(k.a, k.srcA, playing ? rate(k.a) : 0); const show = (slot, i, v) => { if (slotClip[slot] !== v.src) { slotClip[slot] = v.src; fx.forget(slot); } fx.at[slot] = v.currentTime * 1000 + player(i).late; fx.put(slot, v, (reel.fx.layer || reel.fx.layerKill) && (playing || 'now'));        // (standing still, a jump may have come from another land)
+  const rate = (i) => (P.srcAt(L.shots[i], T + 8, reel.fx) - P.srcAt(L.shots[i], T - 8, reel.fx)) / 16;
+  if (playing) {
+    SM.keep(L, T); rateNow = rate(k.a); if (SM.playing(k.a) && (k.b < 0 || SM.playing(k.b))) { held = true; const m = copied(0, k.a, k.srcA); if (k.b >= 0) copied(1, k.b, k.srcB); fx.draw(k, reel, Math.max(0, m)); return; } stats.video++; shownAt[2] = -1;
+  } else {
+    // standing still: the small copy at once, the recording itself as soon as it is there
+    const at = (i, src) => { const p = player(i), v = p.v; return p.bad || (v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - Math.max(0, src - p.late) / 1000) < 0.02); };
+    near(k.a, k.b); aim(k.a, k.srcA, 0); if (k.b >= 0) aim(k.b, k.srcB, 0);
+    if (k.b < 0 && !at(k.a, k.srcA)) { const q = SM.still(L, k.a, T, () => { if (!playing) still(); }); if (q) { copied(0, k.a, k.srcA, q); held = false; fx.draw({ ...k, fade: 1 }, reel); return; } if (SM.can(L, k.a, T)) return; }
+    if (held && !at(k.a, k.srcA)) return; held = false; SM.drop(); if (refit) { refit = false; quality = 1; fit(); }
+  }
+  near(k.a, k.b); const a = aim(k.a, k.srcA, playing ? rate(k.a) : 0); const show = (slot, i, v) => { if (slotClip[slot] !== v.src) { slotClip[slot] = v.src; fx.forget(slot, playing); shownAt[slot] = -1; } fx.at[slot] = v.currentTime * 1000 + player(i).late; fx.put(slot, v, (reel.fx.layer || reel.fx.layerKill) && (playing || 'now'));        // (standing still, a jump may have come from another land)
   };
   if (a && a.readyState >= 2) show(0, k.a, a);
   if (k.b >= 0) { const b = aim(k.b, k.srcB, playing ? rate(k.b) : 0); if (b && b.readyState >= 2) show(1, k.b, b); }
@@ -100,29 +122,49 @@ function render() {
 }
 function still() { if (ready && !playing) { render(); head(); } }
 function tick() {
-  if (!playing) return; T = startedT + (ctx.currentTime - (ctx.outputLatency || 0) - startedAt) * 1000; if (T >= L.total) { stop(); T = 0; still(); return; }
-  T = Math.max(0, T); render(); head();
+  if (!playing) return; loop = requestAnimationFrame(tick); const now = performance.now(); if (now < due - 1.5) return; const gap = now - lastTick; due = now - due > pace ? now + pace : due + pace; lastTick = now;
+  // The sound's clock moves in steps, the computer's doesn't: that one is followed, and drawn towards the sound
+  const heard = startedT + (ctx.currentTime - (ctx.outputLatency || 0) - startedAt) * 1000; { T += Math.min(gap, 250); const off = heard - T; if (Math.abs(off) > 90) T = heard; else T += off * 0.06; }
+  if (T >= L.total) { stop(); T = 0; still(); return; } T = Math.max(0, T); stats.ticks++; if (gap > pace * 1.6) stats.late++; slowed = slowed * 0.97 + (gap > pace * 1.6 ? 0.03 : 0); if (slowed > 0.3 && quality > 0.5) { quality -= 0.25; slowed = 0; fit(); } render(); head();
 }
-async function resound() {
-  const mine = ++turn; if (node) { try { node.stop(); } catch { /* not started */ } node = null; }
-  const key = JSON.stringify([song && song.file, L.total, L.from, L.loop, L.drop, !!buffer, reel.sfx, (reel.fx.impact || reel.fx.swings || reel.fx.riser) && [reel.fx, reel.dose, L.peaks, L.shots.map((x) => [x.t0, x.shot.from, x.shot.to, x.kills, x.big, x.over, !!x.aim])]]);
-  if (key !== soundKey) { sound = null; if (L.total > 0) sound = await ReelSound.render(buffer, L, reel); if (mine !== turn) return; soundKey = key; }
-  await ctx.resume(); if (mine !== turn || !playing) return;
+let pace = 1000 / 60, due = 0, lastTick = 0, slowed = 0, quality = 1, refit = false; const paceOf = (hz) => { let d = 1; while (hz / d > 85) d++; return 1000 / (hz / d); };
+// The reel's sound, made if something changed. What plays goes on until the new one is there. -> is it still wanted
+async function soundMade() {
+  const mine = ++turn;
+  const key = JSON.stringify([song && song.file, L.total, L.from, L.loop, L.drop, !!buffer, reel.sfx, reel.mix, (reel.marks || []).filter((m) => /^(song|muffle|sfx)$/.test(m.kind)), (reel.fx.impact || reel.fx.swings || reel.fx.riser) && [reel.fx, reel.dose, L.peaks, L.shots.map((x) => [x.t0, x.shot.from, x.shot.to, x.kills, x.big, x.over, !!x.aim])]]);
+  if (key !== soundKey) { const s = L.total > 0 ? await ReelSound.render(buffer, L, reel) : null; if (mine !== turn) return false; sound = s; soundKey = key; }
+  return mine === turn;
+}
+async function resound() { if (await soundMade() && playing && play.on) { await ctx.resume(); if (playing && play.on) start(); } }
+function start() {
+  if (node) { try { node.stop(); } catch { /* not started */ } node = null; }
   startedAt = ctx.currentTime + 0.03; startedT = T; if (sound) { node = ctx.createBufferSource(); node.buffer = sound; node.connect(ctx.destination); node.start(startedAt, Math.min(T, L.total) / 1000); }
 }
+let soundT = 0; function soundSoon() { clearTimeout(soundT); soundT = setTimeout(() => { if (!playing && L && L.total > 0 && ready) soundMade().catch(() => {}); }, 700); }       // made ahead, so it starts at once
 async function play() {
   if (playing) return stop(); if (!reel.shots.length) return say('Add a clip first.', true); ctx = ctx || new AudioContext({ sampleRate: ReelSound.RATE }); if (T >= L.total - 50) T = 0;
-  playing = true; $('play').textContent = '❚❚'; $('play').setAttribute('aria-label', 'Pause'); startedAt = ctx.currentTime + 1e6; await resound(); clearInterval(loop); if (playing) loop = setInterval(tick, 15);      // (not requestAnimationFrame: FPS Unlock runs it far too often)
+  playing = true; $('play').textContent = '❚❚'; $('play').setAttribute('aria-label', 'Pause'); play.on = false; app.call('gentle', true).then((r) => { if (r && r.hz) pace = paceOf(r.hz); }); Object.assign(stats, { ticks: 0, late: 0, pics: 0, video: 0 }); slowed = 0; const mine = {}; play.now = mine;
+  await Promise.all([soundMade(), SM.warm(L, T, 700)]); await ctx.resume(); cancelAnimationFrame(loop); if (playing && play.now === mine) { play.on = true; start(); lastTick = due = performance.now(); loop = requestAnimationFrame(tick); }        // (at the screen's pace: FPS Unlock runs this far more often, tick() waits for its turn)
 }
-function stop() { if (!playing) return; playing = false; turn++; clearInterval(loop); if (node) { try { node.stop(); } catch { /* not started */ } node = null; } for (const p of pool.values()) p.v.pause(); if (ctx) ctx.suspend(); $('play').textContent = '▶'; $('play').setAttribute('aria-label', 'Play'); still(); }
+function stop() { if (!playing) return; playing = false; turn++; cancelAnimationFrame(loop); app.call('gentle', false); SM.rest(); if (stats.ticks > 200) app.call('took', `preview: ${stats.ticks} pictures, ${stats.late} late, ${stats.video} without a copy, size ${quality}`); refit = quality < 1; if (node) { try { node.stop(); } catch { /* not started */ } node = null; } for (const p of pool.values()) p.v.pause(); if (ctx) ctx.suspend(); $('play').textContent = '▶'; $('play').setAttribute('aria-label', 'Play'); still(); }
 function go(t) { const on = playing; if (on) stop(); T = Math.max(0, Math.min(t, Math.max(0, L.total - 1))); if (on) play(); else still(); }
 
 // ---- the timeline ----
 const X = (t) => (L.total ? t / L.total * 100 : 0);
-function head() { $('head').style.left = X(T) + '%'; $('time').textContent = `${mm(T)} / ${mm(L.total)}`; }
+// Long reels are wider than the window: the timeline can be zoomed (Ctrl + wheel) and follows the playhead
+let zoom = 0; const box = () => $('trackBox'), autoZoom = () => Math.max(1, Math.min(40, L.shots.length * 46 / Math.max(300, box().clientWidth))), zoomNow = () => zoom || autoZoom();
+function sizeTrack() { $('beats').style.left = '0'; $('beats').style.width = '0';        // (or the old place of the lines keeps the timeline scrolled away)
+  $('track').style.width = zoomNow() * 100 + '%'; $('zoomIs').textContent = Math.round(zoomNow() * 10) / 10 + 'x'; }
+function zoomTo(z, at) { const b = box(), w = b.clientWidth, x = at === undefined ? w / 2 : at, t = (b.scrollLeft + x) / $('track').clientWidth; zoom = Math.max(1, Math.min(40, z)); sizeTrack(); b.scrollLeft = t * $('track').clientWidth - x; paintTrack(); }
+function follow() { const b = box(), w = b.clientWidth, x = T / Math.max(1, L.total) * $('track').clientWidth - b.scrollLeft; if (x < 0 || x > w * 0.92) b.scrollLeft += x - w * 0.12; }
+function head() { if (playing) follow(); $('head').style.left = X(T) + '%'; $('time').textContent = `${mm(T)} / ${mm(L.total)}`; }
 function canvasOf(id) { const c = $(id), r = c.getBoundingClientRect(), k = devicePixelRatio || 1; c.width = Math.max(1, Math.round(r.width * k)); c.height = Math.max(1, Math.round(r.height * k)); const g = c.getContext('2d'); g.scale(k, k); return { g, w: r.width, h: r.height }; }
+function paintBeats() {
+  const c = $('beats'), b = box(); c.style.left = b.scrollLeft + 'px'; c.style.width = b.clientWidth + 'px'; const { g, w } = canvasOf('beats'), all = $('track').clientWidth, gap = all / Math.max(1, L.beats); if (!L.beats) return;
+  for (let k = Math.max(0, Math.floor(b.scrollLeft / gap)); k <= L.beats; k++) { const x = L.at(k) / L.total * all - b.scrollLeft; if (x > w) break; const strong = P.heavy(beat(), reel.start + k); if (gap < 4 && !strong) continue; g.fillStyle = strong ? 'rgba(240,201,75,.9)' : 'rgba(255,255,255,.28)'; g.fillRect(x - 0.5, strong ? 0 : 4, 1.5, strong ? 11 : 7); }
+}
 function paintTrack() {
-  const { g, w } = canvasOf('beats'); if (L.beats) for (let k = 0, gap = w / L.beats; k <= L.beats; k++) { const strong = P.heavy(beat(), reel.start + k); if (gap < 4 && !strong) continue; g.fillStyle = strong ? 'rgba(240,201,75,.9)' : 'rgba(255,255,255,.28)'; g.fillRect(L.at(k) / L.total * w - 0.5, strong ? 0 : 4, 1.5, strong ? 11 : 7); }
+  sizeTrack(); paintBeats();
   const box = $('shots'); box.textContent = '';
   L.shots.forEach((x, i) => {
     const c = clipOf(x.shot.clip), d = el('div', 'shot' + (i === sel ? ' on' : '')); d.style.left = X(x.t0) + '%'; d.style.width = X(x.t1 - x.t0) + '%'; if (c) d.style.backgroundImage = `url("${c.pic}")`; d.title = x.shot.title;
@@ -131,6 +173,8 @@ function paintTrack() {
   });
   head();
 }
+box().onscroll = () => { if (ready && L) paintBeats(); }; box().addEventListener('wheel', (e) => { if (!ready || !L) return; e.preventDefault(); if (e.ctrlKey || e.metaKey) zoomTo(zoomNow() * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX - box().getBoundingClientRect().left); else box().scrollLeft += e.deltaY || e.deltaX; }, { passive: false });
+$('zoomIn').onclick = () => zoomTo(zoomNow() * 1.5); $('zoomOut').onclick = () => zoomTo(zoomNow() / 1.5); $('zoomFit').onclick = () => zoomTo(1);
 // Follows the pointer until it is let go: move(px since the start), then done()
 function drag(e, move, done) { if (e.button) return; e.preventDefault(); e.stopPropagation(); const x0 = e.clientX, m = (q) => move(q.clientX - x0, q.clientX), u = () => { removeEventListener('pointermove', m); removeEventListener('pointerup', u); removeEventListener('pointercancel', u); if (done) done(); }; addEventListener('pointermove', m); addEventListener('pointerup', u); addEventListener('pointercancel', u); }
 const beatPx = () => $('track').clientWidth / Math.max(1, L.beats);
@@ -287,7 +331,30 @@ $('ideas').onclick = () => { if (!$('tips').hidden && $('tips').classList.contai
 addEventListener('pointerdown', (e) => { if (!$('tell').contains(e.target)) $('tips').hidden = true; }, true);
 $('sfx').oninput = (e) => { $('sfxIs').textContent = Math.round(e.target.value * 100) + '%'; }; $('sfx').onchange = (e) => change(() => { reel.sfx = Number(e.target.value); });
 $('power').onchange = (e) => change(() => { reel.power = Number(e.target.value); });
-$('want').onchange = (e) => { change(() => { reel.want = Number(e.target.value); reel.exact = true; reel = auto(); sel = -1; T = 0; }); };
+function setLength(v) { if (v === 'song' && !song) { paint(); return say('Add a song first (Song tab).', true); } stop(); change(() => { reel.full = v === 'song'; reel.want = reel.full ? Math.max(5, Math.min(P.LONGEST, Math.round(song.beat.durMs / 1000))) : Number(v); reel.exact = true; reel = auto(); sel = -1; T = 0; }); const n = P.comeBack(reel); say(`The reel is ${clock(L.total)} long.${n ? ` Your clips alone are shorter, so ${n} ${n === 1 ? 'kill comes' : 'kills come'} back later in another look.` : ''}`, false, 9000); }
+const clock = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+$('want').onchange = $('len').onchange = (e) => setLength(e.target.value);
+function paintLength() { const v = reel.full ? 'song' : String(reel.want); for (const id of ['want', 'len']) { const s = $(id); for (const o of s.querySelectorAll('[data-own]')) o.remove(); if (![...s.options].some((o) => o.value === v)) { const o = el('option', '', clock(reel.want * 1000)); o.value = v; o.dataset.own = '1'; s.append(o); } s.value = v; const o = [...s.options].find((x) => x.value === 'song'); o.textContent = song ? `The whole song (${clock(song.beat.durMs)})` : 'The whole song'; } }
+// ---- picture, song volume and what was added at a time ----
+const pct = (v) => (v > 0 ? '+' : '') + Math.round(v * 100) + '%';
+{
+  const add = (to, name, [a, z, d], step, get, put, text) => { const l = el('label', 'line', name + ' '), i = el('input'), o = el('output'); i.type = 'range'; i.min = a; i.max = z; i.step = step; i.oninput = () => { o.textContent = text(Number(i.value)); }; i.onchange = () => change(() => { put(Number(i.value)); Object.assign(reel, { grade: undefined, mix: undefined, fade: undefined }, P.cleanPro(reel)); for (const k of ['grade', 'mix', 'fade']) if (reel[k] === undefined) delete reel[k]; }); i.ondblclick = () => { i.value = d; i.onchange(); }; l.title = 'Double-click the slider to reset it'; l.append(i, o); i.show = () => { const v = get(); i.value = String(v === undefined ? d : v); o.textContent = text(Number(i.value)); }; i.className = 'pro'; $(to).append(l); };
+  const on = (v) => (v ? Math.round(v * 100) + '%' : 'Off'), s = (v) => (v ? (v / 1000).toFixed(1) + ' s' : 'Off');
+  for (const [k, name] of [['bright', 'Brightness'], ['contrast', 'Contrast'], ['sat', 'Colour'], ['temp', 'Warmth'], ['tint', 'Tint'], ['sharp', 'Sharper'], ['blur', 'Blur'], ['grain', 'Film grain'], ['vig', 'Dark edges'], ['split', 'Colour split'], ['vhs', 'VHS']]) add('gradeFx', name, P.GRADE[k], 0.02, () => (reel.grade || {})[k], (v) => { reel.grade = { ...(reel.grade || {}), [k]: v }; }, P.GRADE[k][0] < 0 ? (v) => (v ? pct(v) : '0') : on);
+  for (const [k, name, step, text] of [['song', 'Song volume', 0.05, (v) => Math.round(v * 100) + '%'], ['bass', 'Bass', 1, (v) => (v > 0 ? '+' : '') + v], ['duck', 'Quieter on kills', 0.1, (v) => Math.round(v * 100) + '%'], ['in', 'Song fades in', 100, s], ['out', 'Song fades out', 100, s]]) add('mixFx', name, k === 'in' || k === 'out' ? [0, 8000, P.MIX[k][2]] : P.MIX[k], step, () => (reel.mix || {})[k], (v) => { reel.mix = { ...(reel.mix || {}), [k]: v }; }, text);
+  for (const [k, name] of [['in', 'Picture fades in'], ['out', 'Picture fades out']]) add('gradeFx', name, [0, 6000, 0], 100, () => (reel.fade || {})[k], (v) => { reel.fade = { ...(reel.fade || {}), [k]: v }; }, s);
+  $('gradeBack').onclick = () => change(() => { delete reel.grade; delete reel.fade; });
+}
+const markText = (m) => (m.kind === 'caption' ? `"${m.text}"` : m.kind === 'hide' ? `no ${{ all: 'text', lyric: 'lyrics', kill: 'kill text', count: 'counter', title: 'title', end: 'ending text', tag: 'names', sign: 'watermark' }[m.v] || 'text'}` : m.kind === 'look' ? `${((P.LOOKS.find((x) => x[0] === m.v) || [])[1] || 'colours').toLowerCase()} colours` : m.kind === 'zoom' ? `zoom ${Math.round(m.v * 100)}%` : m.kind === 'song' ? (m.v ? `song at ${Math.round(m.v * 100)}%` : 'song silent') : ReelPro.KINDNAME[m.kind] || m.kind);
+function paintMarks() {
+  const l = reel.marks || [], box = $('marks'); $('marksBox').hidden = !l.length; box.textContent = ''; l.forEach((m, i) => { const d = el('div', 'mark'); d.append(btn(`${mm(m.a)} to ${mm(Math.min(m.b, L.total))}`, () => { go(m.a + Math.min(200, (m.b - m.a) / 2)); }, '', 'Show it'), el('span', '', markText(m)), btn('✕', () => change(() => { const n = (reel.marks || []).slice(); n.splice(i, 1); if (n.length) reel.marks = n; else delete reel.marks; }), '', 'Take it out')); box.append(d); });
+  const bar = $('markBar'); bar.textContent = ''; for (const m of l) { const e = el('i'); e.style.left = X(m.a) + '%'; e.style.width = Math.max(0.15, X(Math.min(m.b, L.total) - m.a)) + '%'; e.title = markText(m); bar.append(e); }
+}
+// ---- everything that can be typed ----
+function helpList() {
+  const box = $('helpBox'); if (!box.children.length) for (const [name, list] of ReelPro.HELP) { const d = el('div'); d.append(el('h3', '', name)); for (const t of list) d.append(btn(t, () => { $('help').hidden = true; $('tellText').value = t; $('tellText').focus(); })); box.append(d); } $('help').hidden = !$('help').hidden;
+}
+$('helpBtn').onclick = helpList; $('helpClose').onclick = () => { $('help').hidden = true; }; $('help').onclick = (e) => { if (e.target === $('help')) $('help').hidden = true; }; addEventListener('keydown', (e) => { if (e.key === 'Escape') $('help').hidden = true; });
 $('again').onclick = () => { stop(); change(() => { reel = auto(); sel = -1; T = 0; }); say(reel.shots.length ? 'Edited again.' : 'There are no clips to use.', !reel.shots.length); };
 $('shuffle').onclick = () => { stop(); change(() => { reel = P.shuffle(reel, beat(), seed(), aims); sel = -1; T = 0; }); play(); };
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.tagName === 'INPUT') e.target.blur(); });
@@ -296,13 +363,13 @@ document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => { t
 function paint() {
   document.querySelectorAll('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.v === tab); b.setAttribute('aria-selected', String(b.dataset.v === tab)); }); document.querySelectorAll('section').forEach((s) => s.classList.toggle('on', s.dataset.tab === tab));
   $('undo').disabled = !past.length; $('redo').disabled = !future.length; $('shuffle').disabled = reel.shots.length < 1; $('play').disabled = !reel.shots.length; $('save').disabled = !song || !reel.shots.length; $('save').title = !reel.shots.length ? 'Add a clip first' : !song ? 'Add a song first' : 'Make the video';
-  document.querySelectorAll('[data-fx]').forEach((i) => { i.checked = reel.fx[i.dataset.fx]; }); { const p = [...$('power').options].map((o) => Number(o.value)); $('power').value = String(p.sort((a, b) => Math.abs(a - reel.power) - Math.abs(b - reel.power))[0]); } $('sfx').value = String(reel.sfx); $('sfxIs').textContent = Math.round(reel.sfx * 100) + '%'; $('forget').disabled = !Object.values(reel.taste || {}).some((x) => Object.keys(x).length); $('want').value = String(reel.want); $('late').value = String(reel.late || 0); $('lateIs').textContent = lateText(reel.late || 0); for (const id of ['look', 'shape', 'lyric']) $(id).value = reel[id]; if (document.activeElement !== $('name')) $('name').value = reel.name;
+  document.querySelectorAll('[data-fx]').forEach((i) => { i.checked = reel.fx[i.dataset.fx]; }); { const p = [...$('power').options].map((o) => Number(o.value)); $('power').value = String(p.sort((a, b) => Math.abs(a - reel.power) - Math.abs(b - reel.power))[0]); } $('sfx').value = String(reel.sfx); $('sfxIs').textContent = Math.round(reel.sfx * 100) + '%'; $('forget').disabled = !Object.values(reel.taste || {}).some((x) => Object.keys(x).length); paintLength(); document.querySelectorAll('input.pro').forEach((i) => i.show()); $('late').value = String(reel.late || 0); $('lateIs').textContent = lateText(reel.late || 0); for (const id of ['look', 'shape', 'lyric']) $(id).value = reel[id]; if (document.activeElement !== $('name')) $('name').value = reel.name;
   document.querySelectorAll('[data-style]').forEach((b) => { const s = P.STYLES.find((x) => x[0] === b.dataset.style), f = P.fxOf({ ...s[2], ...P.kept(reel.fx) }); b.classList.toggle('on', P.FX.every(([k]) => reel.fx[k] === f[k]) && reel.look === s[3].look && reel.power === s[3].power); });
   $('ideas').disabled = !reel.shots.length; clearTimeout(ideas.t); if (reel.shots.length) ideas.t = setTimeout(() => ideas(false), 400);
   $('load').hidden = !!reel.shots.length; if (!reel.shots.length) $('load').textContent = clips.length ? 'The reel is empty. Add clips on the right.' : noHint;
-  if (tab === 'song') paintSongs(); if (tab === 'lyrics') { paintBack(); paintLyrics(); } if (tab === 'clips') paintClips(); if (tab === 'text') paintText(); if (tab === 'shot') paintShot(); paintThumb(); paintTrack(); paintWave();
+  if (tab === 'song') paintSongs(); if (tab === 'lyrics') { paintBack(); paintLyrics(); } if (tab === 'clips') paintClips(); if (tab === 'text') paintText(); if (tab === 'shot') paintShot(); paintThumb(); paintTrack(); paintMarks(); paintWave();
 }
-function fit() { const r = $('room'), v = $('view'); let c; const used = reel ? reel.shots.map((s) => clipOf(s.clip)).filter(Boolean) : []; c = used.sort((a, b) => b.w * b.h - a.w * a.h)[0] || { w: 16, h: 9 }; if (reel && reel.shape !== 'wide') c = reel.shape === 'tall' ? { w: 9, h: 16 } : { w: 1, h: 1 }; const k = Math.min((r.clientWidth - 24) / c.w, (r.clientHeight - 24) / c.h), w = Math.max(80, Math.round(c.w * k)), h = Math.max(45, Math.round(c.h * k)), q = Math.min(devicePixelRatio || 1, 1920 / w); v.style.cssText = `width:${w}px;height:${h}px;left:${(r.clientWidth - w) / 2}px;top:${(r.clientHeight - h) / 2}px`; v.width = Math.round(w * q); v.height = Math.round(h * q); }
+function fit() { const r = $('room'), v = $('view'); let c; const used = reel ? reel.shots.map((s) => clipOf(s.clip)).filter(Boolean) : []; c = used.sort((a, b) => b.w * b.h - a.w * a.h)[0] || { w: 16, h: 9 }; if (reel && reel.shape !== 'wide') c = reel.shape === 'tall' ? { w: 9, h: 16 } : { w: 1, h: 1 }; const k = Math.min((r.clientWidth - 24) / c.w, (r.clientHeight - 24) / c.h), w = Math.max(80, Math.round(c.w * k)), h = Math.max(45, Math.round(c.h * k)), q = Math.min(devicePixelRatio || 1, 1920 / w) * quality; v.style.cssText = `width:${w}px;height:${h}px;left:${(r.clientWidth - w) / 2}px;top:${(r.clientHeight - h) / 2}px`; v.width = Math.round(w * q); v.height = Math.round(h * q); }
 addEventListener('resize', () => { if (!ready) return; fit(); thumbSize(); paint(); still(); });
 
 // ---- the thumbnail ----
@@ -362,7 +429,7 @@ $('save').onclick = save; $('oShow').onclick = () => app.call('show'); $('oCredi
 $('oStop').onclick = () => app.call('close'); $('oClose').onclick = () => { if (asking) { asking = false; over('Making the video…', '', { bar: true, close: 'Cancel' }); } else if (saving) app.call('cancel'); else $('over').hidden = true; };
 app.on((what, x) => {
   if (what === 'progress') progress(x); else if (what === 'aim') { if (x.aim) { aims[x.id] = x.aim; clearTimeout(aimed); aimed = setTimeout(() => { if (ready && reel) refresh(); }, 250); } } else if (what === 'hear') { if (hearing) lySay(x); } else if (what === 'closing') { asking = true; over('The reel is still being saved.', 'Closing the window now stops it, and nothing is kept of the video.', { bar: true, oStop: true, close: 'Keep saving' }); }
-  else if (what === 'match' && playing) { stop(); say('Paused, because your match started.'); }
+  else if (what === 'smooth') smoothed(x); else if (what === 'match' && playing) { stop(); say('Paused, because your match started.'); }
 });
 addEventListener('keydown', (e) => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || !$('over').hidden || !ready) return; const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();

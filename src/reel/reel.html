@@ -8,13 +8,15 @@
 <title>Highlight Reel</title>
 </head>
 <body>
-<main id="room"><canvas id="view"></canvas><canvas id="thumb" hidden></canvas><div class="load" id="load">Looking through your clips…</div></main>
+<main id="room"><canvas id="view"></canvas><canvas id="thumb" hidden></canvas><div id="smooth" hidden title="Small copies of the clips in your reel are being made, once. Until then the preview can stutter."></div><div class="load" id="load">Looking through your clips…</div></main>
 <aside>
   <nav class="seg" id="tabs" role="tablist"><button data-v="song" role="tab">Song</button><button data-v="lyrics" role="tab">Lyrics</button><button data-v="clips" role="tab">Clips</button><button data-v="look" role="tab">Effects</button><button data-v="text" role="tab">Text</button><button data-v="shot" role="tab">Shot</button><button data-v="thumb" role="tab">Thumbnail</button></nav>
   <section data-tab="song">
     <div id="songNow"></div>
     <button id="own" class="wide">Add my own song file</button>
     <p class="note" id="songMsg" role="status"></p>
+    <h3>Volume</h3>
+    <div id="mixFx"></div>
   </section>
   <section data-tab="lyrics">
     <p class="note" id="lyNote"></p>
@@ -71,9 +73,13 @@
     <label class="line">Strength <select id="power"><option value="0.6">Soft</option><option value="1">Normal</option><option value="1.45">Strong</option></select></label>
     <label class="line">Sounds <input id="sfx" type="range" min="0" max="1.5" step="0.05"><output id="sfxIs"></output></label>
     <label class="line">Name <input id="name" maxlength="24" placeholder="In the intro" spellcheck="false"></label>
+    <div id="marksBox" hidden><h3>Added at a time</h3><div id="marks"></div></div>
+    <h3>Picture</h3>
+    <div id="gradeFx"></div>
+    <button id="gradeBack" class="wide">Picture as recorded</button>
     <div id="fx"></div>
     <h3>Start over</h3>
-    <label class="line">Length <select id="want"><option value="15">About 15 s</option><option value="30">About 30 s</option><option value="45">About 45 s</option><option value="60">About 1 min</option><option value="90">About 1½ min</option></select></label>
+    <label class="line">Length <select id="want"><option value="15">15 s</option><option value="30">30 s</option><option value="45">45 s</option><option value="60">1 min</option><option value="90">1½ min</option><option value="120">2 min</option><option value="180">3 min</option><option value="song">The whole song</option></select></label>
     <button id="again" class="wide">Edit it for me again</button>
     <p class="note">Picks your best clips again and starts over. Undo brings your version back.</p>
     <button id="forget" class="wide">Forget what I liked</button>
@@ -99,21 +105,24 @@
   <div class="ctl">
     <button class="play" id="play" title="Play / pause (Space)" aria-label="Play">▶</button>
     <span class="time" id="time">0:00.0 / 0:00.0</span>
+    <label class="len" title="How long the reel is. Choosing another length edits it again; Undo brings yours back."><span>Length</span> <select id="len"><option value="15">15 s</option><option value="30">30 s</option><option value="45">45 s</option><option value="60">1 min</option><option value="90">1½ min</option><option value="120">2 min</option><option value="180">3 min</option><option value="song">The whole song</option></select></label>
     <button id="shuffle" title="Same clips, new order and transitions">Shuffle</button>
     <button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Y)">Redo</button>
     <span class="msg" id="msg" role="status"></span><span class="grow"></span>
+    <span class="zoom" title="Zoom the timeline (Ctrl + mouse wheel). The wheel alone moves it."><button id="zoomOut" aria-label="Zoom out">−</button><output id="zoomIs">1x</output><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomFit">Fit</button></span>
     <button class="save" id="save">Save video</button>
   </div>
   <form class="tell" id="tell">
     <button type="button" id="like" title="More like what you see now (L)" aria-label="I like this">👍</button><button type="button" id="dislike" title="Less of what you see now (K)" aria-label="I don't like this">👎</button>
-    <button type="button" id="ideas" title="What would make this reel better">💡 Ideas</button>
+    <button type="button" id="ideas" title="What would make this reel better">💡 Ideas</button><button type="button" id="helpBtn" title="Everything you can ask for, with examples">What can I say?</button>
     <input id="tellText" maxlength="400" spellcheck="false" autocomplete="off" placeholder="Tell it what to do: make the second kill slower, automatic lyrics but no walls, say EZ on the last kill…" aria-label="Tell it what to improve"><button id="tellGo">Do it</button>
     <div id="tips" hidden></div>
   </form>
-  <div id="track" aria-label="The reel"><canvas id="beats"></canvas><div id="shots"></div><div id="head"></div></div>
+  <div id="trackBox"><div id="track" aria-label="The reel"><canvas id="beats"></canvas><div id="shots"></div><div id="markBar"></div><div id="head"></div></div></div>
   <div class="songrow"><span>Song</span><div id="wave"><canvas id="waveC"></canvas><div id="part"><i id="pFrom" title="Drag: where the song starts"></i><i id="pTo" title="Drag: where the song ends"></i></div></div></div>
 </footer>
+<div class="over" id="help" hidden><div class="box wideBox" role="dialog" aria-label="What can I say?"><b>What can I say?</b><p class="note">Type it in your own words, several things at once if you like. Times are the reel's own, like 0:05. Click an example to put it in the box, then change it.</p><div id="helpBox"></div><div class="btns"><button id="helpClose">Close</button></div></div></div>
 <div class="over" id="over" hidden><div class="box" role="dialog" aria-live="polite"><b id="oText"></b><p class="note" id="oNote"></p><div class="bar" id="oBar"><i></i></div><div class="btns"><button id="oCredit" hidden>Copy song credit</button><button id="oShow" hidden>Show file</button><button id="oStop" class="warn" hidden>Stop and close</button><button id="oClose">Cancel</button></div></div></div>
-<script src="beat.js"></script><script src="thumb.js"></script><script src="plan.js"></script><script src="ideas.js"></script><script src="pro.js"></script><script src="tell.js"></script><script src="sound.js"></script><script src="text.js"></script><script src="fx.js"></script><script src="reel.js"></script>
+<script src="beat.js"></script><script src="thumb.js"></script><script src="plan.js"></script><script src="ideas.js"></script><script src="pro.js"></script><script src="tell.js"></script><script src="sound.js"></script><script src="text.js"></script><script src="fx.js"></script><script src="smooth.js"></script><script src="reel.js"></script>
 </body>
 </html>

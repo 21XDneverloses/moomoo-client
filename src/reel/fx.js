@@ -161,7 +161,8 @@ void main(){
     }
     // The picture between the first one and the next (slot 2), instead of the first (flow.js). -> false: it can't be made here
     between(u, next) { try { this.flow = this.flow || new root.ReelFlow(this.gl); this.made = this.flow.between(this.tex[0], this.tex[2], this.size[0][0], this.size[0][1], u, next); return true; } catch (e) { this.made = null; this.noFlow = e.message; return false; } }
-    forget(i) { this.seen[i] = 0; this.ground[i] = null; this.turns[i]++; }
+    // soft: while it plays the old ground stays until the new one is known, so words behind the players don't blink at a cut
+    forget(i, soft) { this.seen[i] = 0; if (!soft) this.ground[i] = null; else if (i === 0 && soft === 'next') { this.ground[0] = this.ground[1] || this.ground[0]; } this.turns[i]++; }
     // what is written: list = ReelPlan.look().words. -> is there any
     write(slot, list, behind) {
       if (!list.length) return false; const { gl, canvas: c } = this, k = Math.min(1, 1920 / Math.max(c.width, c.height)), W = Math.round(c.width * k), H = Math.round(c.height * k), key = W + 'x' + H + ReelText.keyOf(list); if (key === this.keys[slot]) return true; this.keys[slot] = key;
