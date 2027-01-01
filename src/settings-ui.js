@@ -1578,15 +1578,15 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   }
   // Quick Hats: pictures of every hat and accessory, click to add / remove (up to 8, in the order picked).
   const EMPTY_OFF = [['acc', 'Accessory'], ['both', 'Hat Too'], ['none', 'Nothing']];
-  const HAT_NAMES = '51 Moo Cap|50 Apple Cap|28 Moo Head|29 Pig Head|30 Fluff Head|36 Pandou Head|37 Bear Head|38 Monkey Head|44 Polar Head|35 Fez Hat|42 Enigma Hat|43 Blitz Hat|49 Bob XIII Hat|57 Pumpkin|8 Bummle Hat|2 Straw Hat|15 Winter Cap|5 Cowboy Hat|4 Ranger Hat|18 Explorer Hat|31 Flipper Hat|1 Marksman Cap|10 Bush Gear|48 Halo|6 Soldier Helmet|59 Scout Hat|23 Anti Venom Gear|13 Medic Gear|9 Miners Helmet|32 Musketeer Hat|7 Bull Helmet|22 Emp Helmet|12 Booster Hat|26 Barbarian Armor|60 Frost Helm|61 Crab Shell|21 Plague Mask|46 Bull Mask|14 Windmill Hat|11 Spike Gear|53 Turret Gear|20 Samurai Armor|58 Dark Knight|27 Scavenger Gear|40 Tank Gear|52 Thief Gear|55 Bloodthirster|56 Assassin Gear';
-  const ACC_NAMES = '12 Snowball|9 Tree Cape|10 Stone Cape|3 Cookie Cape|8 Cow Cape|11 Monkey Tail|17 Apple Basket|6 Winter Cape|4 Skull Cape|5 Dash Cape|2 Dragon Cape|1 Super Cape|7 Troll Cape|14 Thorns|15 Blockades|20 Devils Tail|16 Sawblade|13 Angel Wings|19 Shadow Wings|18 Blood Wings|21 Corrupt X Wings';
+  const HAT_NAMES = '56 Assassin Gear|55 Bloodthirster|52 Thief Gear|40 Tank Gear|27 Scavenger Gear|58 Dark Knight|20 Samurai Armor|53 Turret Gear|11 Spike Gear|14 Windmill Hat|46 Bull Mask|21 Plague Mask|61 Crab Shell|60 Frost Helm|26 Barbarian Armor|12 Booster Hat|22 Emp Helmet|7 Bull Helmet|32 Musketeer Hat|9 Miners Helmet|13 Medic Gear|23 Anti Venom Gear|59 Scout Hat|6 Soldier Helmet|48 Halo|10 Bush Gear|1 Marksman Cap|31 Flipper Hat|18 Explorer Hat|4 Ranger Hat|5 Cowboy Hat|15 Winter Cap|2 Straw Hat|8 Bummle Hat|57 Pumpkin|51 Moo Cap|50 Apple Cap|28 Moo Head|29 Pig Head|30 Fluff Head|36 Pandou Head|37 Bear Head|38 Monkey Head|44 Polar Head|35 Fez Hat|42 Enigma Hat|43 Blitz Hat|49 Bob XIII Hat';
+  const ACC_NAMES = '21 Corrupt X Wings|18 Blood Wings|19 Shadow Wings|13 Angel Wings|16 Sawblade|20 Devils Tail|15 Blockades|14 Thorns|7 Troll Cape|1 Super Cape|2 Dragon Cape|5 Dash Cape|4 Skull Cape|6 Winter Cape|17 Apple Basket|11 Monkey Tail|8 Cow Cape|3 Cookie Cape|10 Stone Cape|9 Tree Cape|12 Snowball';
   function hatPick(key) {
     const box = el('div', { class: 'chips', style: 'flex-wrap:wrap;justify-content:flex-start;max-height:230px;overflow-y:auto' });
     const cur = () => String(state[key] || '').split(',').filter(Boolean);
     for (const [k, names] of [['h', HAT_NAMES], ['a', ACC_NAMES]]) for (const n of names.split('|')) {
       const i = n.indexOf(' '), id = k + n.slice(0, i), num = el('span', { style: 'position:absolute;right:3px;top:1px;font-size:11px;font-weight:700' });
-      const c = el('button', { class: 'chip', title: n.slice(i + 1), style: 'position:relative;width:42px;height:42px;padding:4px' },
-        el('img', { src: './img/' + (k === 'a' ? 'accessories/access_' : 'hats/hat_') + n.slice(0, i) + (/^h(11|14|53)$/.test(id) ? '_p' : '') + '.png', alt: n.slice(i + 1), draggable: 'false', style: 'width:100%;height:100%;object-fit:contain' }), num);
+      const c = el('button', { class: 'chip', title: n.slice(i + 1), 'aria-label': n.slice(i + 1), style: 'position:relative;width:42px;height:42px;padding:4px;overflow:hidden;font-size:9px;letter-spacing:0' },
+        el('img', { src: './img/' + (k === 'a' ? 'accessories/access_' : 'hats/hat_') + n.slice(0, i) + (/^h(11|14|53)$/.test(id) ? '_p' : '') + '.png', alt: '', draggable: 'false', style: 'width:100%;height:100%;object-fit:contain' }), num);
       c.paint = () => { const at = cur().indexOf(id); c.classList.toggle('on', at >= 0); num.textContent = at >= 0 ? at + 1 : ''; };
       c.addEventListener('click', () => {
         const list = cur(), at = list.indexOf(id);
