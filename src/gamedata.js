@@ -383,7 +383,19 @@ module.exports = function gameDataPage(initial) {
           else continue;
         } else if (weapon == null && p.skinIndex !== TURRET_HAT && p !== player) continue;
         sample(p, now);
-        const d = Math.hypot(p.x - ox, p.y - oy) + pen;
+        let d;
+        if (weapon != null) {
+          // A weapon's shot starts two body sizes in front of the shooter: in
+          // an insta that is right on top of the enemy, who used to get the
+          // reload. So measure from where the shooter stood, against both the
+          // drawn spot and the newest one the server sent (the drawn one is late).
+          const ahead = 2 * (p.scale || 35), bx = ox - Math.cos(dir) * ahead, by = oy - Math.sin(dir) * ahead;
+          d = Math.hypot(p.x - bx, p.y - by);
+          if (p.toX != null) d = Math.min(d, Math.hypot(p.toX - bx, p.toY - by));
+          // someone whose weapon is still reloading can't have fired it
+          if ((p.reloads[weapon] || 0) - (p.weaponIndex === weapon && p.buildIndex < 0 ? now - p.reloadAt : 0) > 250) pen += 60;
+          d += pen;
+        } else d = Math.hypot(p.x - ox, p.y - oy);
         if (d < bestD) { best = p; bestD = d; }
       }
       if (best && weapon != null) {

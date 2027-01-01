@@ -10,6 +10,7 @@ const T = [
   ['shop-scroll-test.js', (out) => /all passed/.test(out)],
   ['dmg-test.js', (out) => !/FAIL/.test(out)],
   ['gd-test.js', (out) => /extra clears: 0 /.test(out)],
+  ['shot-owner-test.js'],
   ['discord-presence-test.js', (out) => /all tests passed/.test(out)],
   ['online-test.js', (out) => /all tests passed/.test(out)],
   ['counter-test.mjs', (out) => /all tests passed/.test(out)],
