@@ -75,7 +75,10 @@ app.whenReady().then(async () => {
   {
     const p = await page({ quickHatKey: 'Mouse1' });
     await p.move(600, 300); await p.take(); await p.down(600, 300, 'middle'); let s = await p.take(); ok(s.open && !s.game, 'middle mouse as the hold button');
-    await p.up(600, 300, 'middle'); s = await p.take(); ok(!s.open && !s.game, 'let go: gone'); p.w.destroy();
+    await p.up(600, 300, 'middle'); s = await p.take(); ok(!s.open && !s.game, 'let go: gone');
+    await p.js('document.getElementById("touch-controls-fullscreen").addEventListener("mouseup",(e)=>{window.__btn=e.buttons})');
+    await p.down(600, 300); await p.down(600, 300, 'middle'); p.w.webContents.sendInputEvent({ type: 'mouseUp', x: 600, y: 300, button: 'left', clickCount: 1, modifiers: ['middleButtonDown'] }); await wait(40);
+    ok(await p.js('window.__btn') === 0, 'a hit held since before ends when left is let go, with the hold button still down'); await p.up(600, 300, 'middle'); p.w.destroy();
   }
   for (const mode of [{}, { shopRightThrough: false }, { shopClickThrough: true }]) {
     const name = 'shop ' + JSON.stringify(mode) + ': ';

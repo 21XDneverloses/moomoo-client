@@ -1115,5 +1115,8 @@ if (G.visuals) require('./killclipper/clean')(ipcRenderer, contextBridge);
 // Match Replay: the recording's way to the app, and the marker key.
 require('./replay/page')(ipcRenderer, config);
 
+// Mouse buttons and Tab as controls (mousekeys.js), after every overlay that reads the mouse itself.
+if (G.pageTweaks) contextBridge.executeInMainWorld({ func: require('./mousekeys'), args: [{}, (n, down) => ipcRenderer.send('mmc:game-key', n, down)] });
+
 // In-game settings panel (Cmd/Ctrl + , or the Escape menu during a match).
 require('./settings-ui')(ipcRenderer, config);

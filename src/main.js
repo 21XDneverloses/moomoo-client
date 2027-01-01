@@ -1820,6 +1820,11 @@ ipcMain.on('mmc:set', (_e, key, value) => {
   pushCap(); // also rebuilds the menu
 });
 // Zoom In / Zoom Out hotkeys from the page (settings-ui.js): one step, like Cmd/Ctrl + / -.
+// A mouse button (or Tab) bound in the game's own controls: press / release the key that stands for it (mousekeys.js).
+ipcMain.on('mmc:game-key', (e, n, down) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents || !Number.isInteger(n) || n < 19 || n > 24) return;
+  e.sender.sendInputEvent({ type: down ? 'keyDown' : 'keyUp', keyCode: 'F' + n });
+});
 ipcMain.on('mmc:zoom-step', (_e, dir) => { if (dir === 1 || dir === -1) stepZoom(dir); });
 ipcMain.on('mmc:reload', () => { if (win) win.webContents.reload(); });
 // Windows rounds this app's timers to ~15.6 ms by default, so a 1-2 ms rest

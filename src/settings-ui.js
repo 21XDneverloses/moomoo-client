@@ -809,7 +809,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
           row('Clips', 'Watch, rename, keep or delete them in the launcher.', el('button', { class: 'tog on', onclick: () => ipcRenderer.send('kc:open-library') }, 'OPEN LIBRARY')),
           row('Mode', 'Rolling Buffer keeps only the last seconds and saves clips. Live also writes the whole session to disk (counts towards the disk limit).', choice('kcMode', [['buffer', 'Rolling Buffer'], ['live', 'Live Recording']])),
           row('Save Clips Of', '', choice('kcClips', [['both', 'Kills and Deaths'], ['kill', 'Kills Only'], ['manual', 'Only With the Key']])),
-          row('Save Key', 'Saves the last seconds at any time in a match. Click, then press a key (Escape cancels).', keyPick('kcKey', 'F9')),
+          row('Save Key', 'Saves the last seconds at any time in a match. Click, then press a key or mouse button (Escape cancels).', keyPick('kcKey', 'F9')),
           row('Seconds Before', 'How much of the time before the moment is in the clip. Longer uses more memory.', numChoice('kcLength', secs([10, 15, 20, 30, 45, 60, 90, 120]), ' s')),
           row('Seconds After', 'Another kill in that time goes into the same clip.', numChoice('kcAfter', secs([0, 1, 2, 3, 5, 8, 10, 15]), ' s')),
           row('Resolution', 'Never larger than the game itself.', choice('kcRes', [['native', 'Same as the Game'], ['2160', '2160p'], ['1440', '1440p'], ['1080', '1080p'], ['720', '720p'], ['480', '480p']])),
@@ -825,7 +825,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       options: () => [
         el('div', { class: 'info' }, 'One replay for each life, from your spawn until you die. It writes down positions and events, not video, so it is light and files are small. A replay can only show what the server sent you: players off your screen are not in it. Replays stay on this computer.'),
         row('Replays', 'Watch, rename, keep or delete them in the launcher.', el('button', { class: 'tog on', onclick: () => ipcRenderer.send('rp:library') }, 'OPEN REPLAYS')),
-        row('Marker Key', 'Marks this moment while you play. You can add more in the replay. Click, then press a key (Escape cancels).', keyPick('replayMarkKey', 'F7')),
+        row('Marker Key', 'Marks this moment while you play. You can add more in the replay. Click, then press a key or mouse button (Escape cancels).', keyPick('replayMarkKey', 'F7')),
         row('Automatic Markers', 'In the replay: finds everyone\'s kills, multi-kills, deaths, close escapes, big hits, big fights, bosses, traps, weapon upgrades and broken bases. Works on old replays too. Choose whose and which ones to show in the replay\'s Markers tab.', toggle('replayAuto')),
         row('Disk Limit', 'The oldest replays are deleted first. Replays you keep are never deleted.', numChoice('replayDiskMB', [100, 250, 500, 1000, 2000, 5000].map((n) => [n, n < 1000 ? n + ' MB' : n / 1000 + ' GB']), ' MB'))] },
     { id: 'wxp', name: 'Weapon XP', icon: 'sword', cats: ['hud'], desc: 'Progress of the weapon you hold to its next material.',
@@ -861,7 +861,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       key: 'mapExpand',
       options: () => [
         el('div', { class: 'info' }, 'The map can\'t be clicked: moving, aiming, clicks and keys keep going to the game while it is open. The key still does whatever the game uses it for, and does nothing while you type in chat. Gold ore, bosses, trees, rocks, bushes and cacti follow the Detailed Minimap\'s switches.'),
-        row('Map Key', 'Click, then press a key (Escape cancels).', keyPick('mapKey', 'KeyM')),
+        row('Map Key', 'Click, then press a key or mouse button (Escape cancels).', keyPick('mapKey', 'KeyM')),
         row('Key Mode', 'Hold = open while the key is held. Toggle = each press opens / closes it.', choice('mapKeyMode', [['hold', 'Hold'], ['toggle', 'Toggle']])),
         row('Size', 'Share of the window.', slider('mapSize', 30, 95, 5, (v) => v + '%')),
         row('Zoom', 'Whole Map, or a closer window that follows you (buildings show at their real size).', choice('mapZoom', [['1', 'Whole Map'], ['2', '2x'], ['4', '4x'], ['8', '8x']])),
@@ -1044,7 +1044,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       key: 'quickHats',
       options: () => [
         el('div', { class: 'info' }, 'Hold the key in a match. Click a hat to wear it, or hold the click and slide to switch to every hat you touch. Your aim keeps following the mouse, and right-click still hits. Only the ones you own show.'),
-        row('Hold Key', 'Click, then press a key or a side / middle mouse button (Escape cancels).', keyPick('quickHatKey', 'KeyF', true)),
+        row('Hold Key', 'Click, then press a key or mouse button (Escape cancels).', keyPick('quickHatKey', 'KeyF')),
         row('Your Hats', 'Up to 8, in the order you pick them, clockwise from the top. Click one to add or remove it.', hatPick('quickHatList')),
         row('Click In The Middle', 'What a click in the middle of the circle takes off.', choice('quickEmpty', EMPTY_OFF)),
         row('Size', '', slider('quickHatSize', 28, 80, 2, (v) => v + ' px')),
@@ -1208,8 +1208,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       options: () => [
         row('Zoom', 'Like the browser\'s zoom; you still see the same part of the map. Cmd/Ctrl + / − / 0 work too. Applies right away.', zoomControl()),
         row('Zoom Hotkeys', 'Zoom in and out with one key, no Cmd/Ctrl. Does nothing while you type in chat.', toggle('zoomKeys')),
-        row('Zoom In Key', 'Click, then press a key (Escape cancels).', keyPick('zoomInKey', 'Equal')),
-        row('Zoom Out Key', 'Click, then press a key (Escape cancels).', keyPick('zoomOutKey', 'Minus'))] },
+        row('Zoom In Key', 'Click, then press a key or mouse button (Escape cancels).', keyPick('zoomInKey', 'Equal')),
+        row('Zoom Out Key', 'Click, then press a key or mouse button (Escape cancels).', keyPick('zoomOutKey', 'Minus'))] },
 
     { id: 'fps', name: 'FPS Cap', icon: 'gauge', cats: ['performance'], desc: 'Match, lobby and F8 frame-rate caps.',
       value: () => capLabel(state.fpsCap) + (state.fpsCap > 0 ? ' FPS' : ''),
@@ -1363,7 +1363,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     const rows = m.options ? m.options() : [el('div', { class: 'info' }, 'This module has no other settings: the bar switches it on and off.')];
     optCard = null;
     if (isToggle(m) && !m.gameInput && !m.apply)
-      rows.unshift(row('Toggle Key', 'A key that turns ' + m.name + ' on and off while you play. None by default; the key no longer reaches the game. Click, then press a key (Backspace clears).',
+      rows.unshift(row('Toggle Key', 'A key that turns ' + m.name + ' on and off while you play. None by default; the key no longer reaches the game. Click, then press a key or mouse button (Backspace clears).',
         el('div', { style: 'display:flex;justify-content:flex-end;width:100%' }, bindChip('card.' + m.id))));
     ui.optPane.replaceChildren(
       el('div', { class: 'ohead' },
@@ -1396,7 +1396,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     if ((m = /^Digit(\d)$/.exec(code))) return m[1];
     if ((m = /^Numpad(.+)$/.exec(code))) return 'Numpad ' + m[1];
     if ((m = /^Arrow(.+)$/.exec(code))) return m[1] + ' Arrow';
-    if (code === 'Mouse1') return 'Middle Mouse';
+    if ((m = /^Mouse([012])$/.exec(code))) return ['Left', 'Middle', 'Right'][m[1]] + ' Mouse';
     if ((m = /^Mouse([34])$/.exec(code))) return 'Mouse Side ' + (m[1] === '3' ? 1 : 2);
     const named = { Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';',
       Quote: "'", Comma: ',', Period: '.', Slash: '/', Space: 'Space', CapsLock: 'Caps Lock', Enter: 'Enter', Tab: 'Tab',
@@ -1406,7 +1406,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   // "Menu Key": click, then press the key to use. Escape cancels.
   function keyBinder() {
     const b = el('button', { class: 'tog keybind' });
-    const paint = () => { b.textContent = binding === b ? 'PRESS A KEY…' : keyName(menuKey).toUpperCase(); b.classList.toggle('on', binding !== b); b.classList.toggle('wait', binding === b); };
+    const paint = () => { b.textContent = binding === b ? 'KEY OR MOUSE…' : keyName(menuKey).toUpperCase(); b.classList.toggle('on', binding !== b); b.classList.toggle('wait', binding === b); };
     b.addEventListener('click', () => { binding = binding === b ? null : b; paint(); });
     b.paint = paint;
     paint();
@@ -1419,24 +1419,23 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   function menuKeyRefused(b, code) {
     const g = gameKeyUse(code);
     const c = state || launchCfg || {};
+    const own = /^Mouse/.test(code) && code !== menuKey && (keyTaken(code, 'menuKey') || (Object.values(curBinds()).includes(code) ? 'one of your toggle keys' : ''));
     const zoom = c.zoomKeys !== false && (code === (c.zoomInKey || 'Equal') || code === (c.zoomOutKey || 'Minus'));
-    if (!g && !zoom) return false;
+    if (!g && !zoom && !own) return false;
     b.textContent = 'IN USE';
-    b.title = keyName(code) + ' is ' + (g ? 'the game\'s ' + g + ' key' : 'a Zoom key') + '. Pick another key.';
+    b.title = keyName(code) + ' is ' + (g ? 'the game\'s ' + g + ' key' : own || 'a Zoom key') + '. Pick another key.';
     flashBind(b.title, false);
     setTimeout(() => { b.title = ''; b.paint(); }, 1600);
     return true;
   }
   // The same, for another key setting (Expanded Map hotkey).
-  // (mouse: the middle and side mouse buttons can be picked too, saved as Mouse1 / Mouse3 / Mouse4)
-  function keyPick(key, def, mouse) {
+  function keyPick(key, def) {
     const b = el('button', { class: 'tog keybind' });
-    const paint = () => { b.textContent = binding === b ? 'PRESS A KEY…' : keyName(state[key]).toUpperCase(); b.classList.toggle('on', binding !== b); b.classList.toggle('wait', binding === b); };
+    const paint = () => { b.textContent = binding === b ? 'KEY OR MOUSE…' : keyName(state[key]).toUpperCase(); b.classList.toggle('on', binding !== b); b.classList.toggle('wait', binding === b); };
     b.addEventListener('click', () => { binding = binding === b ? null : b; paint(); });
     b.paint = paint;
-    b.mouse = !!mouse;
     b.onKey = (code) => {
-      const taken = mouse && !/^Mouse/.test(code) ? keyTaken(code) || (Object.values(curBinds()).includes(code) ? 'one of your toggle keys' : '') : '';
+      const taken = key === 'quickHatKey' || /^Mouse/.test(code) ? keyTaken(code, key) || (Object.values(curBinds()).includes(code) ? 'one of your toggle keys' : '') : '';
       if (taken) { b.textContent = 'IN USE'; flashBind(keyName(code) + ' is ' + taken + ': pick another key', false); setTimeout(paint, 1500); return; }
       set(key, code); paint();
     };
@@ -1458,7 +1457,8 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     let m;
     if ((m = /^Key([A-Z])$/.exec(code))) return m[1].charCodeAt(0);
     if ((m = /^Digit(\d)$/.exec(code))) return 48 + Number(m[1]);
-    return { Space: 32, Enter: 13, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }[code] || 0;
+    if ((m = /^Mouse([0-4])$/.exec(code))) return 131 + Number(m[1]);   // the keys that stand for them (mousekeys.js)
+    return { Tab: 130, Space: 32, Enter: 13, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }[code] || 0;
   }
   function gameKeyUse(code) {
     const kc = codeToKeyCode(code);
@@ -1471,14 +1471,17 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     for (const [id, v] of Object.entries(saved)) if (v === kc && !GAME_KEYS[id]) return 'a game key bind';
     return '';
   }
-  function keyTaken(code) {
+  function keyTaken(code, self) {
     const c = state || launchCfg || {};
-    if (code === menuKey) return 'the Menu Key';
+    if (code === menuKey && self !== 'menuKey') return 'the Menu Key';
     const g = gameKeyUse(code);
     if (g) return 'the game\'s ' + g + ' key';
-    if (c.zoomKeys !== false && (code === (c.zoomInKey || 'Equal') || code === (c.zoomOutKey || 'Minus'))) return 'a Zoom key';
+    if (c.zoomKeys !== false && ((self !== 'zoomInKey' && code === (c.zoomInKey || 'Equal')) || (self !== 'zoomOutKey' && code === (c.zoomOutKey || 'Minus')))) return 'a Zoom key';
+    // A mouse button does one thing only.
+    if (/^Mouse/.test(code)) for (const [k, label] of Object.entries(PICK_KEYS)) if (k !== self && c[k] === code) return 'your ' + label;
     return '';
   }
+  const PICK_KEYS = { mapKey: 'Map Key', kcKey: 'Save Clip key', replayMarkKey: 'replay Marker Key', quickHatKey: 'Quick Hats key' };
   function setBind(id, code) {
     const next = {};
     for (const [k, v] of Object.entries(curBinds())) if (k !== id && v !== code) next[k] = v;   // one key = one switch
@@ -1488,7 +1491,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   }
   // The small key chip: click, then press a key. Backspace / Delete clears it, Escape cancels.
   function bindChip(id) {
-    const b = el('button', { class: 'mini kb', title: 'Key that turns this on / off in the game: click, then press a key. Backspace or Delete = no key. Escape cancels.' });
+    const b = el('button', { class: 'mini kb', title: 'Key that turns this on / off in the game: click, then press a key or mouse button. Backspace or Delete = none. Escape cancels.' });
     let note = '';
     const paint = () => {
       const code = curBinds()[id];
@@ -1727,7 +1730,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       gpuInfo,
       node: el('div', { class: 'scroll', style: 'padding-top:14px' },
         section('MOD MENU',
-          row('Menu Key', 'Opens and closes this menu. Click, then press any key (Escape cancels). Not used while you type in chat or a text box. ' + (isMac ? '⌘,' : 'Ctrl+,') + ' and Escape still work too.', keyBinder())),
+          row('Menu Key', 'Opens and closes this menu. Click, then press any key or mouse button (Escape cancels). Not used while you type in chat or a text box. ' + (isMac ? '⌘,' : 'Ctrl+,') + ' and Escape still work too.', keyBinder())),
         section('DISPLAY',
           row('Render Scaling', '100 = your screen\'s full resolution. Lower = blurrier but lighter for your graphics card. Applies right away.', slider('renderPct', 25, 100, 5, (v) => v + '%', () => { if (!hooked('native')) needs('reload'); })),
           row('Grid', 'The game\'s map grid (the same switch as the Map Grid card). Applies right away.',
@@ -1958,11 +1961,6 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     host = el('div', { id: 'mmc-settings-host' });
     root = host.attachShadow({ mode: 'closed' });
     // a click anywhere but the key button that is waiting for a key stops the wait
-    root.addEventListener('mousedown', (e) => {
-      if (!binding || !binding.mouse || ![1, 3, 4].includes(e.button)) return;
-      e.preventDefault(); e.stopImmediatePropagation();
-      const b = binding; binding = null; b.onKey('Mouse' + e.button);
-    }, true);
     root.addEventListener('mousedown', (e) => { if (binding && !e.composedPath().includes(binding)) stopBinding(); }, true);
     const toastText = el('span', {});
     const toastBtn = el('button', { class: 'btn primary', onclick: () => ipcRenderer.send('mmc:update-install') }, 'Restart');
@@ -2116,6 +2114,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
   // Would Escape mean something to the game right now? Then leave it alone.
   function gameWantsEscape(e) {
     if (isTextBox(e.target) || isTextBox(document.activeElement)) return true;
+    if (gameCapturing()) return true;   // it cancels the key bind
     return ['chatHolder', 'storeMenu', 'allianceMenu', 'settingsPopup'].some(isShown);
   }
 
@@ -2179,7 +2178,7 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     return isTextBox(root && root.activeElement);
   }
 
-  window.addEventListener('keydown', (e) => {
+  const onKeyDown = (e) => {
     // A key button left waiting when the menu closed never takes a key from
     // the game (it used to grab your next key, even the Menu Key).
     if (binding && !panelOpen) { const b = binding; binding = null; b.paint(); for (const c of bindChips) c.paint(); }
@@ -2274,9 +2273,10 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
     // Keep keys away from the game while a menu is open (but the GAME tab's
     // key binds need them).
     if (open && !gs) e.stopImmediatePropagation();
-  }, true);
+  };
+  window.addEventListener('keydown', onKeyDown, true);
   // Key-up shouldn't reach the game either while a menu is open.
-  window.addEventListener('keyup', (e) => {
+  const onKeyUp = (e) => {
     const isMenu = isMenuKey(e);
     if (isMenu || e.key === 'Shift') logMenuKey('up', e);
     if (isMenu) menuDown = false;
@@ -2290,7 +2290,21 @@ module.exports = function settingsUI(ipcRenderer, launchCfg) {
       }
     }
     if ((panelOpen && !gs) || escOpen) e.stopImmediatePropagation();
-  }, true);
+  };
+  window.addEventListener('keyup', onKeyUp, true);
+  // Mouse buttons work as keys here too (mousekeys.js).
+  const onMouseKey = require('./mousekey-listen');
+  onMouseKey('down', onKeyDown);
+  onMouseKey('up', onKeyUp);
+  // The game is about to take a mouse button as a control: not one the mod menu already uses.
+  onMouseKey('game', (e) => {
+    if (binding) { e.preventDefault(); onKeyDown(e); return; }   // a key button of ours waits too: it is the newer one
+    const code = e.code, used = code === menuKey ? 'the Menu Key' : Object.values(curBinds()).includes(code) ? 'one of your toggle keys' : keyTaken(code, 'game');
+    if (!used || /^the game/.test(used)) return;
+    e.preventDefault();
+    ensure();
+    flashBind(keyName(code) + ' is ' + used + ' in the mod menu: pick another', false);
+  });
   // Toggle keys (and a Menu Key) that landed on a key the game needs: before
   // 1.0.56 a "+ KEY" button left waiting grabbed the next key you pressed, so
   // W, a number key or Space could end up switching a setting instead of

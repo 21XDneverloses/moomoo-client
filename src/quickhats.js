@@ -7,7 +7,7 @@
 //   right click          still hits in the game; a hit you were already holding goes on
 // Aim is never touched: the game keeps getting every mouse move. The circle follows when the
 // mouse moves away, so the hats are always next to the cursor.
-//   quickHats        on / off            quickHatKey   KeyboardEvent.code, or Mouse1 / Mouse3 / Mouse4
+//   quickHats        on / off            quickHatKey   KeyboardEvent.code, or Mouse1 - Mouse4
 //   quickHatList     'h7,h40,a11': h = hat id, a = accessory id, in order around the circle
 //   quickHatSize     picture size, px    quickHatOpacity  %
 //   quickEmpty       what a click in the middle takes off: 'acc' | 'both' | 'none'
@@ -158,7 +158,7 @@ module.exports = function quickHats(initial) {
     mx = e.clientX; my = e.clientY;
     if (e.button !== 0) {
       const code = 'Mouse' + e.button;
-      if (code === hotkey() && e.button !== 2 && canOpen(e)) { stop(e); held = code; show(); }
+      if (code === hotkey() && canOpen(e)) { stop(e); held = code; show(); }
       return;
     }
     swallow = false;
@@ -185,7 +185,13 @@ module.exports = function quickHats(initial) {
   window.addEventListener('mouseup', (e) => {
     if (!e.isTrusted) return;
     if (held && 'Mouse' + e.button === held) { stop(e); held = ''; hide(); return; }
-    if (e.button !== 0 || !swallow) return;
+    if (e.button !== 0) return;
+    if (!swallow) {
+      // A hit started before the hats opened: the game stops it only when no button is down, and the held one isn't a hit.
+      const bit = { Mouse1: 4, Mouse2: 2, Mouse3: 8, Mouse4: 16 }[held];
+      if (bit && e.buttons & bit) Object.defineProperty(e, 'buttons', { value: e.buttons & ~bit, configurable: true });
+      return;
+    }
     stop(e);
     if (open && slide && !slide.touched && !at(e.clientX, e.clientY)) takeOff();
     slide = null;

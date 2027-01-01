@@ -1202,15 +1202,22 @@ module.exports = function hudModsPage(initial) {
     if (document.querySelector && document.querySelector('#mmc-settings-host[data-open]')) return true;
     return shown('chatHolder');   // the game's chat box is open
   };
-  // Passive: the key still reaches the game; nothing is prevented or sent.
-  window.addEventListener('keydown', (e) => {
+  // Passive: a key still reaches the game; nothing is prevented or sent.
+  const mapDown = (e) => {
     if (!cfg.mapExpand || !cfg.mapKey || e.code !== cfg.mapKey || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (typing(e) || !inHud()) return;
     if (cfg.mapKeyMode === 'toggle') setMapOpen(!mapOpen); else setMapOpen(true);
-  }, { capture: true, passive: true });
-  window.addEventListener('keyup', (e) => {
-    if (cfg.mapKeyMode !== 'toggle' && e.code === cfg.mapKey) setMapOpen(false);
-  }, { capture: true, passive: true });
+    return true;
+  };
+  const mapUp = (e) => { if (cfg.mapKeyMode !== 'toggle' && e.code === cfg.mapKey) setMapOpen(false); };
+  window.addEventListener('keydown', mapDown, { capture: true, passive: true });
+  window.addEventListener('keyup', mapUp, { capture: true, passive: true });
+  // The same from a mouse button (mousekeys.js); that click stays out of the game.
+  window.addEventListener('mmc-key', (e) => {
+    const [what, code] = String(e.detail).split(' ');
+    if (what === 'up') mapUp({ code });
+    else if (what === 'down' && mapDown({ code, target: document.activeElement })) e.preventDefault();
+  });
   window.addEventListener('blur', () => { if (cfg.mapKeyMode !== 'toggle') setMapOpen(false); });
 
   function drawBig(G, now) {
