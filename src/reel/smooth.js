@@ -4,7 +4,7 @@
 // decoded, a little ahead of time, and the next shot is ready before its cut.
 /* global ReelPlan, VideoDecoder, EncodedVideoChunk */
 (function (root) {
-  const P = ReelPlan, PIECE = 6000, AHEAD = 1100, STEP = 1000 / 72, KEEP = 24;
+  const P = ReelPlan, PIECE = 3000, AHEAD = 1100, STEP = 1000 / 72, KEEP = 48;
   class ReelSmooth {
     // o: { url(name), pure(shot) -> { on, late }, fx() }
     constructor(o) { this.o = o; this.have = new Map(); this.pieces = new Map(); this.on = new Map(); this.left = 0; this.hold = null; this.holdKey = ''; this.supported = typeof VideoDecoder !== 'undefined'; }
