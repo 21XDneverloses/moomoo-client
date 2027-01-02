@@ -3,6 +3,7 @@
 // the graphics card where there is one, else H.264 from the processor) is copied to
 // H.264 by the card, by the processor, during a "match", and with no encoder at all.
 // A local stand-in for the file host gets the uploads: nothing leaves the computer.
+// The copy has an even 120 FPS.
 //   npx electron test/killclipper/convert-test.js
 const path = require('path'), fs = require('fs'), os = require('os'), http = require('http');
 const { app, BrowserWindow, ipcMain, session } = require('electron');
@@ -55,7 +56,7 @@ app.whenReady().then(async () => {
     const f = path.join(data, 'got.mp4'); fs.writeFileSync(f, got); const v = await read(f), S = v.samples;
     return { r, s, v, S, same: got.equals(fs.readFileSync(clip)), text: `${name}: ${v.codec} ${S.length} frames, ${((S[S.length - 1].ts - S[0].ts) / 1e6).toFixed(2)} s long, ${(got.length / 1e6).toFixed(1)} MB, took ${s.toFixed(1)} s` };
   };
-  const full = (x) => x.v.codec === 'avc1' && x.S.length === 288 && Math.abs(x.S[287].ts - 1993056) < 3000 && !x.r.original;
+  const full = (x) => x.v.codec === 'avc1' && x.S.length === 240 && x.S.every((s, i) => Math.abs(s.ts - x.S[0].ts - i * 1e6 / 120) < 30) && !x.r.original;
   let x = await one('', 'as shipped'); ok(full(x), x.text);
   x = await one('prefer-software', 'processor only'); ok(full(x), x.text);
   share.hold(true); setTimeout(() => share.hold(false), 5000);

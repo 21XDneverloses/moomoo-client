@@ -132,7 +132,9 @@ function tick() {
   // The sound's clock moves in steps, the computer's doesn't: that one is followed, and drawn towards the sound
   const heard = startedT + (ctx.currentTime - (ctx.outputLatency || 0) - startedAt) * 1000; { T += Math.min(gap, 250); const off = heard - T; if (Math.abs(off) > 90) T = heard; else T += off * 0.06; }
   if (smLeft > 0 && now - asked > 1500) { asked = now; wantSmooth(true); }        // (the copies ahead of the playhead first)
-  if (T >= L.total) { stop(); T = 0; still(); return; } T = Math.max(0, T); stats.ticks++; if (gap > pace * 1.6) stats.late++; slowed = slowed * 0.97 + (gap > pace * 1.6 && !document.hidden ? 0.03 : 0); if (slowed > 0.4 && pace < 10) { eased = now; rests = now - back < 15000 ? Math.min(30000, rests * 2) : 3000; pace *= 2; slowed = 0; } else if (eased && slowed < 0.02 && now - eased > rests) { eased = 0; back = now; setPace(); } else if (slowed > 0.3 && pace >= 10 && quality > 0.5) { quality -= 0.25; slowed = 0; fit(); }       // (too much for this computer: half the pictures first, and all of them again after some calm seconds, then smaller ones)
+  if (T >= L.total) { stop(); T = 0; still(); return; } T = Math.max(0, T);
+  if (smLeft > 0 && !play.gave && !copiesFor(T, 200)) { stop(); play(true); return; }        // (the next part has no copy yet: a short wait instead of stuttering)
+  stats.ticks++; if (gap > pace * 1.6) stats.late++; slowed = slowed * 0.97 + (gap > pace * 1.6 && !document.hidden ? 0.03 : 0); if (slowed > 0.4 && pace < 10) { eased = now; rests = now - back < 15000 ? Math.min(30000, rests * 2) : 3000; pace *= 2; slowed = 0; } else if (eased && slowed < 0.02 && now - eased > rests) { eased = 0; back = now; setPace(); } else if (slowed > 0.3 && pace >= 10 && quality > 0.5) { quality -= 0.25; slowed = 0; fit(); }       // (too much for this computer: half the pictures first, and all of them again after some calm seconds, then smaller ones)
   try { render(); head(); } finally { nextTick(); }
 }
 const QUALITY = [['seeFps', 'full', String], ['seeHigh', '1080', Number], ['fps', '120', (v) => (v === '60' ? 60 : v)], ['sharp', 'normal', String]];
@@ -152,11 +154,16 @@ function start() {
   startedAt = ctx.currentTime + 0.03; startedT = T; if (sound) { node = ctx.createBufferSource(); node.buffer = sound; node.connect(ctx.destination); node.start(startedAt, Math.min(T, L.total) / 1000); }
 }
 let soundT = 0; function soundSoon() { clearTimeout(soundT); soundT = setTimeout(() => { if (!playing && L && L.total > 0 && ready) soundMade().catch(() => {}); }, 700); }       // made ahead, so it starts at once
-async function play() {
+// Are the copies there for what is seen from t on, for so long
+function copiesFor(t, ms) { for (let i = P.shotAt(L, t), n = i; i < L.shots.length && L.shots[i].t0 - (L.shots[i].over || 0) <= t + ms; i++) if (!SM.can(L, i, i === n ? t : undefined)) return false; return true; }
+async function play(more) {
   if (playing) { if (!play.on && performance.now() - play.at < 8000) return; return stop(); } if (!reel.shots.length) return say('Add a clip first.', true); ctx = ctx || new AudioContext({ sampleRate: ReelSound.RATE }); if (T >= L.total - 50) T = 0;
   playing = true; play.at = performance.now(); $('play').textContent = '…'; $('play').setAttribute('aria-label', 'Getting ready'); play.on = false; app.call('gentle', smLeft < 1).then((r) => { if (r) { screenHz = r.hz || screenHz; free = !!r.free; setPace(); } }); Object.assign(stats, { ticks: 0, late: 0, pics: 0, video: 0 }); slowed = 0; eased = 0; back = -1e9; const mine = {}; play.now = mine;
   // Copies still being made: those at the playhead come first, and it starts when they are there
-  if (smLeft > 0 && !SM.can(L, P.shotAt(L, T), T)) { wantSmooth(true); const t0 = performance.now(), near = () => { const i = P.shotAt(L, T); return SM.can(L, i, T) && (i + 1 >= L.shots.length || SM.can(L, i + 1)); }; say('Getting this part ready…', false, 8000); while (playing && play.now === mine && smLeft > 0 && !near() && performance.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 40)); if (playing) say(''); if (play.now !== mine || !playing) return; }
+  if (more !== true) play.gave = false; if (smLeft > 0 && !copiesFor(T, more === true ? 5000 : 3000)) {
+    wantSmooth(true); const t0 = performance.now(); say('Getting this part ready…', false, 20000); while (playing && play.now === mine && smLeft > 0 && !copiesFor(T, 5000) && performance.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 40));
+    if (playing) say(''); if (play.now !== mine || !playing) return; play.gave = smLeft > 0 && !copiesFor(T, 200);       // (nothing comes, a match is on for example: from the recordings then)
+  }
   try { const [fine] = await Promise.all([soundMade(), SM.warm(L, T, 700)]); if (!fine && playing && play.now === mine) await soundMade(); await ctx.resume(); } catch (e) { if (playing && play.now === mine) { stop(); say('The sound couldn\'t be made (' + e.message + ').', true); app.call('took', 'play failed: ' + e.message); } return; } noTick(); if (playing && play.now === mine) { play.on = true; $('play').textContent = '❚❚'; $('play').setAttribute('aria-label', 'Pause'); start(); lastTick = due = performance.now(); nextTick(); }        // (at the screen's pace: FPS Unlock runs this far more often, tick() waits for its turn)
 }
 function stop() { if (!playing) return; playing = false; turn++; noTick(); app.call('gentle', false); SM.rest(); if (stats.ticks > 200) app.call('took', `preview: ${stats.ticks} pictures, ${stats.late} late, ${stats.video} without a copy, size ${quality}, ${Math.round(1000 / pace)} FPS`); refit = quality < 1; if (node) { try { node.stop(); } catch { /* not started */ } node = null; } for (const p of pool.values()) p.v.pause(); if (ctx) ctx.suspend(); $('play').textContent = '▶'; $('play').setAttribute('aria-label', 'Play'); still(); }
