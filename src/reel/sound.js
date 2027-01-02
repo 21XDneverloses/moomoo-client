@@ -7,7 +7,8 @@
 (function (root) {
   const RATE = 48000, FADE = 1.4;
   // buffer: the song (or null)  L: ReelPlan.layout()  -> an AudioBuffer as long as the reel
-  function render(buffer, L, reel) {
+  async function render(buffer, L, reel) {
+    const all = soundsOf(L, reel), much = reel && Number.isFinite(reel.sfx) ? reel.sfx : 1, bits = all.length && much ? await pieces(all.filter((h) => !((reel && reel.marks) || []).some((m) => m.kind === 'sfx' && h.t >= m.a && h.t < m.b))) : [];
     const secs = L.total / 1000, ctx = new OfflineAudioContext(2, Math.max(1, Math.round(secs * RATE)), RATE), g = ctx.createGain(), duck = ctx.createGain(), step = ctx.createGain(); g.connect(ctx.destination); const mix = ReelPlan.cleanPro(reel || {}).mix || {}, marks = (reel && reel.marks) || [], own = ctx.createGain(); let tail = step; duck.connect(step);
     if (mix.bass) { const b = ctx.createBiquadFilter(); b.type = 'lowshelf'; b.frequency.value = 130; b.gain.value = mix.bass; tail.connect(b); tail = b; }
     { const l = marks.filter((m) => m.kind === 'muffle' && m.a < L.total); if (l.length) { const b = ctx.createBiquadFilter(); b.type = 'lowpass'; b.Q.value = 0.8; b.frequency.setValueAtTime(20000, 0); for (const m of l) { const a = m.a / 1000, z = Math.min(secs, m.b / 1000), e = Math.min(0.12, (z - a) / 3); b.frequency.setValueAtTime(20000, a); b.frequency.exponentialRampToValueAtTime(420, a + e); b.frequency.setValueAtTime(420, z - e); b.frequency.exponentialRampToValueAtTime(20000, z); } tail.connect(b); tail = b; } }
@@ -19,18 +20,24 @@
       e.gain.setValueAtTime(1, Math.max(t + 0.004, t + len - 0.004)); e.gain.linearRampToValueAtTime(0, t + len);
       s.start(t, from, len);
     }
-    const all = soundsOf(L, reel), much = reel && Number.isFinite(reel.sfx) ? reel.sfx : 1, loud = all.length && much ? 0.78 : 1; duck.gain.setValueAtTime(loud, 0);
+    const loud = all.length && much ? 0.78 : 1; duck.gain.setValueAtTime(loud, 0);
     if (L.drop > 0) { const d = L.drop / 1000, q = Math.max(0, d - L.beat / 1000); duck.gain.setValueAtTime(loud, q); duck.gain.linearRampToValueAtTime(0.12, q + 0.05); duck.gain.setValueAtTime(0.12, d - 0.006); duck.gain.linearRampToValueAtTime(loud, d); }
     if (all.length && much) {
-      const fx = ctx.createGain(), air = noise(ctx); fx.gain.value = much; fx.connect(g); let was = -1;
+      const fx = ctx.createGain(); fx.gain.value = much; for (const p of bits) { const s = ctx.createBufferSource(); s.buffer = p.buffer; s.connect(fx); s.start(p.at); } fx.connect(g); let was = -1;
       for (const h of all) {
-        const t = h.t / 1000; if (marks.some((m) => m.kind === 'sfx' && h.t >= m.a && h.t < m.b)) continue; SOUND[h.kind](ctx, fx, air, t, h);
+        const t = h.t / 1000; if (marks.some((m) => m.kind === 'sfx' && h.t >= m.a && h.t < m.b)) continue;
         // the song steps back for a moment, so a kill feels heavy
         if (h.kind === 'kill' && t > was) { const low = 1 - Math.min(0.85, h.v * 0.75 * Math.min(1, much) * (mix.duck === undefined ? 1 : mix.duck)); step.gain.setValueAtTime(1, Math.max(0, t - 0.004)); step.gain.linearRampToValueAtTime(low, t + 0.004); step.gain.setTargetAtTime(1, t + 0.05, 0.07); was = t + 0.35; step.gain.setValueAtTime(1, was); }
       }
     }
     if (mix.in) { const a = Math.min(mix.in / 1000, secs / 2); g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(1, a); } const f = Math.max(0.01, Math.min(mix.out === undefined ? FADE : mix.out / 1000, secs / (mix.in ? 2 : mix.out === undefined ? 3 : 1))); g.gain.setValueAtTime(1, secs - f); g.gain.linearRampToValueAtTime(0, secs);
     return ctx.startRendering();
+  }
+  // The made sounds, some seconds at a time and side by side: hundreds of them in one go took many seconds for a whole song. -> [{ at (s), buffer }]
+  async function pieces(list) {
+    const groups = []; for (const h of list) { const g = groups[groups.length - 1]; if (g && h.t - g.at < 6000 && g.l.length < 40) g.l.push(h); else groups.push({ at: Math.floor(h.t), l: [h] }); } let next = 0; const out = new Array(groups.length);
+    const work = async () => { while (next < groups.length) { const i = next++, g = groups[i], end = Math.max(...g.l.map((h) => (h.to || h.t + (h.ms || 0)) + 1300)), c = new OfflineAudioContext(2, Math.ceil((end - g.at) * RATE / 1000), RATE), air = noise(c), fx = c.createGain(); fx.connect(c.destination); for (const h of g.l) SOUND[h.kind](c, fx, air, (h.t - g.at) / 1000, h.to ? { ...h, t: h.t - g.at, to: h.to - g.at } : { ...h, t: h.t - g.at }); out[i] = { at: g.at / 1000, buffer: await c.startRendering() }; } };
+    await Promise.all([work(), work(), work(), work()]); return out;
   }
   // What is heard besides the song, in order: [{ t, kind: kill | hit | swing | air | rise, v (how loud), to (rise: until when), ms, side (-1..1) }]
   function soundsOf(L, reel) {

@@ -130,10 +130,11 @@ function tick() {
 }
 let pace = 1000 / 60, due = 0, asked = 0, lastTick = 0, slowed = 0, quality = 1, refit = false; const paceOf = (hz) => { let d = 1; while (hz / d > 85) d++; return 1000 / (hz / d); };
 // The reel's sound, made if something changed. What plays goes on until the new one is there. -> is it still wanted
+let making = null;       // (asked for twice, made once)
 async function soundMade() {
   const mine = ++turn;
   const key = JSON.stringify([song && song.file, L.total, L.from, L.loop, L.drop, !!buffer, reel.sfx, reel.mix, (reel.marks || []).filter((m) => /^(song|muffle|sfx)$/.test(m.kind)), (reel.fx.impact || reel.fx.swings || reel.fx.riser) && [reel.fx, reel.dose, L.peaks, L.shots.map((x) => [x.t0, x.shot.from, x.shot.to, x.kills, x.big, x.over, !!x.aim])]]);
-  if (key !== soundKey) { const s = L.total > 0 ? await ReelSound.render(buffer, L, reel) : null; if (mine !== turn) return false; sound = s; soundKey = key; }
+  if (key !== soundKey) { if (!making || making.key !== key) making = { key, sound: L.total > 0 ? ReelSound.render(buffer, L, reel) : null }; const s = await making.sound; if (mine !== turn) return false; sound = s; soundKey = key; }
   return mine === turn;
 }
 async function resound() { if (await soundMade() && playing && play.on) { await ctx.resume(); if (playing && play.on) start(); } }
@@ -143,11 +144,11 @@ function start() {
 }
 let soundT = 0; function soundSoon() { clearTimeout(soundT); soundT = setTimeout(() => { if (!playing && L && L.total > 0 && ready) soundMade().catch(() => {}); }, 700); }       // made ahead, so it starts at once
 async function play() {
-  if (playing) return stop(); if (!reel.shots.length) return say('Add a clip first.', true); ctx = ctx || new AudioContext({ sampleRate: ReelSound.RATE }); if (T >= L.total - 50) T = 0;
-  playing = true; $('play').textContent = '❚❚'; $('play').setAttribute('aria-label', 'Pause'); play.on = false; app.call('gentle', smLeft < 1).then((r) => { if (r && r.hz) pace = paceOf(r.hz); }); Object.assign(stats, { ticks: 0, late: 0, pics: 0, video: 0 }); slowed = 0; const mine = {}; play.now = mine;
+  if (playing) { if (!play.on && performance.now() - play.at < 8000) return; return stop(); } if (!reel.shots.length) return say('Add a clip first.', true); ctx = ctx || new AudioContext({ sampleRate: ReelSound.RATE }); if (T >= L.total - 50) T = 0;
+  playing = true; play.at = performance.now(); $('play').textContent = '…'; $('play').setAttribute('aria-label', 'Getting ready'); play.on = false; app.call('gentle', smLeft < 1).then((r) => { if (r && r.hz) pace = paceOf(r.hz); }); Object.assign(stats, { ticks: 0, late: 0, pics: 0, video: 0 }); slowed = 0; const mine = {}; play.now = mine;
   // Copies still being made: those at the playhead come first, and it starts when they are there
-  if (smLeft > 0 && !SM.can(L, P.shotAt(L, T), T)) { wantSmooth(true); const t0 = performance.now(), near = () => { const i = P.shotAt(L, T); return SM.can(L, i, T) && (i + 1 >= L.shots.length || SM.can(L, i + 1)); }; say('Getting this part ready…'); while (playing && play.now === mine && smLeft > 0 && !near() && performance.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 40)); if (playing) say(''); if (play.now !== mine || !playing) return; }
-  await Promise.all([soundMade(), SM.warm(L, T, 700)]); await ctx.resume(); cancelAnimationFrame(loop); if (playing && play.now === mine) { play.on = true; start(); lastTick = due = performance.now(); loop = requestAnimationFrame(tick); }        // (at the screen's pace: FPS Unlock runs this far more often, tick() waits for its turn)
+  if (smLeft > 0 && !SM.can(L, P.shotAt(L, T), T)) { wantSmooth(true); const t0 = performance.now(), near = () => { const i = P.shotAt(L, T); return SM.can(L, i, T) && (i + 1 >= L.shots.length || SM.can(L, i + 1)); }; say('Getting this part ready…', false, 8000); while (playing && play.now === mine && smLeft > 0 && !near() && performance.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 40)); if (playing) say(''); if (play.now !== mine || !playing) return; }
+  try { const [fine] = await Promise.all([soundMade(), SM.warm(L, T, 700)]); if (!fine && playing && play.now === mine) await soundMade(); await ctx.resume(); } catch (e) { if (playing && play.now === mine) { stop(); say('The sound couldn\'t be made (' + e.message + ').', true); app.call('took', 'play failed: ' + e.message); } return; } cancelAnimationFrame(loop); if (playing && play.now === mine) { play.on = true; $('play').textContent = '❚❚'; $('play').setAttribute('aria-label', 'Pause'); start(); lastTick = due = performance.now(); loop = requestAnimationFrame(tick); }        // (at the screen's pace: FPS Unlock runs this far more often, tick() waits for its turn)
 }
 function stop() { if (!playing) return; playing = false; turn++; cancelAnimationFrame(loop); app.call('gentle', false); SM.rest(); if (stats.ticks > 200) app.call('took', `preview: ${stats.ticks} pictures, ${stats.late} late, ${stats.video} without a copy, size ${quality}`); refit = quality < 1; if (node) { try { node.stop(); } catch { /* not started */ } node = null; } for (const p of pool.values()) p.v.pause(); if (ctx) ctx.suspend(); $('play').textContent = '▶'; $('play').setAttribute('aria-label', 'Play'); still(); }
 function go(t) { const on = playing; if (on) stop(); T = Math.max(0, Math.min(t, Math.max(0, L.total - 1))); if (on) play(); else still(); }
