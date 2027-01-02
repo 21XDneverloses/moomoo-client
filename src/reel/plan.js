@@ -531,7 +531,7 @@
   function cleanPro(r) {
     const f = r.fade || {}, fade = {}; for (const k of ['in', 'out']) if (Number.isFinite(f[k])) fade[k] = clamp(Math.round(f[k]), 0, 20000); if (f.white === true) fade.white = true;
     const t = r.sign && plainText(r.sign.text).trim(), grade = ranged(GRADE, r.grade), mix = ranged(MIX, r.mix), marks = cleanMarks(r.marks);
-    return { ...(Object.keys(grade).length ? { grade } : {}), ...(Object.keys(mix).length ? { mix } : {}), ...(Object.keys(fade).length ? { fade } : {}), ...(marks.length ? { marks } : {}), ...(t ? { sign: { text: t.slice(0, 40), at: PLACES.includes(r.sign.at) ? r.sign.at : 'bottomright', size: clamp(num(r.sign.size, 1), 0.5, 2.5) } } : {}), ...(Number.isFinite(r.over) ? { over: clamp(Math.round(r.over), 60, 900) } : {}) };
+    return { ...(r.fps === 60 || r.fps === 'screen' ? { fps: r.fps } : {}), ...(r.sharp === 'high' ? { sharp: 'high' } : {}), ...(r.seeFps === 'half' || r.seeFps === '60' ? { seeFps: r.seeFps } : {}), ...(r.seeHigh === 720 ? { seeHigh: 720 } : {}), ...(Object.keys(grade).length ? { grade } : {}), ...(Object.keys(mix).length ? { mix } : {}), ...(Object.keys(fade).length ? { fade } : {}), ...(marks.length ? { marks } : {}), ...(t ? { sign: { text: t.slice(0, 40), at: PLACES.includes(r.sign.at) ? r.sign.at : 'bottomright', size: clamp(num(r.sign.size, 1), 0.5, 2.5) } } : {}), ...(Number.isFinite(r.over) ? { over: clamp(Math.round(r.over), 60, 900) } : {}) };
   }
   function marked(reel, T, o) {
     let g = reel.grade ? { ...reel.grade } : null;

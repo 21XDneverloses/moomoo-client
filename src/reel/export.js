@@ -45,15 +45,16 @@ async function lateness(out, conf, L) {
 }
 
 // ---- pictures ----
-async function encoderFor(w, h, fps, hw) {
+async function encoderFor(w, h, fps, hw, sharp) {
   for (let f = fps; f; f = lowerFps(f)) for (const codec of codecs('h264', w, h, f)) {
-    const c = { codec, width: w, height: h, framerate: f, bitrate: Math.min(80, autoMbps(w, h, fps, false) * 1.4) * 1e6, bitrateMode: 'variable', latencyMode: 'quality', hardwareAcceleration: hw, avc: { format: 'avc' } };
+    const c = { codec, width: w, height: h, framerate: Math.min(120, f), bitrate: Math.min(80, autoMbps(w, h, fps, false) * 1.4 * (sharp || 1)) * 1e6, bitrateMode: 'variable', latencyMode: 'quality', hardwareAcceleration: hw, avc: { format: 'avc' } };
     try { if ((await VideoEncoder.isConfigSupported(c)).supported) return c; } catch { /* next */ }
   }
   return null;
 }
 async function attempt(job, sound, L, hw) {
-  const { reel, width: W, height: H, fps } = job, conf = await encoderFor(W, H, fps, hw); if (!conf) throw new Error('no H.264 encoder');
+  const { reel, width: W, height: H, fps } = job, conf = await encoderFor(W, H, fps, hw, job.sharp);       // (graphics cards say no to more than 120, the file still has every picture)
+  if (!conf) throw new Error('no H.264 encoder');
   const frames = Math.max(2, Math.round(L.total / 1000 * fps)), canvas = new OffscreenCanvas(W, H), fx = new ReelFx(canvas, true); fx.scene = (i) => { const a = reel.shots[i] && (job.aims || {})[reel.shots[i].clip]; return a ? a.scene : null; }; await fx.ready();
   const out = [], order = [], part = job.to + '.data', w = await fs.promises.open(part, 'w'), open = new Map();
   let err = null, description = null, chain = Promise.resolve(), ai = 0, at = 0, queued = 0;

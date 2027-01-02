@@ -4,9 +4,9 @@
 // decoded, a little ahead of time, and the next shot is ready before its cut.
 /* global ReelPlan, VideoDecoder, EncodedVideoChunk */
 (function (root) {
-  const P = ReelPlan, PIECE = 3000, AHEAD = 1100, STEP = 1000 / 72, KEEP = 48;
+  const P = ReelPlan, PIECE = 3000, AHEAD = 1100, KEEP = 48;
   class ReelSmooth {
-    // o: { url(name), pure(shot) -> { on, late }, fx() }
+    // o: { url(name), pure(shot) -> { on, late }, fx(), step() -> ms from one drawn picture to the next }
     constructor(o) { this.o = o; this.have = new Map(); this.pieces = new Map(); this.on = new Map(); this.left = 0; this.hold = null; this.holdKey = ''; this.supported = typeof VideoDecoder !== 'undefined'; }
     key(s, n) { return s.clip + '|' + (this.o.pure(s).on ? 1 : 0) + '|' + n; }
     // from when to when a shot is seen, and which pieces of its clip that takes
@@ -14,8 +14,8 @@
     parts(L, i, T) { const x = L.shots[i], { late } = this.o.pure(x.shot), fx = this.o.fx(), [a, b] = this.span(L, i), at = (t) => Math.max(0, P.srcAt(x, t, fx) - late), from = Math.floor(at(T === undefined ? a : Math.max(a, Math.min(b, T))) / PIECE), end = Math.max(0, Math.floor((x.shot.durMs - late - 2) / PIECE)), to = Math.min(end, Math.floor((at(b) + 20) / PIECE)), l = []; for (let n = Math.min(from, end); n <= to; n++) l.push(n); return l; }
     // everything the reel needs, the nearest first
     need(L, T) { const n = L.shots.length, at = n ? P.shotAt(L, T) : 0, out = new Map(); for (let k = 0; k < n; k++) { const i = (at + k) % n, s = L.shots[i].shot; for (const p of this.parts(L, i)) out.set(this.key(s, p), [s.clip, this.o.pure(s).on ? 1 : 0, p]); } return [...out.values()]; }
-    set(have) { this.have = new Map(Object.entries(have)); }
-    add(key, name) { if (name) this.have.set(key, name); else this.have.delete(key); }
+    set(have) { const now = new Map(Object.entries(have)); for (const k of this.pieces.keys()) if (now.get(k) !== this.have.get(k)) this.pieces.delete(k); this.have = now; }
+    add(key, name) { if (name && this.have.get(key) !== name) this.pieces.delete(key); if (name) this.have.set(key, name); else this.have.delete(key); }
     can(L, i, T) { return this.supported && this.parts(L, i, T).every((p) => this.have.has(this.key(L.shots[i].shot, p))); }
     piece(key) {
       let p = this.pieces.get(key); if (p) { this.pieces.delete(key); this.pieces.set(key, p); return p; }
@@ -23,7 +23,7 @@
       p.catch(() => { this.pieces.delete(key); this.have.delete(key); }); this.pieces.set(key, p); while (this.pieces.size > KEEP) this.pieces.delete(this.pieces.keys().next().value); return p;
     }
     // Shot i from T on (to: until then). Its pictures come as they are asked for by at().
-    stream(L, i, T, to) { const x = L.shots[i], { late } = this.o.pure(x.shot), fx = this.o.fx(), [a, b] = this.span(L, i), want = []; for (let t = Math.max(a, T); t <= Math.min(b, to === undefined ? b : to) + STEP; t += STEP) want.push(Math.max(0, P.srcAt(x, t, fx) - late) * 1000 + 500); return new Stream(this.parts(L, i, T).map((p) => this.key(x.shot, p)), want, late, (k) => this.piece(k)); }
+    stream(L, i, T, to) { const x = L.shots[i], { late } = this.o.pure(x.shot), fx = this.o.fx(), [a, b] = this.span(L, i), want = [], STEP = this.o.step(); for (let t = Math.max(a, T); t <= Math.min(b, to === undefined ? b : to) + STEP; t += STEP) want.push(Math.max(0, P.srcAt(x, t, fx) - late) * 1000 + 500); return new Stream(this.parts(L, i, T).map((p) => this.key(x.shot, p)), want, late, (k) => this.piece(k), Math.min(12, 3 + Math.ceil(50 / STEP))); }
     sign(L, i) { const x = L.shots[i], p = L.shots[i - 1], fx = this.o.fx(); return JSON.stringify([x.shot.clip, x.shot.from, x.shot.to, x.shot.role, x.shot.flat, x.shot.stay, x.slow, x.big, x.t1 - x.t0, x.over, p ? p.over : 0, x.kills.map((q) => [q.src, q.t - x.t0]), fx.ramps, fx.slow, fx.freeze, fx.rush, fx.vary, !!x.warp, this.o.pure(x.shot).on]); }
     // Each tick while it plays: the shots that are seen now or soon have their pictures on the way
     keep(L, T) {
@@ -45,7 +45,8 @@
     rest() { for (const q of this.on.values()) q.s.close(); this.on.clear(); }
   }
   class Stream {
-    constructor(keys, want, late, piece) {
+    constructor(keys, want, late, piece, most) {
+      this.most = most;       // (so many pictures wait ready: about 50 ms)
       this.late = late; this.frames = []; this.out = 0; this.feed = null; this.pos = 0; this.err = null; this.ended = false; this.last = -1; this.closed = false; this.stuck = 0; this.seen = -1;
       Promise.all(keys.map(piece)).then((l) => { if (this.closed) return; this.plan(l, want); this.pump(); }).catch((e) => { this.err = e; });
     }
@@ -58,7 +59,7 @@
     open(p) { const c = { codec: p.codec, codedWidth: p.w, codedHeight: p.h, optimizeForLatency: true, hardwareAcceleration: 'no-preference' }; if (p.desc) c.description = p.desc; if (!this.dec) this.dec = new VideoDecoder({ error: (e) => { this.err = this.err || e; }, output: (f) => { const due = this.shows.has(f.timestamp); if (due) this.out--; if (this.closed || !due || f.timestamp <= this.last) return f.close(); this.last = f.timestamp; this.frames.push(f); } }); this.dec.configure(c); this.p = p; }
     pump() {
       if (this.closed || this.err || !this.feed) return; try {
-        while (this.pos < this.feed.length && this.frames.length < 7 && (!this.dec || this.dec.decodeQueueSize < 12) && (this.out < 8 || this.idle())) {
+        while (this.pos < this.feed.length && this.frames.length < this.most && (!this.dec || this.dec.decodeQueueSize < 12) && (this.out <= this.most || this.idle())) {
           const q = this.feed[this.pos++]; if (this.p !== q.p && q.s.start) { const same = this.p && this.p.codec === q.p.codec && this.p.w === q.p.w && String(this.p.desc) === String(q.p.desc); if (same) this.p = q.p; else this.open(q.p); }
           if (q.show) this.out++; this.dec.decode(new EncodedVideoChunk({ type: q.s.start ? 'key' : 'delta', timestamp: q.s.ts, data: q.s.data }));
         }
