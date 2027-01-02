@@ -162,6 +162,8 @@ void main(){
     }
     // The picture between the first one and the next (slot 2), instead of the first (flow.js). -> false: it can't be made here
     between(u, next) { try { this.flow = this.flow || new root.ReelFlow(this.gl); this.made = this.flow.between(this.tex[0], this.tex[2], this.size[0][0], this.size[0][1], u, next); return true; } catch (e) { this.made = null; this.noFlow = e.message; return false; } }
+    // The ground under the words. In a transition both clips are seen, so the grounds of both count: with one of them the words broke into slices.
+    under(mixed, two) { const [a, b] = two ? [this.ground[1], this.ground[0]] : [this.ground[0], this.ground[1]], one = a || this.ground[0]; if (!mixed || !a || !b) return one; const list = a.list.slice(0, 6); for (const c of b.list) if (list.length < 6 && list.every((x) => far(x, c) > 0.03)) list.push(c); return { list, loose: Math.max(a.loose, b.loose) }; }
     // soft: while it plays the old ground stays until the new one is known, so words behind the players don't blink at a cut
     forget(i, soft) { this.seen[i] = 0; if (!soft) this.ground[i] = null; else if (i === 0 && soft === 'next') { this.ground[0] = this.ground[1] || this.ground[0]; } this.turns[i]++; }
     // what is written: list = ReelPlan.look().words. -> is there any
@@ -198,7 +200,7 @@ void main(){
       this.nth++; reel = k.as || reel;        // (with the look the lyrics have now)
       const { gl, canvas: c, steps } = this, fx = reel.fx, words = k.words || [], back = words.filter((w) => ReelText.BEHIND(w, reel)), front = words.filter((w) => !ReelText.BEHIND(w, reel) || (w.kind === 'lyric' && fx.backBoth)), want = k.b < 0 ? 0 : KIND[k.kind] || 0, mixer = want && (this.waits && this.prepare(), this.trans(want)), kind = mixer ? want : 0, two = want > 0 && k.p > 0.5, ins = [k.camA, k.camB].map((q) => Math.max(fx.frame ? 0.14 : 0, q.z < 1 ? 1 - q.z : 0)), g = k.grade && this.grader(), inset = ins[two ? 1 : 0];
       if (!this.waits) this.peeked();
-      const known = this.ground[two ? 1 : 0] || this.ground[0], behind = back.length && known && this.write(1, back, true), ahead = this.write(0, front, false), rects = [this.rect(k.camA, this.size[0]), this.rect(k.camB, this.size[1])], cur = two ? 1 : 0;
+      const known = this.under(!!kind, two), behind = back.length && known && this.write(1, back, true), ahead = this.write(0, front, false), rects = [this.rect(k.camA, this.size[0]), this.rect(k.camB, this.size[1])], cur = two ? 1 : 0;
       if (this.deep) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.deep); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 0); this.deep = null; }
       for (const i of kind ? [0, 1] : [cur]) this.pass(this.clip, steps[i], { T: !i && this.made || this.tex[i], N: this.tex[2] }, (u) => { gl.uniform2f(u.s, ...this.size[i]); gl.uniform4f(u.r, ...rects[i]); gl.uniform1f(u.mixN, i ? 0 : mix); gl.uniform1f(u.inset, ins[i]); });
       this.made = null; if (kind) this.pass(mixer, steps[2], { T: steps[0].t, N: steps[1].t }, (u) => { gl.uniform2f(u.dir, ...k.dir); gl.uniform1f(u.p, k.p); gl.uniform1f(u.seed, k.seed); });
