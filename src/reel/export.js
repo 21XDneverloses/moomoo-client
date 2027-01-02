@@ -47,8 +47,8 @@ async function lateness(out, conf, L) {
 // ---- pictures ----
 async function encoderFor(w, h, fps, hw, sharp) {
   for (let f = fps; f; f = lowerFps(f)) for (const codec of codecs('h264', w, h, f)) {
-    // (NVIDIA's encoder counts bitrate x pictures in 32 bits when the rate is variable: above that the file came out far too small)
-    const framerate = Math.min(120, f), bitrate = Math.min(80, autoMbps(w, h, fps, false) * 1.4 * (sharp || 1)) * 1e6, c = { codec, width: w, height: h, framerate, bitrate, bitrateMode: bitrate * framerate > 3.9e9 ? 'constant' : 'variable', latencyMode: 'quality', hardwareAcceleration: hw, avc: { format: 'avc' } };
+    // (NVIDIA's encoder counts bitrate x pictures in 32 bits when the rate is variable: above that the file came out far too small, and 'constant' was no better)
+    const framerate = Math.min(120, f), bitrate = Math.min(80e6, autoMbps(w, h, fps, false) * 1.4e6 * (sharp || 1), 4.2e9 / framerate), c = { codec, width: w, height: h, framerate, bitrate, bitrateMode: 'variable', latencyMode: 'quality', hardwareAcceleration: hw, avc: { format: 'avc' } };
     try { if ((await VideoEncoder.isConfigSupported(c)).supported) return c; } catch { /* next */ }
   }
   return null;
