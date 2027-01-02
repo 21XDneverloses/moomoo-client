@@ -49,16 +49,18 @@ vec3 scene(vec2 q){
 }
 void main(){o=vec4(scene(v),1);}`;
   // S: the picture so far, r and s: where it is in its clip
-  const POST = HEAD + 'uniform sampler2D S,U,V,M;uniform float show;uniform bool kinds;uniform vec2 shake,spotA,spotB,s;uniform vec4 r;uniform vec3 land[6],blur;uniform int lands;uniform vec4 back;uniform vec3 lie;uniform float cut,loose;uniform int look;uniform float seed,turn,split,flash,fade,dark,dim,glow,bars;uniform bool behind,front;\n' + PLACE + `float h2(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7))+seed)*43758.5453);}
+  const POST = HEAD + 'uniform sampler2D S,U,V,M;uniform float show;uniform bool kinds;uniform vec2 shake,spotA,spotB,s;uniform vec4 r;uniform vec3 land[6],blur;uniform vec2 side[6];uniform int lands;uniform vec4 back;uniform vec3 lie;uniform float cut,loose;uniform int look;uniform float seed,turn,split,flash,fade,dark,dim,glow,bars;uniform bool behind,front;\n' + PLACE + `float h2(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7))+seed)*43758.5453);}
 vec2 rot(vec2 q,float r){float c=cos(r),s=sin(r),w=res.x/res.y;q=(q-.5)*vec2(w,1.);q=mat2(c,-s,s,c)*q;return q/vec2(w,1.)+.5;}
 vec3 a(vec2 q){return textureLod(S,q,0.).rgb;}
 // 1 on bare ground: words behind the players show only there. Told by the colour: grid lines are 0.02 away from the grass, the inside of a tree 0.05.
 float unlike(vec3 c,vec3 y){float l=dot(c,vec3(.3,.59,.11))+.02,g=dot(y,vec3(.3,.59,.11))+.02;return length(c/l-y/g)*.42+abs(log(l/g))*.3;}
+// y: how far down in the clip. Of two nearly equal grounds each counts only where it lies (side): a trap on the one has the colour of the other.
+float off(vec3 c,float y){float m=9.;for(int i=0;i<6;i++){if(i>=lands)break;if(y<side[i].x||y>side[i].y)continue;m=min(m,unlike(c,land[i]));}return m;}
 float off(vec3 c){float m=9.;for(int i=0;i<6;i++){if(i>=lands)break;m=min(m,unlike(c,land[i]));}return m;}
 // The middle of a tree has the very colour of the grass: it is a tree if the darker leaves come next on most sides. Seen from the grass, a tree's black edge comes first.
-float bare(vec2 q,vec3 c){float me=off(c),n=1.-smoothstep(.028*loose,.038*loose,me);
+float bare(vec2 q,vec3 c,float y){float me=off(c,y),n=1.-smoothstep(.028*loose,.038*loose,me);
   // a speck left by the video's compression: nearly the ground's colour, with ground around it
-  if(n<1.&&me<.12){float g=0.;for(int i=0;i<12;i++){float a=float(i)*.5236,d=(i%2==0?.0035:.007)/max(r.w,.3);g+=step(off(textureLod(S,q+vec2(cos(a)*res.y/res.x,sin(a))*d,0.).rgb),.034*loose);}n=max(n,smoothstep(5.5,8.,g));}
+  if(n<1.&&me<.12){float g=0.;for(int i=0;i<12;i++){float a=float(i)*.5236,d=(i%2==0?.0035:.007)/max(r.w,.3);g+=step(off(textureLod(S,q+vec2(cos(a)*res.y/res.x,sin(a))*d,0.).rgb,y),.034*loose);}n=max(n,smoothstep(5.5,8.,g));}
   if(n<=0.||loose>1.)return n;
   int done=0,sum=0,odd=0;for(int i=0;i<112;i++){int k=1<<(i&7);float a=float(i&7)*.7854+.2,d=(float(i>>3)+1.)*.012/max(r.w,.3),e;vec2 w=vec2(cos(a)*res.y/res.x,sin(a));if((done&k)!=0)continue;e=off(textureLod(S,q+w*d,0.).rgb);if(e>.034){done|=k;float e2=off(textureLod(S,q+w*(d+.004/max(r.w,.3)),0.).rgb),e3=off(textureLod(S,q+w*(d+.009/max(r.w,.3)),0.).rgb);if(e<.075&&e2<.075&&e3<.075){if(min(e2,e3)>.034)sum++;else done&=~k;}else odd++;}}
   return n*(1.-smoothstep(3.,6.,float(sum)*8./float(max(8-odd,4))));}
@@ -79,7 +81,7 @@ void main(){
   if(length(m)>.0012){c=vec3(0);float j=h2(v*res)-.5;for(int i=0;i<8;i++)c+=a(q+m*((float(i)+j)/8.-.5));c/=8.;}
   if(split>.0004){vec2 d=(v-.5)*split*2.+vec2(split,0);c.r=a(q+d).r;c.b=a(q-d).b;}
   if(behind||dark>0.){vec2 cover,box;vec3 w=place(s,r,q,cover,box);bool on=w.z>.5||min(box.x,box.y)>.99;
-    if(behind){vec4 t=written(q);float n=0.;if(on&&(cut>0.||t.a>0.)){vec3 z=kinds?textureLod(M,w.xy,0.).rgb:vec3(0);n=z.r*(1.-z.g);if(n<.99&&z.b<.99)n=max(n,bare(q,g)*(1.-z.b));n=mix(n,1.,show);}if(cut>0.)c*=1.-cut*n*(1.-t.a);else if(t.a>0.)c=mix(c,t.rgb/max(t.a,.001),t.a*n);}
+    if(behind){vec4 t=written(q);float n=0.;if(on&&(cut>0.||t.a>0.)){vec3 z=kinds?textureLod(M,w.xy,0.).rgb:vec3(0);n=z.r*(1.-z.g);if(n<.99&&z.b<.99)n=max(n,bare(q,g,w.y)*(1.-z.b));n=mix(n,1.,show);}if(cut>0.)c*=1.-cut*n*(1.-t.a);else if(t.a>0.)c=mix(c,t.rgb/max(t.a,.001),t.a*n);}
     if(dark>0.){vec2 z=vec2(s.x/s.y,1.);float d=min(length((w.xy-spotA)*z),length((w.xy-spotB)*z));c*=1.-dark*(on?smoothstep(.1,.36,d):1.);}}
   if(glow>0.){vec3 h=vec3(0);for(int i=0;i<12;i++){float e=float(i)*2.4,d=.035*sqrt((float(i)+.5)/12.);vec3 x=textureLod(S,q+vec2(cos(e),sin(e)*res.x/res.y)*d,4.).rgb;h+=x*smoothstep(.62,.95,max(x.r,max(x.g,x.b)));}c+=h/12.*glow*(1.-c*.6);}
   c=graded(c);
@@ -156,14 +158,16 @@ void main(){
       const W = 48, H = 54, at = (k) => [d[k] / 255, d[k + 1] / 255, d[k + 2] / 255], most = (from, to) => { const n = new Map(); let top = null; for (let k = from; k < to; k += 4) { const key = (d[k] >> 4) << 8 | (d[k + 1] >> 4) << 4 | d[k + 2] >> 4; let c = n.get(key); if (!c) n.set(key, c = [0, 0, 0, 0]); c[0]++; c[1] += d[k]; c[2] += d[k + 1]; c[3] += d[k + 2]; if (!top || c[0] > top[0]) top = c; } return [top[1] / top[0] / 255, top[2] / top[0] / 255, top[3] / top[0] / 255]; };
       const one = pure(d, most(0, d.length)), list = [one], was = this.ground[i], add = (c) => { if (list.length < 6 && list.every((x) => far(x, c) > 0.03)) list.push(c); };        // (as near as bare() in POST still takes for the same: between the two, words broke into slices)
       for (let y = 0; y < H; y++) { const a = y * W * 4, b = a + W * 4, c = most(a, b); if (list.some((x) => far(x, c) < 0.03)) continue; let n = 0; for (let k = a; k < b; k += 4) if (far(at(k), c) < 0.05) n++; if (n > W * 0.45) add(pure(d.subarray(a, b), c)); }
-      if (was) for (const c of was.list) add(c);        // (still there, only just hidden or a sliver at the edge)
+      const seen = list.length; if (was) for (const c of was.list) if (list.every((x) => far(x, c) > 0.045)) add(c);        // (still there, only just hidden or a sliver at the edge)
+      // where the nearly equal ones lie: the rows each of them fills, and a little more (the camera moves until the next look)
+      const side = list.map(() => [-9, 9]), twin = list.map((c, i) => i < seen && list.some((x, j) => j !== i && j < seen && far(x, c) < 0.045)); if (twin.some(Boolean)) { const rows = list.map(() => [9, -9]); for (let y = 0; y < H; y++) { const n = list.map(() => 0); for (let k = y * W * 4, x = 0; x < W; x++, k += 4) { const p = at(k); let b = -1, bd = 0.02; twin.forEach((t, i) => { const u = t ? far(p, list[i]) : 9; if (u < bd) { bd = u; b = i; } }); if (b >= 0) n[b]++; } const i = n.indexOf(Math.max(...n)); if (n[i] > W * 0.45) rows[i] = [Math.min(rows[i][0], y / H), Math.max(rows[i][1], (y + 1) / H)]; } rows.forEach((r, i) => { if (twin[i] && r[1] > 0) side[i] = [r[0] < 0.03 ? -9 : r[0] - 0.035, r[1] > 0.97 ? 9 : r[1] + 0.035]; }); }
       let near = 0, all = 0; for (let k = 0; k < d.length; k += 4) { const u = far(at(k), one); if (u < 0.06) all++; if (u < 0.02) near++; }
-      this.ground[i] = { list, loose: near > all * 0.45 ? 1 : 2.4 };        // (loose: how far a colour may be off. Lights and weather on the ground: further)
+      this.ground[i] = { list, side, loose: near > all * 0.45 ? 1 : 2.4 };        // (loose: how far a colour may be off. Lights and weather on the ground: further)
     }
     // The picture between the first one and the next (slot 2), instead of the first (flow.js). -> false: it can't be made here
     between(u, next) { try { this.flow = this.flow || new root.ReelFlow(this.gl); this.made = this.flow.between(this.tex[0], this.tex[2], this.size[0][0], this.size[0][1], u, next); return true; } catch (e) { this.made = null; this.noFlow = e.message; return false; } }
     // The ground under the words. In a transition both clips are seen, so the grounds of both count: with one of them the words broke into slices.
-    under(mixed, two) { const [a, b] = two ? [this.ground[1], this.ground[0]] : [this.ground[0], this.ground[1]], one = a || this.ground[0]; if (!mixed || !a || !b) return one; const list = a.list.slice(0, 6); for (const c of b.list) if (list.length < 6 && list.every((x) => far(x, c) > 0.03)) list.push(c); return { list, loose: Math.max(a.loose, b.loose) }; }
+    under(mixed, two) { const [a, b] = two ? [this.ground[1], this.ground[0]] : [this.ground[0], this.ground[1]], one = a || this.ground[0]; if (!mixed || !a || !b) return one; const list = a.list.slice(0, 6); for (const c of b.list) if (list.length < 6 && list.every((x) => far(x, c) > 0.03)) list.push(c); return { list, side: null, loose: Math.max(a.loose, b.loose) }; }
     // soft: while it plays the old ground stays until the new one is known, so words behind the players don't blink at a cut
     forget(i, soft) { this.seen[i] = 0; if (!soft) this.ground[i] = null; else if (i === 0 && soft === 'next') { this.ground[0] = this.ground[1] || this.ground[0]; } this.turns[i]++; }
     // what is written: list = ReelPlan.look().words. -> is there any
@@ -208,7 +212,7 @@ void main(){
       const over = root.ReelPlan.OVERS.map((n) => fx[n] !== false), none = over.every((v) => !v), z = behind && !none && this.scene ? this.scene(cur ? k.b : k.a) : null, kinds = !!z && this.mark(z, this.at[cur] ?? (cur ? k.srcB : k.srcA), over);        // (at: the moment the picture really shows, where that is known: a preview can run a little behind)
       this.pass(this.post, g ? steps[3] : null, { S, U: this.tex[3], V: this.tex[4], M: this.tex[5] }, (u) => {
         gl.uniform1i(u.kinds, kinds ? 1 : 0); gl.uniform1f(u.show, none ? 1 : (reel.back && reel.back.show) || 0); const bars = fx.bars && c.width > c.height * 1.2 ? Math.max(0, (1 - c.width / c.height / 2.39) / 2) : 0;
-        gl.uniform1i(u.behind, behind ? 1 : 0); gl.uniform1i(u.front, ahead ? 1 : 0); gl.uniform1i(u.lands, known ? known.list.length : 0); if (known) gl.uniform3fv(u['land[0]'], new Float32Array(known.list.flat()));
+        gl.uniform1i(u.behind, behind ? 1 : 0); gl.uniform1i(u.front, ahead ? 1 : 0); gl.uniform1i(u.lands, known ? known.list.length : 0); if (known) { gl.uniform3fv(u['land[0]'], new Float32Array(known.list.flat())); gl.uniform2fv(u['side[0]'], new Float32Array(known.list.flatMap((_c, i) => (known.side && known.side[i]) || [-9, 9]))); }
         const m = k.back || { x: 0, y: 0, z: 1 }, r = rects[cur], b = this.rect({ x: 0.5, y: 0.5, z: 1 }, this.size[cur]), word = back.find((w) => w.kind === 'lyric'), hold = fx.overKeep !== false, pin = !hold ? 0.3 : fx.backPin ? (word && word.place ? 0.15 : 0.6) : 0, tall = c.height > c.width, song = word, mid = song && song.place ? song.place[1] - 0.5 : (tall ? 0.42 : 0.36) + (song && song.back ? song.back.y : 0) - 0.5;
         const to = [pin * Math.sign(r[2]) * (r[0] - 0.5) / b[2] - m.x, pin * (r[1] - 0.5) / b[3] - m.y + (1 - 1 / m.z) * mid, (hold ? 1 : 1 + pin * (Math.abs(r[2]) / b[2] - 1)) / m.z]; gl.uniform4f(u.back, ...(hold ? ReelFx.keep(to, this.box, fx.backTilt ? 1.5 : 0, mid, bars) : to), pin ? (hold ? 0.3 : 1) : 0); gl.uniform3f(u.lie, fx.backTilt ? 1.5 : 0, mid, 1.35);
         gl.uniform1f(u.loose, known ? known.loose : 1); gl.uniform1f(u.cut, behind && ReelText.CUT(reel) && song ? 0.62 * song.back.alpha * Math.max(0, Math.min(1, song.age / 250, song.left / 200)) : 0);
