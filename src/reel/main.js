@@ -17,7 +17,7 @@ module.exports = function setup(d) {
   const aims = new Map(); let aiming = null;
   // What was found out about each clip is kept, so only new clips are read when the window opens again.
   const memo = path.join(root, 'clips.json'); let memoed = false;
-  function recall() { if (memoed) return; memoed = true; try { const m = JSON.parse(fs.readFileSync(memo, 'utf8')); if (m.v !== 1) return; for (const [k, x] of m.checked) checked.set(k, x); for (const [k, x] of m.aims) aims.set(k, x); } catch { /* the first time */ } }
+  function recall() { if (memoed) return; memoed = true; try { const m = JSON.parse(fs.readFileSync(memo, 'utf8')); if (m.v !== 1) return; for (const [k, x] of m.checked) if (Number.isFinite(x.fps)) checked.set(k, x); for (const [k, x] of m.aims) aims.set(k, x); } catch { /* the first time */ } }
   function remind() { const ids = new Set(known.keys()), one = (k) => k.split(':')[0], m = { v: 1, checked: [...checked].filter(([k, x]) => !x.bad && ids.has(one(k))), aims: [...aims].filter(([k]) => ids.has(k)) }; fs.promises.mkdir(root, { recursive: true }).then(() => fs.promises.writeFile(memo, JSON.stringify(m))).catch((e) => log('reel clips.json: ' + e.message)); }
   const lyrics = createLyrics({ dir: path.join(app.getPath('userData'), 'speech'), log, fetch: (u, o) => require('electron').net.fetch(u, o), fork: (f) => require('electron').utilityProcess.fork(f, [], { serviceName: 'MooMoo Client lyrics' }), ...(d.lyrics || {}) });
   const ai = createAi({ log });

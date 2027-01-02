@@ -128,7 +128,8 @@ void main(){
       this.clip = this.start(CLIP); this.post = this.start(POST); this.mixes = null;
       const tex = (mips, wrap) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255])); return t; };
       this.tex = [0, 1, 2, 3, 4, 5].map((i) => tex(i < 3, gl.CLAMP_TO_EDGE)); this.steps = [0, 1, 2, 3].map(() => ({ t: tex(true, gl.MIRRORED_REPEAT), f: gl.createFramebuffer(), w: 0, h: 0 }));      // clip A, clip B, the transition
-      this.size = [[16, 9], [16, 9], [16, 9]]; this.ground = [null, null]; this.seen = [0, 0]; this.asked = [null, null]; this.turns = [0, 0, 0]; this.at = []; this.keys = ['', '']; this.pens = [null, null];
+      this.size = [[16, 9], [16, 9], [16, 9]]; this.ground = [null, null]; this.seen = [0, 0]; this.asked = [null, null]; this.turns = [0, 0, 0]; this.at = []; this.keys = ['', '']; this.wrote = [-9, -9]; this.sent = [0, 0]; this.sentAt = -1; this.nth = 0; this.brisk = 0;       // (brisk: it plays, ms from picture to picture)
+      this.pens = [null, null];
       this.small = new OffscreenCanvas(48, 54).getContext('2d', { willReadFrequently: true });
     }
     // The page stays alive meanwhile. -> when pictures can be drawn
@@ -165,7 +166,9 @@ void main(){
     forget(i, soft) { this.seen[i] = 0; if (!soft) this.ground[i] = null; else if (i === 0 && soft === 'next') { this.ground[0] = this.ground[1] || this.ground[0]; } this.turns[i]++; }
     // what is written: list = ReelPlan.look().words. -> is there any
     write(slot, list, behind) {
-      if (!list.length) return false; const { gl, canvas: c } = this, k = Math.min(1, 1920 / Math.max(c.width, c.height)), W = Math.round(c.width * k), H = Math.round(c.height * k), key = W + 'x' + H + ReelText.keyOf(list); if (key === this.keys[slot]) return true; this.keys[slot] = key;
+      if (!list.length) return false; const { gl, canvas: c } = this, k = Math.min(1, 1920 / Math.max(c.width, c.height)), W = Math.round(c.width * k), H = Math.round(c.height * k), key = W + 'x' + H + ReelText.keyOf(list); if (key === this.keys[slot]) { this.wrote[slot] = this.nth; return true; }
+      // While it plays, sending words to the graphics card is the slowest step: one of the two a picture, and each at most 72 times a second. Words that weren't there a picture ago are always new.
+      const now = performance.now(), on = this.wrote[slot] >= this.nth - 1, since = now - this.sent[slot]; this.wrote[slot] = this.nth; if (!this.waits && this.brisk && on && (since < 12.5 || (this.brisk < 10 && this.sentAt === this.nth && since < 21))) return true; this.sentAt = this.nth; this.sent[slot] = now; this.keys[slot] = key;
       let g = this.pens[slot]; if (!g || g.canvas.width !== W || g.canvas.height !== H) g = this.pens[slot] = new OffscreenCanvas(W, H).getContext('2d'); { const b = ReelText.draw(g, W, H, list, behind); if (behind) this.box = b; }
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex[3 + slot]); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, g.canvas); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); return true;
     }
@@ -192,7 +195,7 @@ void main(){
     }
     // k: ReelPlan.look()  reel: its look and layers  mix: how much of the next picture (slot 2) is in the first
     draw(k, reel, mix = 0) {
-      reel = k.as || reel;        // (with the look the lyrics have now)
+      this.nth++; reel = k.as || reel;        // (with the look the lyrics have now)
       const { gl, canvas: c, steps } = this, fx = reel.fx, words = k.words || [], back = words.filter((w) => ReelText.BEHIND(w, reel)), front = words.filter((w) => !ReelText.BEHIND(w, reel) || (w.kind === 'lyric' && fx.backBoth)), want = k.b < 0 ? 0 : KIND[k.kind] || 0, mixer = want && (this.waits && this.prepare(), this.trans(want)), kind = mixer ? want : 0, two = want > 0 && k.p > 0.5, ins = [k.camA, k.camB].map((q) => Math.max(fx.frame ? 0.14 : 0, q.z < 1 ? 1 - q.z : 0)), g = k.grade && this.grader(), inset = ins[two ? 1 : 0];
       if (!this.waits) this.peeked();
       const known = this.ground[two ? 1 : 0] || this.ground[0], behind = back.length && known && this.write(1, back, true), ahead = this.write(0, front, false), rects = [this.rect(k.camA, this.size[0]), this.rect(k.camB, this.size[1])], cur = two ? 1 : 0;
