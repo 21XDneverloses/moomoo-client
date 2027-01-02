@@ -147,7 +147,7 @@ module.exports = function setup(d) {
         return { ...list, hz: hz(), lyrics: { have: lyrics.have(), mb: lyrics.mb }, base, song: s && { ...s, url: songUrl(s.file) }, reel, lost, songGone, theme: { on: cfg().themeOn !== false, accent: cfg().themeAccent }, inMatch: !!inMatch() };
       }
       if (action === 'smooth') return pre.off() ? { have: {}, left: 0 } : await pre.want(x && x.need, x && x.slow);
-      if (action === 'gentle') { pre.gentle(x); return { hz: hz() }; }
+      if (action === 'gentle') { pre.gentle(x); return { hz: hz(), free: require('electron').app.commandLine.hasSwitch('disable-frame-rate-limit') }; }
       if (action === 'clips') return await clips();
       if (action === 'keep') return keep(x);
       if (action === 'own') {
