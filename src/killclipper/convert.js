@@ -50,11 +50,13 @@ async function attempt({ from, to, maxBytes }, hw) {
       out.push({ ts: chunk.timestamp, size: data.length, key: chunk.type === 'key', data });
     } });
     enc.configure(conf);
+    // (over a canvas: a graphics card hands its decoded pictures on slowly when many are held, this takes half the time)
+    const cv = even ? new OffscreenCanvas(src.width, src.height) : null, g = cv && cv.getContext('2d', { alpha: false });
     let lastKey = -Infinity, was = null, n = 0, t0 = 0;
     drop = () => { if (was) was.close(); was = null; };
     const put = (f) => { const keyFrame = f.timestamp - lastKey >= 2e6; if (keyFrame) lastKey = f.timestamp; enc.encode(f, { keyFrame }); };
     // even: each place in the new order gets the picture nearest to it
-    const fill = (until) => { for (; enc.state === 'configured'; n++) { const t = Math.round(n * 1e6 / fps); if (t > until) return; const x = new VideoFrame(was, { timestamp: t, duration: Math.round(1e6 / fps) }); try { put(x); } finally { x.close(); } } };
+    const fill = (until) => { for (; enc.state === 'configured'; n++) { const t = Math.round(n * 1e6 / fps); if (t > until) return; g.drawImage(was, 0, 0, src.width, src.height); const x = new VideoFrame(cv, { timestamp: t, duration: Math.round(1e6 / fps) }); try { put(x); } finally { x.close(); } } };
     dec = new VideoDecoder({ error: (e) => { err = e; }, output: (f) => {
       try {
         if (enc.state !== 'configured') return; if (!even) return put(f);
