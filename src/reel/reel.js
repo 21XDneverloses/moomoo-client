@@ -134,7 +134,7 @@ let making = null;       // (asked for twice, made once)
 async function soundMade() {
   const mine = ++turn;
   const key = JSON.stringify([song && song.file, L.total, L.from, L.loop, L.drop, !!buffer, reel.sfx, reel.mix, (reel.marks || []).filter((m) => /^(song|muffle|sfx)$/.test(m.kind)), (reel.fx.impact || reel.fx.swings || reel.fx.riser) && [reel.fx, reel.dose, L.peaks, L.shots.map((x) => [x.t0, x.shot.from, x.shot.to, x.kills, x.big, x.over, !!x.aim])]]);
-  if (key !== soundKey) { if (!making || making.key !== key) making = { key, sound: L.total > 0 ? ReelSound.render(buffer, L, reel) : null }; const s = await making.sound; if (mine !== turn) return false; sound = s; soundKey = key; }
+  if (key !== soundKey) { if (!making || making.key !== key) { if (making) making.old = true; const m = making = { key, old: false }; m.sound = L.total > 0 ? ReelSound.render(buffer, L, reel, () => !m.old) : null; } const m = making; let s; try { s = await m.sound; } finally { if (making === m) making = null; } if (mine !== turn) return false; sound = s; soundKey = key; }
   return mine === turn;
 }
 async function resound() { if (await soundMade() && playing && play.on) { await ctx.resume(); if (playing && play.on) start(); } }
