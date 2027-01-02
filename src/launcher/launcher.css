@@ -360,6 +360,22 @@ html.light .texmgr .tx-tile .x { background: rgba(0,0,0,.45); }
 .btn.sure { background: var(--red); color: #fff; box-shadow: none; }
 .gal-note { margin: 8px 4px 0; font-size: 12.5px; color: var(--ink-soft); }
 .gal-note:empty { display: none; }
+.gal-top [hidden], .gal-why[hidden], .gal-share [hidden] { display: none; }
+.gal-why { width: auto; margin: 8px 4px 0; }
+.gal-box.gal-share { width: min(100%, 760px); height: auto; max-height: 100%; }
+.gal-form { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 20px; }
+.gal-fields, .gal-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.gal-side { gap: 8px; } .gal-side p { margin: 0; font-size: 12.5px; } .gal-side .gal-note { margin: 0; }
+.gal-field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--ink-soft); }
+.gal-field input, .gal-field select, .gal-coderow input { height: 34px; width: 100%; min-width: 0; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); color: var(--ink); font-size: 13px; user-select: text; }
+.gal-field input:focus, .gal-coderow input:focus { outline: none; border-color: rgba(var(--accent-rgb), .7); }
+.gal-ok { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; } .gal-ok input { margin: 1px 0 0; accent-color: var(--accent); }
+.gal-cover { aspect-ratio: 16 / 9; border-radius: 9px; overflow: hidden; background: #768f5a; } .gal-cover canvas { width: 100%; display: block; }
+.gal-mine { display: flex; flex-direction: column; gap: 6px; }
+.gal-mrow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--field); font-size: 13px; }
+.gal-mrow .grow { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; } .gal-mrow span { font-size: 12.5px; } .gal-mrow .good { color: var(--accent); }
+.gal-checker { margin-top: 18px; font-size: 12.5px; color: var(--ink-soft); } .gal-coderow { display: flex; gap: 8px; max-width: 360px; margin-top: 8px; }
+@media (max-width: 800px) { .gal-form { grid-template-columns: 1fr; } }
 .gal-note.bad, .gal-wait .bad { color: var(--warn); }
 .gal-view { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 26px; background: rgba(0,0,0,.7); -webkit-app-region: no-drag; }
 .gal-view[hidden] { display: none; }

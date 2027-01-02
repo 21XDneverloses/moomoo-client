@@ -68,7 +68,7 @@ const srv = http.createServer((q, s) => {
   await card('ember').locator('.gal-pic').click(); await win.waitForSelector('.gal-tile'); await wait(300); await shot('4-preview');
   ok(await win.locator('.gal-tile').count() === 105 && await win.evaluate(() => [...document.querySelectorAll('.gal-tile img')].every((i) => i.complete && i.naturalWidth > 0)), 'preview shows every texture');
   await win.keyboard.press('Escape'); ok(!(await win.isVisible('.gal-view')), 'Escape closes it');
-  await card('ember').locator('.gal-pic').click(); await win.waitForSelector('.gal-tile'); await win.locator('.gal-vhead button', { hasText: 'Close' }).click();
+  await card('ember').locator('.gal-pic').click(); await win.waitForSelector('.gal-tile'); await win.locator('.gal-view:not([hidden]) .gal-vhead button', { hasText: 'Close' }).click();
   ok(await win.locator('.gal-tile').count() === 0, 'Close takes the pictures out of memory');
   await card('broken-pack').locator('.gal-pic').click(); await win.waitForSelector('.gal-wait .bad'); await shot('5-preview-broken');
   await win.click('.gal-wait button'); await wait(300);

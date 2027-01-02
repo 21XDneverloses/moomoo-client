@@ -162,6 +162,7 @@ module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameW
   // The online list sits next to the downloads. Test hook: MMC_GALLERY_URL=<address ending in />.
   const gal = makeGallery({ store, bundled: path.join(__dirname, 'gallery'), log,
     base: process.env.MMC_GALLERY_URL || 'https://raw.githubusercontent.com/21XDneverloses/moomoo-client-releases/main/gallery/',
+    players: process.env.MMC_PLAYERS_URL || '',
     fetch: get || (() => Promise.reject(new Error('no network'))),
     onJob: (id, job) => { const w = launcherWin(); if (w && !w.isDestroyed()) w.webContents.send('mmc:gal', id, job); },
     // a new pack only shows up in the lists; an update of the pack in use shows in the game right away
@@ -198,11 +199,28 @@ module.exports = function texMain({ ipcMain, dialog, shell, app, cfg, set, gameW
       if (was) select(''); else push(null);
       return galState({ msg: 'Removed ' + n + '.' + (was ? ' The game is back to its own textures.' : '') });
     },
+    // ---- players' packs ----
+    // the packs that can be shared, the ones you shared, and the maker name used last time
+    shareInfo: async () => {
+      const packs = store.list().filter((p) => !p.builtin && p.count).map((p) => { try { const s = gal.shareable(p.name); return { name: p.name, count: s.files.size, left: s.left }; } catch (e) { return { name: p.name, why: e.message }; } });
+      let mine = [], mineError = '';
+      try { mine = await gal.mine(); } catch (e) { mineError = plain(e); }
+      return { packs, mine, mineError, author: gal.author(), active: activeName() };
+    },
+    // its pictures: the page makes the cover (and PNGs of the other kinds)
+    shareFiles: (_e, name) => { const o = {}; for (const [k, b] of gal.shareable(name).files) o[k] = dataUrl(b); return { files: o }; },
+    share: async (_e, o) => { await gal.share(o || {}); return { ok: true }; },
+    unshare: async (_e, id) => { await gal.unshare(id); return galState(); },
+    report: async (_e, id) => { await gal.report(id); return galState({ msg: 'Reported. Thank you, it will be looked at.' }); },
+    checker: async (_e, code) => { await gal.setChecker(code); return galState(); },
+    approve: async (_e, id) => { await gal.review(id, 'approve'); return galState(); },
+    reject: async (_e, id, note) => { await gal.review(id, 'reject', note); return galState(); },
+    takedown: async (_e, id, note) => { await gal.review(id, 'takedown', note); return galState(); },
   };
-  ipcMain.handle('mmc:gal', async (e, action, id) => {
+  ipcMain.handle('mmc:gal', async (e, action, id, more) => {
     const fn = Object.prototype.hasOwnProperty.call(galActions, action) ? galActions[action] : null;
     if (!fn) return { error: 'Unknown action.' };
-    try { return await fn(e, id); } catch (err) {
+    try { return await fn(e, id, more); } catch (err) {
       if (err && err.name === 'AbortError') return { cancelled: true };
       log('gallery ' + action + ' failed: ' + (err && err.message));
       return { error: plain(err) };

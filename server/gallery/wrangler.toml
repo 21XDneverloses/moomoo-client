@@ -1,0 +1,14 @@
+# The players' part of the texture pack Gallery (docs/gallery.md, "Players' packs").
+name = "moomoo-gallery"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "FILES"
+id = "REPLACE_KV_ID"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "moomoo-gallery"
+database_id = "REPLACE_D1_ID"

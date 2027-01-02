@@ -1,12 +1,12 @@
 'use strict';
 // The Gallery on the launcher's Textures page: browse, preview and install
 // texture packs. The list and the files come from the main process (gallery.js).
-//   buildGallery({ node, call(action, id) }) -> { show(), hide(), changed(), onJob(id, job) }
+//   buildGallery({ node, call(action, id, more) }) -> { show(), hide(), changed(), onJob(id, job) }
 (function (root) {
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const size = (b) => (b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB');
   const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  const KINDS = [['all', 'All'], ['hats', 'Hats'], ['accessories', 'Accessories'], ['weapons', 'Weapons'], ['items', 'Buildings & Food'], ['animals', 'Animals'], ['installed', 'Installed']];
+  const KINDS = [['all', 'All'], ['hats', 'Hats'], ['accessories', 'Accessories'], ['weapons', 'Weapons'], ['items', 'Buildings & Food'], ['animals', 'Animals'], ['players', 'From players'], ['installed', 'Installed'], ['waiting', 'To check']];
   const NET = {
     offline: 'Couldn\'t reach the online gallery. These are the packs already on this computer\'s list; new ones show up when you\'re back online.',
     bad: 'The online gallery sent something this version can\'t read. These are the packs it already knew.',
@@ -25,9 +25,13 @@
     const find = el('input', 'gal-find'); find.type = 'text'; find.placeholder = 'Search packs or makers'; find.spellcheck = false; find.setAttribute('aria-label', 'Search packs');
     find.oninput = () => { query = find.value.trim().toLowerCase(); paint(); };
     const again = el('button', 'btn small ghost', 'Refresh'); again.onclick = () => refresh();
+    const share = el('button', 'btn small', 'Share a pack'); share.hidden = true;
+    /* global buildGalleryShare */
+    const sharing = buildGalleryShare({ call: o.call, changed: (r) => { data = r; paint(); } });
+    share.onclick = () => sharing.open();
     const net = el('div', 'gal-net'); net.hidden = true;
     const grid = el('div', 'gal-grid');
-    const top = el('div', 'gal-top'); top.append(chips, el('span', 'grow'), find, again);
+    const top = el('div', 'gal-top'); top.append(chips, el('span', 'grow'), find, again, share);
     o.node.append(top, net, msg, grid);
 
     // ---- preview ----
@@ -90,35 +94,41 @@
 
     // ---- actions ----
     const pack = (id) => data && data.packs.find((p) => p.id === id);
-    async function act(action, id) {
-      notes.clear(); paint();
-      const r = await o.call(action, id);
+    let asking = '';   // the pack being turned down: its card asks why
+    async function act(action, id, more) {
+      notes.clear(); asking = ''; paint();
+      const r = await o.call(action, id, more);
       if (!r || r.error) notes.set(id, { text: (r && r.error) || 'That didn\'t work.', bad: true });
       else if (r.packs) { data = r; if (r.msg) notes.set(id, { text: r.msg }); }
       if (!r || r.error || r.cancelled) await load(); else paint();
     }
     // what a pack can do now: [text, class, run, title]
-    function buttons(p) {
+    let c0 = 'reject';
+    function buttons(p, inView) {
       if (p.job && p.job.stage === 'install') {
         const pc = !p.own && p.job.total ? ' ' + Math.min(100, Math.round(p.job.got / p.job.total * 100)) + '%' : '';
         return [['Installing' + pc, '', null], ['Cancel', 'ghost', () => o.call('cancel', p.id)]];
       }
       const l = [];
+      const ask = (what) => () => { asking = p.id; c0 = what; if (open) close(); paint(); const c = cards.get(p.id); if (c) c.why.focus(); };
+      if (p.waiting) return [['Approve', '', () => { if (open) close(); act('approve', p.id); }, 'Everyone can install it then'], ['Turn down', 'ghost', ask('reject')]];
       if (!p.installed) l.push(['Install', '', () => act('install', p.id), size(p.bytes)]);
       else {
         if (p.update) l.push(['Update', '', () => act('install', p.id), 'Textures you changed yourself stay yours']);
         l.push(data.active === p.installed ? ['In use', 'ghost', null] : ['Use', p.update ? 'ghost' : '', () => act('use', p.id), 'Play with this pack (it changes in the game right away)']);
-        l.push(['Remove', 'ghost', (b) => sure(b, p), 'Delete it from this computer']);
+        l.push(['Remove', 'ghost', (b) => sure(b, p, 'remove', 'Remove'), 'Delete it from this computer']);
       }
+      if (p.player && data.checker) l.push(['Take down', 'ghost', ask('takedown'), 'Out of the gallery for everyone']);
+      else if (p.player && inView) l.push(['Report', 'ghost', (b) => sure(b, p, 'report', 'Report'), 'Stolen or not okay? It will be looked at']);
       return l;
     }
-    function sure(b, p) {
-      if (b.dataset.sure) { act('remove', p.id); return; }
+    function sure(b, p, action, word) {
+      if (b.dataset.sure) { act(action, p.id); return; }
       b.dataset.sure = '1'; b.textContent = 'Sure?'; b.classList.add('sure');
-      setTimeout(() => { delete b.dataset.sure; b.textContent = 'Remove'; b.classList.remove('sure'); }, 3000);
+      setTimeout(() => { delete b.dataset.sure; b.textContent = word; b.classList.remove('sure'); }, 3000);
     }
-    function fillActs(at, p) {
-      const l = buttons(p), sig = JSON.stringify(l.map((x) => [x[0].replace(/ \d+%$/, ''), x[1], !x[2]]));
+    function fillActs(at, p, inView) {
+      const l = buttons(p, inView), sig = JSON.stringify(l.map((x) => [x[0].replace(/ \d+%$/, ''), x[1], !x[2]]));
       if (at.dataset.sig === sig) { at.childNodes.forEach((b, i) => { if (!b.dataset.sure && b.textContent !== l[i][0]) b.textContent = l[i][0]; }); return; }   // keeps focus and "Sure?"
       const had = at.contains(document.activeElement);
       at.dataset.sig = sig; at.textContent = '';
@@ -142,9 +152,11 @@
       const img = el('img'); img.alt = ''; img.hidden = true; img.draggable = false;
       const none = el('span', 'gal-none', ''), tag = el('span', 'gal-tag');
       pic.append(img, none, el('span', 'gal-look', 'Preview'), tag); pic.onclick = () => preview(p.id);
-      const title = el('div', 'gal-name'), by = el('div', 'gal-by'), about = el('div', 'gal-text'), note = el('div', 'gal-note'), acts = el('div', 'gal-acts');
-      n.append(pic, title, by, about, acts, note);
-      const c = { n, pic, img, none, tag, title, by, about, note, acts, key: '' };
+      const title = el('div', 'gal-name'), by = el('div', 'gal-by'), about = el('div', 'gal-text'), note = el('div', 'gal-note'), why = el('input', 'gal-find gal-why'), acts = el('div', 'gal-acts');
+      why.type = 'text'; why.maxLength = 200; why.hidden = true; why.placeholder = 'Why? The maker sees this. Enter to send';
+      why.onkeydown = (e) => { if (e.key === 'Enter') act(c0, p.id, why.value); if (e.key === 'Escape') { asking = ''; paint(); } };
+      n.append(pic, title, by, about, acts, why, note);
+      const c = { n, pic, img, none, tag, title, by, about, note, why, acts, key: '' };
       cards.set(p.id, c);
       return c;
     }
@@ -153,27 +165,31 @@
       if (c.key !== k) { c.key = k; if (covers.get(k)) setCover(c, covers.get(k)); else seen.observe(c.pic); }
       const total = Object.values(p.counts).reduce((a, b) => a + b, 0);
       c.title.textContent = p.name; c.by.textContent = `by ${p.author} · ${many(total, 'texture')}`; c.about.textContent = p.about;
+      if (c.why.hidden === (asking === p.id)) { c.why.hidden = asking !== p.id; c.why.value = ''; }
       const using = p.installed && data.active === p.installed;
-      c.tag.textContent = using ? 'IN USE' : p.update ? 'UPDATE' : p.installed ? 'INSTALLED' : ''; c.tag.hidden = !c.tag.textContent;
+      c.tag.textContent = p.waiting ? (p.isUpdate ? 'NEW VERSION' : 'NEW') : p.reports ? many(p.reports, 'report').toUpperCase() : using ? 'IN USE' : p.update ? 'UPDATE' : p.installed ? 'INSTALLED' : ''; c.tag.hidden = !c.tag.textContent;
       c.n.classList.toggle('using', !!using);
       const t = notes.get(p.id); c.note.textContent = t ? t.text : ''; c.note.classList.toggle('bad', !!(t && t.bad));
       fillActs(c.acts, p);
     }
-    const fits = (p) => (kind === 'all' || (kind === 'installed' ? !!p.installed : !!p.counts[kind])) && (!query || (p.name + ' ' + p.author + ' ' + p.about).toLowerCase().includes(query));
+    const isKind = (p, k) => (k === 'waiting' ? p.waiting : !p.waiting && (k === 'all' || (k === 'installed' ? !!p.installed : k === 'players' ? p.player : !!p.counts[k])));
+    const fits = (p) => isKind(p, kind) && (!query || (p.name + ' ' + p.author + ' ' + p.about).toLowerCase().includes(query));
     function paint() {
       if (!data) return;
-      const have = KINDS.filter(([k]) => k === 'all' || k === kind || data.packs.some((p) => (k === 'installed' ? p.installed : p.counts[k])));
-      const sig = have.map((x) => x[0]).join();
+      const have = KINDS.filter(([k]) => k === 'all' || k === kind || data.packs.some((p) => isKind(p, k)));
+      const toCheck = data.packs.filter((p) => p.waiting).length;
+      const sig = have.map((x) => x[0]).join() + toCheck;
       if (chips.dataset.sig !== sig) {
         chips.dataset.sig = sig; chips.textContent = '';
-        for (const [k, name] of have) { const b = el('button', 'kc-chip', name); b.dataset.k = k; b.onclick = () => { kind = k; paint(); }; chips.append(b); }
+        for (const [k, name] of have) { const b = el('button', 'kc-chip', k === 'waiting' ? `${name} (${toCheck})` : name); b.dataset.k = k; b.onclick = () => { kind = k; paint(); }; chips.append(b); }
       }
       chips.childNodes.forEach((b) => { b.classList.toggle('on', b.dataset.k === kind); b.setAttribute('aria-pressed', String(b.dataset.k === kind)); });
-      net.textContent = NET[data.net] || ''; net.hidden = !NET[data.net];
+      share.hidden = !data.share;
+      net.textContent = NET[data.net] || (data.share && data.playersNet === 'offline' ? 'Couldn\'t reach the players\' packs. These are the ones this computer already knew.' : ''); net.hidden = !net.textContent;
       const list = data.packs.filter(fits);
       for (const [id, c] of cards) if (!pack(id)) { seen.unobserve(c.pic); cards.delete(id); }
       const want = list.map((p) => { const c = cards.get(p.id) || card(p); fill(c, p); return c.n; });
-      if (!want.length) want.push(el('div', 'kc-empty', !data.packs.length ? 'No packs to show.' : kind === 'installed' && !query ? 'No gallery packs installed yet.' : 'No packs match.'));
+      if (!want.length) want.push(el('div', 'kc-empty', !data.packs.length ? 'No packs to show.' : kind === 'installed' && !query ? 'No gallery packs installed yet.' : kind === 'waiting' ? 'Nothing to check.' : kind === 'players' && !query ? 'No packs from players yet.' : 'No packs match.'));
       // only touch the page when the cards or their order changed (keeps focus and scroll)
       if (want.length !== grid.childNodes.length || want.some((n, i) => n !== grid.childNodes[i])) grid.replaceChildren(...want);
       paintView();
@@ -189,7 +205,7 @@
     }
     return {
       async show() { shown = true; say(''); notes.clear(); await load(); if (Date.now() - asked > 300000) refresh(); },
-      hide() { shown = false; if (open) close(); },
+      hide() { shown = false; if (open) close(); sharing.close(); },
       changed() { if (shown) load(); },
       onJob(id, job) { const p = pack(id); if (!p) return; p.job = job; if (shown) paint(); },
     };

@@ -45,7 +45,7 @@ function showTextures() {
   $('#texGallery').hidden = texTab !== 'gallery';
   if (texTab === 'gallery') {
     /* global buildGallery */
-    if (!galleryUi) galleryUi = buildGallery({ node: $('#texGallery'), call: (a, id) => mmc.gallery(a, id) });
+    if (!galleryUi) galleryUi = buildGallery({ node: $('#texGallery'), call: (a, id, more) => mmc.gallery(a, id, more) });
     galleryUi.show();
     return;
   }
