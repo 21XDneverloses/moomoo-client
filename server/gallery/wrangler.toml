@@ -6,9 +6,9 @@ workers_dev = true
 
 [[kv_namespaces]]
 binding = "FILES"
-id = "REPLACE_KV_ID"
+id = "61055557b2e6415ebb6d1a844462765c"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "moomoo-gallery"
-database_id = "REPLACE_D1_ID"
+database_id = "8ae3d805-8594-442d-89ef-1729247d5353"
